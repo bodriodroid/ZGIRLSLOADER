@@ -1,8 +1,9 @@
 # ZGirls Loader (Android: ZGirlsMobile) - Skullgirls 2nd Encore: asset loader + viewer and modloader/port for Android
 > thank you...
 
-> and i hate you Skullgirls RPG Mobile 
+> and i hate you Skullgirls RPG Mobile
 
+> sorry but paused the project... 
 
 
 
