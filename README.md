@@ -3,15 +3,14 @@
 
 > and i hate you Skullgirls RPG Mobile
 
-> sorry but paused the project... 
+ZGirlsLoader has now opened its official server for the community. 
 
-
+[DiscordServer](https://discord.gg/ybWNg56rR)
 
 > Cambios de esta versión: ver `docs/es/CAMBIOS_ZGIRLS.md`.
 
 
-
-> Versions: **1.0.0.0 will be the main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.1-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
+> Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.1-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
 
 # PLEASE USE VERSION 0.0.0.1 AND NOT OLDER VERSIONS. 
 
