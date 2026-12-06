@@ -138,6 +138,10 @@ In both modes:
 * The pack is checked before it is loaded like any other folder (damaged files → error 4, native code → error 5).
 * The Mods screen / `zdroid_probe` show the mode of each pack.
 
+**Extras -> Mods** is the screen for all of this: tabs Packs / Mods / Stages / Colours / Info, one big On / Off switch per folder (written to
+`mods.ini` at once, shown as *pending* until **Apply and reload** reads the data again), a detail panel (author, version, files, the problem of a
+refused folder, the files it wins or loses against other folders) and an Info tab with the folder, the load order and the warnings.
+
 ### pack.ini: mixing packs ([merge], requires, conflicts)
 
 By default a pack file **replaces** the game's file.  For text that wipes everything the pack does not mention, and two packs on the same

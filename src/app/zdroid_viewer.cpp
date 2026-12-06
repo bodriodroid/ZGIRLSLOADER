@@ -53,6 +53,7 @@
 #include "gallery.h"
 #include "fighter_pick.h"
 #include "pad_editor.h"
+#include "mods_screen.h"
 #include "lesson_data.h"
 #include "lessons_screen.h"
 #include "story_mode.h"
@@ -88,7 +89,7 @@ std::string lower(std::string s) {
 
 
 // ---------------------------------------------------------------------------------------- application state
-enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Lessons, Fighters, PadEditor };   // Story after Menu: the top bar maps tabs 0..3
+enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Lessons, Fighters, PadEditor, Mods };   // Story after Menu: the top bar maps tabs 0..3
 
 struct Options {
     std::vector<std::string> dirs;
@@ -304,6 +305,7 @@ struct App {
     gallery::GalleryScreen gallery;   // Extras -> Art Gallery
     fighters::FighterPick fighters;   // Extras -> Custom Fight: any fighter of the data, mods' included
     padedit::PadEditor padEditor;     // Extras -> Touch Controls: the on-screen pad's layout
+    modsui::ModsScreen modsScreen;    // Extras -> Mods: the mods folder with a switch per folder
     credits::CreditsScreen credits;   // Extras -> Credits / Contributors
     lessons::LessonsScreen lessons;   // Training -> Tutorials / Trials / Challenges
     story::StoryScreen story;   // Story Mode (Visual Novel): cutscenes + fights, front door is the menu
@@ -459,7 +461,7 @@ struct App {
         play.setLevels(inv.levels);
         play.setStageTable(inv.stages);
         menu.setGameData(&gd, &inv);
-        menu.setMods(&modsRep, dataRoot);
+        modsScreen.setReport(&modsRep, dataRoot);
         story.setGameData(&gd);
         {
             std::vector<std::string> names;
@@ -1356,6 +1358,10 @@ int main(int argc, char** argv) {
         app.padEditor.begin(opt.lang.empty() ? std::string("en") : opt.lang);
         app.screen = Screen::PadEditor;
     }
+    if (opt.screen == "mods") {   // Extras -> Mods (smoke / screenshots)
+        app.modsScreen.begin(opt.lang.empty() ? std::string("en") : opt.lang);
+        app.screen = Screen::Mods;
+    }
     if (opt.screen == "fighters") {   // Extras -> Custom Fight (smoke / screenshots)
         app.fighters.begin(opt.lang.empty() ? std::string("en") : opt.lang);
         app.screen = Screen::Fighters;
@@ -1592,6 +1598,7 @@ int main(int argc, char** argv) {
             else if (app.screen == Screen::Gallery && app.gallery.onBack()) { /* closed the full-screen picture */ }
             else if (app.screen == Screen::Lessons && app.lessons.onBack()) { /* back from a chapter to the chapter list */ }
             else if (app.screen == Screen::Browse && app.modsView) app.modsView = false;
+            else if (app.screen == Screen::Mods && app.modsScreen.onBack()) { /* switches not applied yet: it asked once more */ }
             else if (app.screen == Screen::Menu) {
                 if (!app.menu.onBack()) running = false;  // back on the title screen leaves the app
             } else if (app.screen == Screen::Play && app.play.onBack()) { /* the match handled it */ }
@@ -1686,6 +1693,16 @@ int main(int argc, char** argv) {
             case Screen::PadEditor:
                 if (app.padEditor.frame(ui, ren, dtMs).done) app.screen = Screen::Menu;
                 break;
+            case Screen::Mods: {
+                const modsui::Out mo = app.modsScreen.frame(ui, ren, dtMs);
+                if (mo.apply) {   // the switches are in mods.ini: read all the data again and stay on the screen
+                    app.rescan();
+                    app.modsScreen.reloaded();
+                } else if (mo.done) {
+                    app.screen = Screen::Menu;
+                }
+                break;
+            }
             case Screen::Credits:
                 if (!app.credits.frame(ui, ren, dtMs)) app.screen = Screen::Menu;
                 break;
@@ -1725,8 +1742,9 @@ int main(int argc, char** argv) {
                 } else if (mr.kind == menu::Result::Kind::Credits) {
                     app.credits.begin(app.menu.language(), mr.contributors, false);
                     app.screen = Screen::Credits;
-                } else if (mr.kind == menu::Result::Kind::ReloadMods) {   // Extras -> Mods -> Apply: the switches are in mods.ini, read it all again
-                    app.rescan();
+                } else if (mr.kind == menu::Result::Kind::Mods) {
+                    app.modsScreen.begin(app.menu.language());
+                    app.screen = Screen::Mods;
                 } else if (mr.kind == menu::Result::Kind::Home) {
                     app.screen = Screen::Home;
                 } else if (mr.kind == menu::Result::Kind::Quit) {
@@ -1737,7 +1755,7 @@ int main(int argc, char** argv) {
         }
         // last, so it sits above scrolled content; the menu and a running match are full-screen (the HUD needs the top)
         const bool inMatch = app.screen == Screen::Play && app.play.phase() != play::Phase::Select;
-        if (app.screen != Screen::Menu && app.screen != Screen::Story && app.screen != Screen::Gallery && app.screen != Screen::Credits && app.screen != Screen::Lessons && app.screen != Screen::Fighters && app.screen != Screen::PadEditor && !inMatch) drawTopBar(ui, app);
+        if (app.screen != Screen::Menu && app.screen != Screen::Story && app.screen != Screen::Gallery && app.screen != Screen::Credits && app.screen != Screen::Lessons && app.screen != Screen::Fighters && app.screen != Screen::PadEditor && app.screen != Screen::Mods && !inMatch) drawTopBar(ui, app);
         ui.endFrame();
         if (barFill) bars.end(ren);
 
