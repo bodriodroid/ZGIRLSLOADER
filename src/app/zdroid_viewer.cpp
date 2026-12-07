@@ -113,6 +113,142 @@ struct Options {
     int clickAfter = 1;   // first frame the scripted clicks may happen on (a match needs a while to load)
 };
 
+// A compact SDL gamepad adapter for Linux handhelds. Prefer SDL's standard GameController mapping;
+// when the device has no database entry, use the common RK3326 handheld raw-joystick layout.
+struct HandheldPadState {
+    bool left = false, right = false, up = false, down = false;
+    bool a = false, b = false, x = false, y = false;
+    bool l1 = false, r1 = false, start = false, select = false;
+};
+
+class HandheldPad {
+public:
+    ~HandheldPad() { close(); }
+
+    void openFirst() {
+        if (controller_ || joystick_) return;
+        const int count = SDL_NumJoysticks();
+        for (int i = 0; i < count; ++i) {
+            if (!SDL_IsGameController(i)) continue;
+            controller_ = SDL_GameControllerOpen(i);
+            if (controller_) {
+                SDL_Joystick* joy = SDL_GameControllerGetJoystick(controller_);
+                instance_ = joy ? SDL_JoystickInstanceID(joy) : -1;
+                std::fprintf(stderr, "gamepad: %s (SDL mapping)\n", SDL_GameControllerName(controller_));
+                return;
+            }
+        }
+        for (int i = 0; i < count; ++i) {
+            joystick_ = SDL_JoystickOpen(i);
+            if (!joystick_) continue;
+            instance_ = SDL_JoystickInstanceID(joystick_);
+            std::fprintf(stderr, "gamepad: %s (generic joystick mapping)\n", SDL_JoystickName(joystick_));
+            return;
+        }
+    }
+
+    void handleEvent(const SDL_Event& e) {
+        if ((e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_JOYDEVICEADDED) && !controller_ && !joystick_) {
+            openFirst();
+            return;
+        }
+        if (e.type == SDL_CONTROLLERDEVICEREMOVED && controller_ && e.cdevice.which == instance_) {
+            close();
+            openFirst();
+        } else if (e.type == SDL_JOYDEVICEREMOVED && joystick_ && e.jdevice.which == instance_) {
+            close();
+            openFirst();
+        }
+    }
+
+    HandheldPadState poll() {
+        previous_ = state_;
+        state_ = {};
+        if (controller_) {
+            SDL_GameControllerUpdate();
+            const auto button = [this](SDL_GameControllerButton b) {
+                return SDL_GameControllerGetButton(controller_, b) != 0;
+            };
+            const auto axis = [this](SDL_GameControllerAxis a) {
+                return SDL_GameControllerGetAxis(controller_, a);
+            };
+            const Sint16 lx = axis(SDL_CONTROLLER_AXIS_LEFTX);
+            const Sint16 ly = axis(SDL_CONTROLLER_AXIS_LEFTY);
+            state_.left  = button(SDL_CONTROLLER_BUTTON_DPAD_LEFT)  || lx < -12000;
+            state_.right = button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > 12000;
+            state_.up    = button(SDL_CONTROLLER_BUTTON_DPAD_UP)    || ly < -12000;
+            state_.down  = button(SDL_CONTROLLER_BUTTON_DPAD_DOWN)  || ly > 12000;
+            state_.a = button(SDL_CONTROLLER_BUTTON_A);
+            state_.b = button(SDL_CONTROLLER_BUTTON_B);
+            state_.x = button(SDL_CONTROLLER_BUTTON_X);
+            state_.y = button(SDL_CONTROLLER_BUTTON_Y);
+            state_.l1 = button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+            state_.r1 = button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+            state_.start = button(SDL_CONTROLLER_BUTTON_START);
+            state_.select = button(SDL_CONTROLLER_BUTTON_BACK);
+        } else if (joystick_) {
+            SDL_JoystickUpdate();
+            const auto button = [this](int index) {
+                return index < SDL_JoystickNumButtons(joystick_) && SDL_JoystickGetButton(joystick_, index) != 0;
+            };
+            const Sint16 ax = SDL_JoystickNumAxes(joystick_) > 0 ? SDL_JoystickGetAxis(joystick_, 0) : 0;
+            const Sint16 ay = SDL_JoystickNumAxes(joystick_) > 1 ? SDL_JoystickGetAxis(joystick_, 1) : 0;
+            const Uint8 hat = SDL_JoystickNumHats(joystick_) > 0 ? SDL_JoystickGetHat(joystick_, 0) : SDL_HAT_CENTERED;
+            state_.left  = (hat & SDL_HAT_LEFT)  != 0 || ax < -12000;
+            state_.right = (hat & SDL_HAT_RIGHT) != 0 || ax > 12000;
+            state_.up    = (hat & SDL_HAT_UP)    != 0 || ay < -12000;
+            state_.down  = (hat & SDL_HAT_DOWN)  != 0 || ay > 12000;
+            // Generic SDL joystick order used by common RK3326 handheld controller drivers:
+            // South, East, West, North, Select, Start, stick clicks, L1, R1.
+            state_.a = button(0);
+            state_.b = button(1);
+            state_.x = button(2);
+            state_.y = button(3);
+            state_.select = button(4);
+            state_.start = button(5);
+            state_.l1 = button(8);
+            state_.r1 = button(9);
+        }
+        return state_;
+    }
+
+    HandheldPadState pressed() const {
+        HandheldPadState p;
+        p.left = state_.left && !previous_.left;
+        p.right = state_.right && !previous_.right;
+        p.up = state_.up && !previous_.up;
+        p.down = state_.down && !previous_.down;
+        p.a = state_.a && !previous_.a;
+        p.b = state_.b && !previous_.b;
+        p.start = state_.start && !previous_.start;
+        p.select = state_.select && !previous_.select;
+        return p;
+    }
+
+    void close() {
+        if (controller_) SDL_GameControllerClose(controller_);
+        if (joystick_) SDL_JoystickClose(joystick_);
+        controller_ = nullptr;
+        joystick_ = nullptr;
+        instance_ = -1;
+        state_ = {};
+        previous_ = {};
+    }
+
+private:
+    SDL_GameController* controller_ = nullptr;
+    SDL_Joystick* joystick_ = nullptr;
+    SDL_JoystickID instance_ = -1;
+    HandheldPadState state_{}, previous_{};
+};
+
+bool envEnabled(const char* name) {
+    const char* value = std::getenv(name);
+    if (!value || !*value) return false;
+    const std::string v = lower(value);
+    return v != "0" && v != "false" && v != "off" && v != "no";
+}
+
 #ifdef __ANDROID__
 std::string androidNativeLibDir() {
     JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
@@ -1417,17 +1553,26 @@ int main(int argc, char** argv) {
 
     // ---- SDL
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     // The game is landscape only. On Android SDL otherwise picks the orientation from the window shape and can
     // override the manifest's sensorLandscape (it rotates to portrait on a resizable window).
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
+    SDL_GameControllerEventState(SDL_ENABLE);
+    SDL_JoystickEventState(SDL_ENABLE);
+    HandheldPad gamepad;
+    gamepad.openFirst();
     Uint32 wflags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 #ifdef __ANDROID__
     wflags |= SDL_WINDOW_FULLSCREEN;
+#else
+    // KMSDRM handhelds have no window manager; request the panel-sized fullscreen surface.
+    if (!smoke && (envEnabled("ZDROID_FULLSCREEN") || envEnabled("ZDROID_R36H")))
+        wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
     if (smoke) wflags = SDL_WINDOW_HIDDEN;
 #ifdef __ANDROID__
@@ -1637,6 +1782,7 @@ int main(int argc, char** argv) {
         in.dragDy = 0;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            gamepad.handleEvent(e);
             switch (e.type) {
                 case SDL_QUIT: running = false; break;
                 case SDL_MOUSEMOTION:
@@ -1700,6 +1846,19 @@ int main(int argc, char** argv) {
                 default: break;
             }
         }
+        // Physical controller: held state is for Play; press edges navigate menu screens without key-repeat noise.
+        const HandheldPadState gp = gamepad.poll();
+        const HandheldPadState gpPressed = gamepad.pressed();
+        in.gpLeft = gp.left; in.gpRight = gp.right; in.gpUp = gp.up; in.gpDown = gp.down;
+        in.gpA = gp.a; in.gpB = gp.b; in.gpX = gp.x; in.gpY = gp.y;
+        in.gpL1 = gp.l1; in.gpR1 = gp.r1; in.gpStart = gp.start; in.gpSelect = gp.select;
+        in.left = in.left || gpPressed.left;
+        in.right = in.right || gpPressed.right;
+        in.keyUp = in.keyUp || gpPressed.up;
+        in.keyDown = in.keyDown || gpPressed.down;
+        in.enter = in.enter || gpPressed.a || gpPressed.start;
+        in.back = in.back || gpPressed.b || gpPressed.select;
+
         // scripted clicks for the smoke test: two frames per click (press, then release); --hold keeps the pointer down for N frames in between
         if (smoke && clickDone < opt.clicks.size() * 2 && frameNo >= opt.clickAfter) {
             const auto& c = opt.clicks[clickDone / 2];
@@ -1979,6 +2138,7 @@ int main(int argc, char** argv) {
     bars.release();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
+    gamepad.close();
     SDL_Quit();
     return exitCode;
 }

@@ -93,6 +93,15 @@ The Steam screen runs DepotDownloader for app 245170 with **your** account; Stea
 `$ZDROID_NATIVE_LIB_DIR/libdepotdownloader.so`, `--exe`, or `PATH`. Files land in `<data folder>/SKGSTEAM`; the login token
 lives in the app's own prefs folder. The download is the packed `.gfs` form: unpack it with Home → **Unpack .gfs**.
 
+
+## R36H (Linux ARM64)
+
+ZGirlsLoader has a native Linux ARM64 target for RK3326 handhelds such as the R36H. It uses SDL2 with KMS/DRM video output and physical gamepad input; this is a Linux executable, **not an Android APK**.
+
+Run `.github/workflows/r36h.yml` from GitHub Actions and download the `zgirls-r36h-arm64` artifact. Setup, launch instructions and the controller mapping are documented in [docs/R36H.md](docs/R36H.md). The package uses files extracted from the user's own game copy; no game data is included.
+
+The build includes a headless startup smoke test and an AArch64 binary check. It has not yet been verified on a physical R36H.
+
 ## Layout
 
 ```

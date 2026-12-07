@@ -36,6 +36,12 @@ struct Input {
     bool keyUp = false, keyDown = false;  // arrow keys (menus)
     bool touchPointer = false;       // the pointer is an emulated mouse driven by a finger (no hover)
 
+    // Current physical gamepad state (SDL GameController first, generic SDL_Joystick fallback).
+    // Menu navigation uses edge-triggered events; Play reads the held buttons every simulation tick.
+    bool gpLeft = false, gpRight = false, gpUp = false, gpDown = false;
+    bool gpA = false, gpB = false, gpX = false, gpY = false;
+    bool gpL1 = false, gpR1 = false, gpStart = false, gpSelect = false;
+
     // Every finger currently on the glass, in logical coordinates.  Populated from
     // SDL_FINGER* (plus the mouse pointer while it is held) by the main loop.
     std::vector<std::pair<int, int>> touches;
