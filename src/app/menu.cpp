@@ -809,8 +809,8 @@ void MenuScreen::showWarning() {
     confirmExit_ = controls_ = false;
 }
 
-void MenuScreen::endWarning() {   // after the warning comes the opening montage (no logos, no title screen); the menu follows it
-    beginAttract();
+void MenuScreen::endWarning() {   // after the warning come the loader's opening slides, then the opening montage (no title screen); the menu follows
+    showOpening();
 }
 
 // ---------------------------------------------------------------------------------------- logic
@@ -1017,17 +1017,17 @@ Result MenuScreen::handleInput(Ui& ui) {
         }
         if (in.left || in.right || in.keyUp || in.keyDown) noticeSel_ = 1 - noticeSel_;
         if (in.enter) {
-            if (noticeSel_ == 0) { rememberNotice(); showOpening(); }
+            if (noticeSel_ == 0) { rememberNotice(); showWarning(); }
             else res.kind = Result::Kind::Quit;
         }
         if (in.released) {
-            if (go.contains(in.mx, in.my) && go.contains(in.pmx, in.pmy)) { rememberNotice(); showOpening(); }
+            if (go.contains(in.mx, in.my) && go.contains(in.pmx, in.pmy)) { rememberNotice(); showWarning(); }
             else if (quit.contains(in.mx, in.my) && quit.contains(in.pmx, in.pmy)) res.kind = Result::Kind::Quit;
         }
         return res;
     }
 
-    // ---- opening (the loader's slides): any tap / key skips it after a moment, the end leads to the warning
+    // ---- opening (the loader's slides): any tap / key skips it after a moment, the end leads to the opening montage
     if (state_ == State::Opening) {
         if (opening_.timeMs() >= 400 && (in.pressed || anyKey)) opening_.skip();
         opening_.update(frameDt_);
@@ -1040,7 +1040,7 @@ Result MenuScreen::handleInput(Ui& ui) {
             }
             if (it->second >= 0) audio_->playSfx(it->second, 0.8f);
         }
-        if (opening_.finished()) showWarning();
+        if (opening_.finished()) beginAttract();
         return res;
     }
 
@@ -1355,10 +1355,8 @@ void MenuScreen::rememberNotice() const {
 void MenuScreen::leaveBoot() {
     if (bootAutoAccept_ && bootAutoSkipWarn_) {
         state_ = State::Menu;
-    } else if (bootAutoAccept_) {
-        showWarning();   // (a smoke run that accepted the notice for itself: straight to what it came to see)
-    } else if (noticeAccepted()) {
-        showOpening();
+    } else if (noticeAccepted() || bootAutoAccept_) {
+        showWarning();
     } else {
         state_ = State::Disclaimer;
         noticeSel_ = 0;
@@ -1645,8 +1643,8 @@ void MenuScreen::draw(Ui& ui, SDL_Renderer* r) {
         else openColourEditor(pendingEditWho_, 0);
     }
     if (state_ == State::Opening) {
-        if (!opening_.ok() && !opening_.load(r)) {   // the renderer refused a slide: nothing to show, on to the warning
-            showWarning();
+        if (!opening_.ok() && !opening_.load(r)) {   // the renderer refused a slide: nothing to show, the next update moves on
+            opening_.skip();
             return;
         }
         opening_.draw(r);

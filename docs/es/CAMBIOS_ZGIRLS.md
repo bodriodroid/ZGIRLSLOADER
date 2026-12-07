@@ -526,7 +526,7 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
 - El juego original abre con tarjetas de logos (`FrontCredits.gbs`); aquí no se muestran. En su lugar hay una apertura propia de dos diapositivas sobre blanco:
   1. el **logo del creador** (collage) sobre la firma **"Destroyer And Nitro"**; 2. **"This project uses Vibe Coding through Claude"** (con el logo de Claude).
   Cada una entra y sale con un fundido de 0,45 s; un toque, una tecla o Atrás la saltan. Si los datos del juego traen `UISound/front.boom.wav`, suena el "boom" al empezar cada una.
-- Lugar en el arranque: splash del cargador -> aviso legal (solo la primera vez) -> **apertura** -> aviso de fotosensibilidad -> montaje de apertura -> menú.
+- Lugar en el arranque: splash del cargador -> aviso legal (solo la primera vez) -> aviso de fotosensibilidad -> **apertura** -> montaje de apertura -> menú.
 - Archivos: `src/app/opening.{h,cpp}` (línea de tiempo + dibujo), `src/app/opening_slides.h` (GENERADO por `tools/gen_opening.py` a partir de
   `android/branding/opening/*.png`; la tabla `SLIDES` del script define orden, tiempos y colocación: se cambia ahí y se vuelve a correr), `src/core/png_read.{h,cpp}`
   (lector de PNG propio, sin libpng: todos los tipos de color, los 5 filtros, tRNS; rechaza entrelazados y archivos cortados).
