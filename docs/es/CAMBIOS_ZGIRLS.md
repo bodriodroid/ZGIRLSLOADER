@@ -512,3 +512,12 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   (buena, carpeta equivocada, reemplazo). Con un Core real: 882 archivos (10,5 MB) sellados y leídos idénticos; el visor arrancando solo con la bóveda da la misma imagen,
   byte a byte, que con la carpeta Core. **La parte Java (selector, copia) solo la valida el CI: en este entorno no hay Android SDK.**
 - Android: `versionCode 13`, `versionName 0.9-zgirls-Dev_Nov-12`.
+
+## Grabador de los logos originales (herramienta de desarrollo)
+- `src/app/logo_reel.{h,cpp}` (`LogoReel`): reproduce las vistas de logos de `FrontCredits.gbs` (ESRB, JP_Startup, CERO y las siete variantes `Credits*`) con el
+  reloj propio de la escena (60 ticks/s, un tick por cuadro), sin leer el reloj del sistema.
+- Opciones nuevas del visor (ventana oculta, como `--smoke`): `--logos-video salida.mp4` manda los cuadros a `ffmpeg` (un capítulo por vista; el "boom" de cada
+  logo, `UISound/front.boom.wav`, se mezcla en el cuadro de su cue), `--logos-stills carpeta` guarda un PNG cada `--logos-every N` ticks (90 por defecto) y
+  `--logos-clip K` graba solo la vista K. Ejemplo: `zdroid_viewer <datos> --logos-video logos.mp4 --smoke-scale 2`.
+- Lo que hay en el archivo: logos de Autumn Games (con la hoja), Hidden Variable, GGPO, OtterUI, Future Club y los de editor MAQL (Marvelous), ARC System Works y M2.
+  **No hay logo de Lab Zero** en `FrontCredits.gbs`; los nodos `WHAT_Logo` de algunas variantes no traen textura (hueco vacío en el original).

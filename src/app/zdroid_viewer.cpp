@@ -51,6 +51,7 @@
 #include "vault.h"
 #include "credits.h"
 #include "gallery.h"
+#include "logo_reel.h"
 #include "fighter_pick.h"
 #include "pad_editor.h"
 #include "mods_screen.h"
@@ -101,6 +102,8 @@ struct Options {
     bool csEdit = false;
     std::string csEditWho;   // --cs-edit-char <name>: the editor on that character instead of the cursor's   // --cs-edit: open the colour editor on the cursor's character (smoke)
     bool storyAudit = false;                 // --story-audit: check every story node, print the problems, exit (smoke)
+    std::string logosVideo, logosStills;     // --logos-video out.mp4 / --logos-stills dir: play the FrontCredits.gbs logo views through the engine and record them
+    int logosEvery = 90, logosClip = 0;      // --logos-every N (a still every N ticks), --logos-clip K (only the K-th view, 1-based)
     bool modsView = false;                   // --mods-view: open the Mods section of Browse (smoke)
     bool csStory = false;                    // --cs-step 0|1|2 (size / fighter / stage), --cs-story: Character Select smoke runs
     int attractShot = 0, attractTick = 0;   // --screen attract: which shot (1-based on the command line) and tick to start from
@@ -1172,6 +1175,10 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--attract-shot") o.attractShot = std::max(1, std::atoi(val(i).c_str())) - 1;
         else if (a == "--attract-tick") o.attractTick = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--smoke-loading") o.smokeLoading = true;      // capture while the splash is still loading
+        else if (a == "--logos-video") o.logosVideo = val(i);
+        else if (a == "--logos-stills") o.logosStills = val(i);
+        else if (a == "--logos-every") o.logosEvery = std::max(1, std::atoi(val(i).c_str()));
+        else if (a == "--logos-clip") o.logosClip = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--load-delay-ms") o.loadDelayMs = std::atoi(val(i).c_str());  // artificial delay (tests)
         else if (a == "--click-after") o.clickAfter = std::max(1, std::atoi(val(i).c_str()));
         else if (a == "--click") {
@@ -1206,6 +1213,149 @@ bool phaseMatches(const std::string& want, SteamPhase p) {
     return false;
 }
 
+#ifdef _WIN32
+#define popen _popen
+#define pclose _pclose
+#endif
+
+// --logos-video out.mp4 / --logos-stills dir: plays the logo views of FrontCredits.gbs (the original game's maker-logo reel) through the
+// engine, one animation tick per frame at 60 fps, and records them: the frames go to ffmpeg as raw RGBA (one mp4 chapter per view) and / or
+// to PNG stills.  Silent: the sound cues each view fires are listed on stdout.
+int recordLogos(const Vfs& vfs, SDL_Renderer* ren, const Options& opt) {
+    GameUi gui;
+    gui.attach(ren, &vfs);
+    LogoReel reel;
+    if (!reel.load(gui)) {
+        std::fprintf(stderr, "logos: FrontCredits.gbs is not in the mounted data\n");
+        return 3;
+    }
+    int cw = 0, ch = 0;
+    SDL_GetRendererOutputSize(ren, &cw, &ch);
+    constexpr int kGap = 24;   // black frames between two views (the game cuts between them in code)
+    std::vector<size_t> order;
+    for (size_t i = 0; i < reel.clips().size(); ++i)
+        if (opt.logosClip == 0 || static_cast<int>(i) + 1 == opt.logosClip) order.push_back(i);
+    if (order.empty()) {
+        std::fprintf(stderr, "logos: there is no view number %d (the reel has %zu)\n", opt.logosClip, reel.clips().size());
+        return 3;
+    }
+    std::printf("logos: %zu views, %dx%d\n", order.size(), cw, ch);
+
+    std::FILE* pipe = nullptr;
+    std::string metaPath;
+    const std::string silentPath = opt.logosVideo + ".silent.mp4";   // pass 1: the picture; pass 2 puts the cues' sounds under it
+    struct Hit {
+        long long ms;
+        std::string sound;
+        float volume;
+    };
+    std::vector<Hit> hits;
+    if (!opt.logosVideo.empty()) {
+        // chapters, so a player can jump from one logo to the next
+        metaPath = opt.logosVideo + ".ffmeta";
+        if (std::FILE* m = std::fopen(metaPath.c_str(), "wb")) {
+            std::fprintf(m, ";FFMETADATA1\ntitle=FrontCredits.gbs logo reel\n");
+            long long t = 0;
+            for (size_t i : order) {
+                const long long len = reel.clips()[i].ticks;
+                std::fprintf(m, "[CHAPTER]\nTIMEBASE=1/60\nSTART=%lld\nEND=%lld\ntitle=%s (%s)\n", t, t + len, reel.clips()[i].view.c_str(),
+                             reel.clips()[i].anim.c_str());
+                t += len + kGap;
+            }
+            std::fclose(m);
+        }
+        char cmd[2048];
+        std::snprintf(cmd, sizeof cmd,
+                      "ffmpeg -y -loglevel error -f rawvideo -pix_fmt rgba -s %dx%d -framerate 60 -i - -i '%s' -map_metadata 1 "
+                      "-c:v libx264 -preset medium -crf 16 -pix_fmt yuv420p -movflags +faststart '%s'",
+                      cw, ch, metaPath.c_str(), silentPath.c_str());
+        pipe = popen(cmd, "w");
+        if (!pipe) {
+            std::fprintf(stderr, "logos: cannot start ffmpeg\n");
+            return 2;
+        }
+    }
+    if (!opt.logosStills.empty()) fs::create_directories(opt.logosStills);
+
+    std::vector<uint8_t> px(static_cast<size_t>(cw) * ch * 4), black(px.size());
+    for (size_t i = 3; i < black.size(); i += 4) black[i] = 255;
+    int frames = 0, failed = 0;
+    for (size_t oi = 0; oi < order.size(); ++oi) {
+        const LogoReel::Clip& clip = reel.clips()[order[oi]];
+        reel.start(order[oi]);
+        std::printf("logos: [%zu] %s (%s) %d ticks\n", order[oi] + 1, clip.view.c_str(), clip.anim.c_str(), clip.ticks);
+        bool more = true;
+        while (more) {
+            SDL_RenderSetLogicalSize(ren, kW, kH);
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+            reel.draw(gui);
+            for (const LogoReel::Cue& c : reel.takeCues(gui)) {
+                hits.push_back(Hit{static_cast<long long>(frames) * 1000 / 60, c.sound, c.volume});
+                std::printf("logos:   cue  view %zu  tick %4d (%.2fs)  %s  vol %.2f\n", order[oi] + 1, c.tick, c.tick / 60.0, c.sound.c_str(),
+                            static_cast<double>(c.volume));
+            }
+            SDL_RenderSetLogicalSize(ren, 0, 0);   // the capture is the whole window
+            if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_RGBA32, px.data(), cw * 4) != 0) {
+                std::fprintf(stderr, "SDL_RenderReadPixels: %s\n", SDL_GetError());
+                ++failed;
+                break;
+            }
+            if (pipe) std::fwrite(px.data(), 1, px.size(), pipe);
+            if (!opt.logosStills.empty() && (reel.tick() % opt.logosEvery == 0)) {
+                char name[64];
+                std::snprintf(name, sizeof name, "%02zu_%04d.png", order[oi] + 1, reel.tick());
+                const std::vector<uint8_t> png = encodePngRgba(px.data(), cw, ch);
+                if (std::FILE* f = std::fopen((fs::path(opt.logosStills) / name).string().c_str(), "wb")) {
+                    std::fwrite(png.data(), 1, png.size(), f);
+                    std::fclose(f);
+                }
+            }
+            ++frames;
+            more = reel.step();
+        }
+        if (pipe && oi + 1 < order.size())
+            for (int g = 0; g < kGap; ++g) {
+                std::fwrite(black.data(), 1, black.size(), pipe);
+                ++frames;
+            }
+    }
+    int rc = failed ? 2 : 0;
+    if (pipe) {
+        if (pclose(pipe) != 0) {
+            std::fprintf(stderr, "logos: ffmpeg failed\n");
+            rc = 2;
+        }
+        std::remove(metaPath.c_str());
+        // pass 2: every cue's sound (the scene's own wav, played at the cue's frame) mixed into one track under the picture
+        std::string inputs, graph, mix;
+        int n = 0;
+        for (const Hit& h : hits) {
+            std::string real;
+            if (rc != 0 || h.sound.empty() || !vfs.resolve(h.sound, &real)) continue;
+            inputs += " -i '" + real + "'";
+            char part[160];
+            std::snprintf(part, sizeof part, "[%d:a]volume=%.3f,adelay=%lld:all=1[c%d];", n + 1, static_cast<double>(h.volume), h.ms, n);
+            graph += part;
+            mix += "[c" + std::to_string(n) + "]";
+            ++n;
+        }
+        if (n > 0) {
+            const std::string cmd = "ffmpeg -y -loglevel error -i '" + silentPath + "'" + inputs + " -filter_complex \"" + graph + mix +
+                                    "amix=inputs=" + std::to_string(n) + ":normalize=0:duration=longest[aout]\" -map 0:v -map \"[aout]\" -c:v copy -c:a aac -b:a 192k "
+                                    "-shortest -movflags +faststart '" + opt.logosVideo + "'";
+            if (std::system(cmd.c_str()) != 0) {
+                std::fprintf(stderr, "logos: the sound pass failed, keeping the silent video\n");
+                n = 0;
+            }
+        }
+        if (n > 0) std::remove(silentPath.c_str());
+        else std::rename(silentPath.c_str(), opt.logosVideo.c_str());
+        std::printf("logos: wrote %s (%d frames, %.1f s, %d sound cues)\n", opt.logosVideo.c_str(), frames, frames / 60.0, n);
+    }
+    return rc;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1213,7 +1363,8 @@ int main(int argc, char** argv) {
     App& app = *appOwner;
     app.opt = parseArgs(argc, argv);
     const Options& opt = app.opt;
-    const bool smoke = !opt.smokePng.empty();
+    const bool logos = !opt.logosVideo.empty() || !opt.logosStills.empty();
+    const bool smoke = !opt.smokePng.empty() || logos;   // (a logos run is a hidden-window run too)
 
     // ---- where things live
     app.prefsDir = apppaths::prefDir();
@@ -1608,6 +1759,11 @@ int main(int argc, char** argv) {
             }
         }
         if (smoke && opt.steamAutostart && frameNo == 1 && !opt.steamUser.empty()) app.startSteam();
+        if (smoke && logos && !app.loading) {
+            exitCode = recordLogos(app.gd.vfs(), ren, opt);
+            running = false;
+            continue;
+        }
         if (smoke && opt.storyAudit && !app.loading) {
             auditProblems = app.story.audit(ren, opt.lang);
             running = false;
