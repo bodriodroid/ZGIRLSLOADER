@@ -115,6 +115,11 @@ add_library(zengine_core STATIC
 target_include_directories(zengine_core PUBLIC src/core src/fx)
 find_package(Threads REQUIRED)
 target_link_libraries(zengine_core PUBLIC Threads::Threads zlua)
+# GCC 8 (Debian Buster / older ArkOS-compatible toolchains) implements C++17
+# std::filesystem in the separate stdc++fs library.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+  target_link_libraries(zengine_core PUBLIC stdc++fs)
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # keep the palette maths bit-identical to the Python reference (no fused multiply-add)
   target_compile_options(zengine_core PRIVATE -ffp-contract=off -Wall -Wextra)
