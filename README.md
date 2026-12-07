@@ -9,7 +9,6 @@ ZGirlsLoader has now opened its official server for the community.
 
 > Cambios de esta versión: ver `docs/es/CAMBIOS_ZGIRLS.md`.
 
-
 > Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.1-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
 
 # PLEASE USE VERSION 0.0.0.1 AND NOT OLDER VERSIONS. 
@@ -18,6 +17,11 @@ ZGirlsLoader has now opened its official server for the community.
 (extracted from the `.gfs` packages, or downloaded from your own Steam account) and shows it. It ships no game
 content and does not touch DRM. See `docs/RE_NOTES.md` for what a playable port still needs.
 
+> How was the name "ZGirlsLoader/Mobile" created?
+The letter "Z" is a reference to Z-Engine.
+The word "Girls" comes from Skullgirls.
+And the word "Loader" is, well... "Loader."
+That is how the name "ZGirlsLoader/Mobile" was created.
 
 ## Build and run (Linux/macOS/Windows desktop)
 
