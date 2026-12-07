@@ -521,3 +521,14 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   `--logos-clip K` graba solo la vista K. Ejemplo: `zdroid_viewer <datos> --logos-video logos.mp4 --smoke-scale 2`.
 - Lo que hay en el archivo: logos de Autumn Games (con la hoja), Hidden Variable, GGPO, OtterUI, Future Club y los de editor MAQL (Marvelous), ARC System Works y M2.
   **No hay logo de Lab Zero** en `FrontCredits.gbs`; los nodos `WHAT_Logo` de algunas variantes no traen textura (hueco vacío en el original).
+
+## Apertura propia (reemplaza los logos originales)
+- El juego original abre con tarjetas de logos (`FrontCredits.gbs`); aquí no se muestran. En su lugar hay una apertura propia de dos diapositivas sobre blanco:
+  1. el **logo del creador** (collage) sobre la firma **"Destroyer And Nitro"**; 2. **"This project uses Vibe Coding through Claude"** (con el logo de Claude).
+  Cada una entra y sale con un fundido de 0,45 s; un toque, una tecla o Atrás la saltan. Si los datos del juego traen `UISound/front.boom.wav`, suena el "boom" al empezar cada una.
+- Lugar en el arranque: splash del cargador -> aviso legal (solo la primera vez) -> **apertura** -> aviso de fotosensibilidad -> montaje de apertura -> menú.
+- Archivos: `src/app/opening.{h,cpp}` (línea de tiempo + dibujo), `src/app/opening_slides.h` (GENERADO por `tools/gen_opening.py` a partir de
+  `android/branding/opening/*.png`; la tabla `SLIDES` del script define orden, tiempos y colocación: se cambia ahí y se vuelve a correr), `src/core/png_read.{h,cpp}`
+  (lector de PNG propio, sin libpng: todos los tipos de color, los 5 filtros, tRNS; rechaza entrelazados y archivos cortados).
+- Pruebas: `zdroid_png_tests` (38 comprobaciones) y `zdroid_opening_tests` (38: línea de tiempo, diapositivas embebidas decodificadas, píxeles dibujados, señal del sonido).
+- Visor: `--screen opening [--opening-ms N]` (captura de la apertura N ms dentro).

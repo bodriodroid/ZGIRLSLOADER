@@ -103,6 +103,7 @@ struct Options {
     std::string csEditWho;   // --cs-edit-char <name>: the editor on that character instead of the cursor's   // --cs-edit: open the colour editor on the cursor's character (smoke)
     bool storyAudit = false;                 // --story-audit: check every story node, print the problems, exit (smoke)
     std::string logosVideo, logosStills;     // --logos-video out.mp4 / --logos-stills dir: play the FrontCredits.gbs logo views through the engine and record them
+    int openingMs = 0;                       // --opening-ms N: with --screen opening, start N ms into the timeline
     int logosEvery = 90, logosClip = 0;      // --logos-every N (a still every N ticks), --logos-clip K (only the K-th view, 1-based)
     bool modsView = false;                   // --mods-view: open the Mods section of Browse (smoke)
     bool csStory = false;                    // --cs-step 0|1|2 (size / fighter / stage), --cs-story: Character Select smoke runs
@@ -1175,6 +1176,7 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--attract-shot") o.attractShot = std::max(1, std::atoi(val(i).c_str())) - 1;
         else if (a == "--attract-tick") o.attractTick = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--smoke-loading") o.smokeLoading = true;      // capture while the splash is still loading
+        else if (a == "--opening-ms") o.openingMs = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--logos-video") o.logosVideo = val(i);
         else if (a == "--logos-stills") o.logosStills = val(i);
         else if (a == "--logos-every") o.logosEvery = std::max(1, std::atoi(val(i).c_str()));
@@ -1503,6 +1505,7 @@ int main(int argc, char** argv) {
     }
     if (opt.screen == "attract") app.menu.showAttract(opt.attractShot, opt.attractTick);   // the opening montage (smoke / screenshots)
     if (opt.screen == "warning") { app.menu.acceptNotice(); app.menu.showWarning(); }   // the photosensitivity warning (smoke / screenshots)
+    if (opt.screen == "opening") app.menu.showOpening(opt.openingMs);   // the loader's opening slides (smoke / screenshots)
     if (opt.screen == "title") app.menu.showTitle();   // the title screen (smoke / screenshots)
     if (opt.screen == "splash") app.menu.showSplash();   // the game's own loading screen (smoke / screenshots)
     if (opt.screen == "padedit") {   // Extras -> Touch Controls (smoke / screenshots)

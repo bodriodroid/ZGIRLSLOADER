@@ -46,6 +46,7 @@ add_library(zengine_core STATIC
   src/core/vault.cpp
   src/core/gfs.cpp
   src/core/zipread.cpp
+  src/core/png_read.cpp
   src/core/pack_changes.cpp
   src/core/pack_merge.cpp
   src/core/art_write.cpp
@@ -194,6 +195,10 @@ if(ZDROID_BUILD_TESTS AND NOT ANDROID)
   target_link_libraries(zdroid_zip_tests PRIVATE zengine_core)
   add_test(NAME zdroid_zip_tests COMMAND zdroid_zip_tests)
 
+  add_executable(zdroid_png_tests tests/test_png_read.cpp)
+  target_link_libraries(zdroid_png_tests PRIVATE zengine_core)
+  add_test(NAME zdroid_png_tests COMMAND zdroid_png_tests)
+
   add_executable(zdroid_chord_tests tests/test_chord_assist.cpp)
   target_link_libraries(zdroid_chord_tests PRIVATE zengine_core)
   add_test(NAME zdroid_chord_tests COMMAND zdroid_chord_tests)
@@ -306,7 +311,7 @@ if(ZDROID_BUILD_VIEWER)
   endif()
   if(ZDROID_SDL2_TARGET)
     # viewer sources: the loader screens (zdroid_viewer.cpp) + the UI layer + the Play screen
-    set(ZDROID_VIEWER_SOURCES src/app/zdroid_viewer.cpp src/app/ui.cpp src/app/play.cpp src/app/play_hud.cpp src/app/play_menu.cpp src/app/play_lesson.cpp src/app/gallery.cpp src/app/fighter_pick.cpp src/app/lesson_hud.cpp src/app/lessons_screen.cpp src/app/credits.cpp src/app/menu.cpp src/app/game_ui.cpp src/app/menu_scene.cpp src/app/movelist_dialog.cpp src/app/audio.cpp src/app/splash.cpp src/app/boot_splash.cpp src/app/charselect.cpp src/app/attract.cpp src/app/logo_reel.cpp src/app/char_sprite.cpp src/app/custom_cards.cpp src/app/pad_draw.cpp src/app/pad_editor.cpp src/app/mods_screen.cpp src/app/spark_fx.cpp src/app/bar_fill.cpp src/app/colour_editor.cpp src/app/app_paths.cpp src/app/zg_progress.cpp src/app/story_mode.cpp src/app/confirm_dialog.cpp src/app/err_overlay.cpp src/app/fx_gl.cpp src/app/stage3d_gfx.cpp src/app/shadow_layer.cpp)
+    set(ZDROID_VIEWER_SOURCES src/app/zdroid_viewer.cpp src/app/ui.cpp src/app/play.cpp src/app/play_hud.cpp src/app/play_menu.cpp src/app/play_lesson.cpp src/app/gallery.cpp src/app/fighter_pick.cpp src/app/lesson_hud.cpp src/app/lessons_screen.cpp src/app/credits.cpp src/app/menu.cpp src/app/game_ui.cpp src/app/menu_scene.cpp src/app/movelist_dialog.cpp src/app/audio.cpp src/app/splash.cpp src/app/boot_splash.cpp src/app/opening.cpp src/app/charselect.cpp src/app/attract.cpp src/app/logo_reel.cpp src/app/char_sprite.cpp src/app/custom_cards.cpp src/app/pad_draw.cpp src/app/pad_editor.cpp src/app/mods_screen.cpp src/app/spark_fx.cpp src/app/bar_fill.cpp src/app/colour_editor.cpp src/app/app_paths.cpp src/app/zg_progress.cpp src/app/story_mode.cpp src/app/confirm_dialog.cpp src/app/err_overlay.cpp src/app/fx_gl.cpp src/app/stage3d_gfx.cpp src/app/shadow_layer.cpp)
     if(ANDROID)
       # SDLActivity calls SDL_main() inside a library that must be called "main"
       add_library(main SHARED ${ZDROID_VIEWER_SOURCES})
@@ -373,6 +378,15 @@ if(ZDROID_BUILD_VIEWER)
         endif()
         add_test(NAME zdroid_mods_screen_tests COMMAND zdroid_mods_screen_tests)
         set_tests_properties(zdroid_mods_screen_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+        # the loader's opening slides: the timeline, the embedded PNGs decoding, what is drawn (software renderer on a surface)
+        add_executable(zdroid_opening_tests tests/test_opening.cpp src/app/opening.cpp)
+        target_include_directories(zdroid_opening_tests PRIVATE src/app)
+        target_link_libraries(zdroid_opening_tests PRIVATE zengine_core ${ZDROID_SDL2_TARGET})
+        if(NOT WIN32)
+          target_link_libraries(zdroid_opening_tests PRIVATE dl)
+        endif()
+        add_test(NAME zdroid_opening_tests COMMAND zdroid_opening_tests)
+        set_tests_properties(zdroid_opening_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
         # the floor shadow layer: overlapping silhouettes stay one even tone, fade with height (software renderer on an off-screen surface)
         add_executable(zdroid_shadow_tests tests/test_shadow_layer.cpp src/app/shadow_layer.cpp)
         target_include_directories(zdroid_shadow_tests PRIVATE src/app)

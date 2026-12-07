@@ -574,7 +574,7 @@ bool MenuScreen::actionImplemented(const std::string& k) const {
 }
 
 const char* MenuScreen::stateName() const {
-    return state_ == State::Boot ? "boot" : state_ == State::Disclaimer ? "notice" : state_ == State::Warning ? "warning" : state_ == State::Splash ? "splash" : state_ == State::Attract ? "attract" : state_ == State::Title ? "title" : state_ == State::CharSelect ? "charselect" : "menu";
+    return state_ == State::Boot ? "boot" : state_ == State::Disclaimer ? "notice" : state_ == State::Opening ? "opening" : state_ == State::Warning ? "warning" : state_ == State::Splash ? "splash" : state_ == State::Attract ? "attract" : state_ == State::Title ? "title" : state_ == State::CharSelect ? "charselect" : "menu";
 }
 
 std::map<std::string, std::vector<CharSelect::PaletteChoice>> MenuScreen::buildPaletteChoices() {
@@ -795,6 +795,12 @@ void MenuScreen::showTitleImpl() {   // the game's title (logo, shield, "press a
     stack_.resize(1);
 }
 
+void MenuScreen::showOpening(int atMs) {
+    state_ = State::Opening;
+    opening_.begin(atMs);
+    confirmExit_ = controls_ = false;
+}
+
 void MenuScreen::showWarning() {
     state_ = State::Warning;
     warnT0_ = timeMs_;
@@ -930,6 +936,10 @@ bool MenuScreen::onBack() {
         sfx(sfxBack_);
         return true;
     }
+    if (state_ == State::Opening) {   // back skips the opening
+        opening_.skip();
+        return true;
+    }
     if (state_ == State::Attract) {   // back skips the montage
         attract_.skip();
         return true;
@@ -1007,13 +1017,30 @@ Result MenuScreen::handleInput(Ui& ui) {
         }
         if (in.left || in.right || in.keyUp || in.keyDown) noticeSel_ = 1 - noticeSel_;
         if (in.enter) {
-            if (noticeSel_ == 0) { rememberNotice(); showWarning(); }
+            if (noticeSel_ == 0) { rememberNotice(); showOpening(); }
             else res.kind = Result::Kind::Quit;
         }
         if (in.released) {
-            if (go.contains(in.mx, in.my) && go.contains(in.pmx, in.pmy)) { rememberNotice(); showWarning(); }
+            if (go.contains(in.mx, in.my) && go.contains(in.pmx, in.pmy)) { rememberNotice(); showOpening(); }
             else if (quit.contains(in.mx, in.my) && quit.contains(in.pmx, in.pmy)) res.kind = Result::Kind::Quit;
         }
+        return res;
+    }
+
+    // ---- opening (the loader's slides): any tap / key skips it after a moment, the end leads to the warning
+    if (state_ == State::Opening) {
+        if (opening_.timeMs() >= 400 && (in.pressed || anyKey)) opening_.skip();
+        opening_.update(frameDt_);
+        const int started = opening_.takeStarted();
+        if (started >= 0 && audio_ && gd_ && !opening_.finished()) {   // the original cards each had a boom: the game's own, when its data has it
+            auto it = sfxByName_.find("UISound/front.boom.wav");
+            if (it == sfxByName_.end()) {
+                const int id = audio_->loadSfx(gd_->vfs(), "UISound/front.boom.wav");
+                it = sfxByName_.emplace("UISound/front.boom.wav", id >= 0 ? id : -2).first;
+            }
+            if (it->second >= 0) audio_->playSfx(it->second, 0.8f);
+        }
+        if (opening_.finished()) showWarning();
         return res;
     }
 
@@ -1328,8 +1355,10 @@ void MenuScreen::rememberNotice() const {
 void MenuScreen::leaveBoot() {
     if (bootAutoAccept_ && bootAutoSkipWarn_) {
         state_ = State::Menu;
-    } else if (noticeAccepted() || bootAutoAccept_) {
-        showWarning();
+    } else if (bootAutoAccept_) {
+        showWarning();   // (a smoke run that accepted the notice for itself: straight to what it came to see)
+    } else if (noticeAccepted()) {
+        showOpening();
     } else {
         state_ = State::Disclaimer;
         noticeSel_ = 0;
@@ -1614,6 +1643,14 @@ void MenuScreen::draw(Ui& ui, SDL_Renderer* r) {
         pendingEdit_ = false;
         if (pendingEditWho_.empty()) openColourEditor(charSel_.cursorName(), charSel_.paletteIndex());
         else openColourEditor(pendingEditWho_, 0);
+    }
+    if (state_ == State::Opening) {
+        if (!opening_.ok() && !opening_.load(r)) {   // the renderer refused a slide: nothing to show, on to the warning
+            showWarning();
+            return;
+        }
+        opening_.draw(r);
+        return;
     }
     if (state_ == State::Warning) {
         drawWarning(ui);

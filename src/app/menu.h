@@ -33,6 +33,7 @@
 #include "modsdir.h"
 #include "play.h"
 #include "boot_splash.h"
+#include "opening.h"
 #include "splash.h"
 #include "ui.h"
 
@@ -74,7 +75,8 @@ public:
     // captures / tests: open a page of the menu by file name ("options.ini", "zd_dev.ini") on top of the root
     void openPageForCapture(const std::string& file) { state_ = State::Menu; push(file); }
     // Accept the legal notice programmatically (smoke tests); the photosensitivity warning comes next (acceptNotice(true) skips it too).
-    // No logo loader and no copyright / trademark line (the publisher marks are never shown): notice -> warning -> opening montage -> title -> menu.
+    // No logo loader and no copyright / trademark line (the publisher marks are never shown): notice -> opening slides -> warning -> opening montage -> title -> menu
+    // (acceptNotice() itself goes straight to the warning: a smoke run does not wait through the slides).
     void acceptNotice(bool skipWarning = false) {
         if (state_ == State::Boot) {   // (async start-up: the splash is still up; the notice is accepted when it ends)
             bootAutoAccept_ = true;
@@ -87,6 +89,9 @@ public:
     void showTitle() { showTitleImpl(); titleAnimOn_ = false; }
     // The photosensitivity warning (FrontCredits.gbs "PhotosensativeWarning"): a few seconds on black, any held button skips it.
     void showWarning();
+    // The opening (opening.h: the loader's slides on white, in the place of the original logo cards): after the legal notice, before the
+    // photosensitivity warning.  Any tap / key skips it.  `atMs` jumps into its timeline (smoke runs / --screen opening).
+    void showOpening(int atMs = 0);
     // The game's own loading screen (loading_<lang>.dds): shown after the legal notice, then the title follows.
     void showSplash();
     // The opening montage (AttractMode.gbs): shot `shot` from tick `tick` (smoke runs / --screen attract).  It plays by itself after
@@ -133,7 +138,7 @@ public:
 
 private:
     // Boot: logo + loader.  Disclaimer: the unofficial-project / own-your-copy notice, shown once (the first launch).
-    enum class State { Boot, Disclaimer, Warning, Splash, Attract, Title, Menu, CharSelect };
+    enum class State { Boot, Disclaimer, Opening, Warning, Splash, Attract, Title, Menu, CharSelect };
     struct Page {
         MenuDef def;
         std::vector<int> vis;  // indices into def.options that are shown on this platform
@@ -163,6 +168,7 @@ private:
     bool splashTried_ = false;
     bool loading_ = false;
     BootLogo bootLogo_;
+    Opening opening_;
     int bootT0_ = 0;          // timeMs_ when the splash started
     float bootProg_ = 0;      // the bar, 0..1 (eases towards what the stages say)
     int bootStage_ = 0;       // the worker's stage
