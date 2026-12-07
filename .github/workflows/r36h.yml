@@ -1,0 +1,91 @@
+name: r36h-arm64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable ARM64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Build for legacy ARM64 Linux (RK3326 / ArkOS)
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD":/src -w /src debian:buster bash -euxc '
+              export DEBIAN_FRONTEND=noninteractive
+
+              # Buster is archived but deliberately used as a conservative glibc baseline
+              # for older RK3326 handheld distributions.
+              sed -i "s|deb.debian.org/debian|archive.debian.org/debian|g; s|security.debian.org/debian-security|archive.debian.org/debian-security|g" /etc/apt/sources.list
+              printf "Acquire::Check-Valid-Until \"false\";\n" > /etc/apt/apt.conf.d/99archive
+              apt-get update
+              apt-get install -y --no-install-recommends \
+                build-essential binutils ca-certificates curl git ninja-build pkg-config \
+                libdrm-dev libgbm-dev libegl1-mesa-dev libgles2-mesa-dev \
+                libasound2-dev libudev-dev
+
+              # Debian Buster ships an older CMake than SDL 2.30.9 requires.
+              curl -fsSL \
+                https://github.com/Kitware/CMake/releases/download/v3.22.6/cmake-3.22.6-linux-aarch64.tar.gz \
+                -o /tmp/cmake.tar.gz
+              mkdir -p /opt/cmake
+              tar -xzf /tmp/cmake.tar.gz -C /opt/cmake --strip-components=1
+              export PATH="/opt/cmake/bin:$PATH"
+
+              git clone --depth 1 --branch release-2.30.9 \
+                https://github.com/libsdl-org/SDL.git /sdl
+
+              cmake -S . -B build -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DZDROID_BUILD_TESTS=OFF \
+                -DZDROID_SDL2_SOURCE_DIR=/sdl \
+                -DSDL_KMSDRM=ON \
+                -DSDL_KMSDRM_SHARED=ON \
+                -DSDL_X11=OFF \
+                -DSDL_WAYLAND=OFF
+
+              cmake --build build --target zdroid_viewer --parallel 2
+              readelf -h build/zdroid_viewer | grep -q "Machine:.*AArch64"
+
+              # Headless smoke test verifies startup/rendering without a handheld attached.
+              SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy \
+                ./build/zdroid_viewer --smoke build/r36h-smoke.png --screen menu --skip-title
+              test -s build/r36h-smoke.png
+
+              cp build/zdroid_viewer out/
+            '
+
+      - name: Package launcher and setup notes
+        run: |
+          set -euo pipefail
+          cp tools/r36h/launch.sh out/launch-r36h.sh
+          cp docs/R36H.md out/README-R36H.md
+          chmod +x out/launch-r36h.sh
+          cat > out/README.txt <<'EOF'
+          ZGirlsLoader - R36H / Linux ARM64
+          1. Extract this folder on the device.
+          2. Put files extracted from your own game copy in ./data (or set ZDROID_DATA).
+          3. Close EmulationStation / the frontend, then run: ./launch-r36h.sh
+          See README-R36H.md for details and controller mapping.
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zgirls-r36h-arm64
+          path: out/
+          if-no-files-found: error
