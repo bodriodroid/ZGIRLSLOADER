@@ -1553,17 +1553,26 @@ int main(int argc, char** argv) {
 
     // ---- SDL
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     // The game is landscape only. On Android SDL otherwise picks the orientation from the window shape and can
     // override the manifest's sensorLandscape (it rotates to portrait on a resizable window).
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
+    SDL_GameControllerEventState(SDL_ENABLE);
+    SDL_JoystickEventState(SDL_ENABLE);
+    HandheldPad gamepad;
+    gamepad.openFirst();
     Uint32 wflags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 #ifdef __ANDROID__
     wflags |= SDL_WINDOW_FULLSCREEN;
+#else
+    // KMSDRM handhelds have no window manager; request the panel-sized fullscreen surface.
+    if (!smoke && (envEnabled("ZDROID_FULLSCREEN") || envEnabled("ZDROID_R36H")))
+        wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
     if (smoke) wflags = SDL_WINDOW_HIDDEN;
 #ifdef __ANDROID__
@@ -1773,6 +1782,7 @@ int main(int argc, char** argv) {
         in.dragDy = 0;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            gamepad.handleEvent(e);
             switch (e.type) {
                 case SDL_QUIT: running = false; break;
                 case SDL_MOUSEMOTION:
@@ -1836,6 +1846,19 @@ int main(int argc, char** argv) {
                 default: break;
             }
         }
+        // Physical controller: held state is for Play; press edges navigate menu screens without key-repeat noise.
+        const HandheldPadState gp = gamepad.poll();
+        const HandheldPadState gpPressed = gamepad.pressed();
+        in.gpLeft = gp.left; in.gpRight = gp.right; in.gpUp = gp.up; in.gpDown = gp.down;
+        in.gpA = gp.a; in.gpB = gp.b; in.gpX = gp.x; in.gpY = gp.y;
+        in.gpL1 = gp.l1; in.gpR1 = gp.r1; in.gpStart = gp.start; in.gpSelect = gp.select;
+        in.left = in.left || gpPressed.left;
+        in.right = in.right || gpPressed.right;
+        in.keyUp = in.keyUp || gpPressed.up;
+        in.keyDown = in.keyDown || gpPressed.down;
+        in.enter = in.enter || gpPressed.a || gpPressed.start;
+        in.back = in.back || gpPressed.b || gpPressed.select;
+
         // scripted clicks for the smoke test: two frames per click (press, then release); --hold keeps the pointer down for N frames in between
         if (smoke && clickDone < opt.clicks.size() * 2 && frameNo >= opt.clickAfter) {
             const auto& c = opt.clicks[clickDone / 2];
@@ -2115,6 +2138,7 @@ int main(int argc, char** argv) {
     bars.release();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
+    gamepad.close();
     SDL_Quit();
     return exitCode;
 }
