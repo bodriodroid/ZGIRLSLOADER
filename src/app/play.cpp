@@ -1604,6 +1604,18 @@ uint16_t PlayScreen::humanButtons(int player, Ui& ui) {
                 if (ks[SDL_SCANCODE_DOWN]) b |= kDown;
             }
         }
+        // R36H / Linux handheld controls. A/B/X/Y and the shoulders map to the six arcade actions.
+        if (ui.in.gpLeft) b |= kLeft;
+        if (ui.in.gpRight) b |= kRight;
+        if (ui.in.gpUp) b |= kUp;
+        if (ui.in.gpDown) b |= kDown;
+        if (ui.in.gpA) b |= kLP;
+        if (ui.in.gpB) b |= kMP;
+        if (ui.in.gpX) b |= kHP;
+        if (ui.in.gpY) b |= kLK;
+        if (ui.in.gpL1) b |= kMK;
+        if (ui.in.gpR1) b |= kHK;
+        if (ui.in.gpStart) b |= kStart;
         if (padVisible_) b |= touchPad_.update(fingers(ui));
     } else if (ks) {
         if (ks[SDL_SCANCODE_LEFT]) b |= kLeft;
