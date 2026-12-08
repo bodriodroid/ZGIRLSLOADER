@@ -9,6 +9,7 @@
 #include "app_paths.h"
 #include "fx_store.h"
 #include "dds.h"
+#include "image_any.h"
 #include "imgscale.h"
 #include "pad_draw.h"
 #include "pad_editor.h"
@@ -1144,7 +1145,7 @@ void PlayScreen::beginLoad(const std::string& key) {
                 if (!readFile(real, data)) continue;
                 DdsImage img;
                 std::string e;
-                if (!decodeDds(data, img, &e)) {
+                if (!decodeImageAny(data, img, &e)) {
                     std::printf("[play] stage backdrop %s: %s\n", want.c_str(), e.c_str());
                     continue;
                 }

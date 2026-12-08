@@ -2,6 +2,7 @@
 #include "game_ui.h"
 
 #include "gbs_arc.h"
+#include "image_any.h"
 
 #include <cstring>
 
@@ -88,7 +89,7 @@ GameUi::Tex GameUi::loadDds(const std::string& realPath, int maxSize) {
     Tex out;
     std::vector<uint8_t> data;
     DdsImage img;
-    if (!readFile(realPath, data) || !decodeDds(data, img, nullptr, maxSize) || img.empty()) return out;
+    if (!readFile(realPath, data) || !decodeImageAny(data, img, nullptr, maxSize) || img.empty()) return out;
     SDL_Texture* t = SDL_CreateTexture(r_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, img.width, img.height);
     if (!t) return out;
     SDL_UpdateTexture(t, nullptr, img.rgba.data(), img.width * 4);
@@ -138,7 +139,7 @@ GameUi::Tex GameUi::loadAtlasRegion(const GbsTexture& gt) {
     if (it == atlasImg_.end()) {
         auto img = std::make_shared<DdsImage>();
         std::vector<uint8_t> data;
-        if (!readFile(real, data) || !decodeDds(data, *img, nullptr, 4096) || img->empty()) img.reset();
+        if (!readFile(real, data) || !decodeImageAny(data, *img, nullptr, 4096) || img->empty()) img.reset();
         else std::printf("[ui] atlas %s: %dx%d\n", real.c_str(), img->width, img->height);
         it = atlasImg_.emplace(real, img).first;
     }

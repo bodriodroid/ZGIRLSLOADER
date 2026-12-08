@@ -6,6 +6,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "image_any.h"
 #include "vault.h"
 
 namespace fs = std::filesystem;
@@ -95,6 +96,34 @@ size_t Vfs::mount(const std::string& dir) {
     return found.size();
 }
 
+void Vfs::indexKey(const std::string& key, const std::string& real, int order, bool alias) {
+    // index under every path suffix: "a/b/c.txt", "b/c.txt", "c.txt"
+    const size_t parts = static_cast<size_t>(std::count(key.begin(), key.end(), '/')) + 1;
+    size_t pos = 0;
+    while (true) {
+        // depth = total path parts of the FILE, so shallower files win for a shared suffix
+        const std::string suffix = key.substr(pos);
+        auto ins = bySuffix_.emplace(suffix, Entry{real, order, parts, alias});
+        if (!ins.second) {
+            Entry& e = ins.first->second;
+            bool take = order > e.mountOrder;
+            if (!take && order == e.mountOrder) {
+                if (e.alias != alias) take = e.alias;   // a real file beats a picture standing in for a .dds
+                else take = parts < e.depth;
+            }
+            if (take) {
+                e.real = real;
+                e.mountOrder = order;
+                e.depth = parts;
+                e.alias = alias;
+            }
+        }
+        size_t slash = key.find('/', pos);
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+}
+
 void Vfs::addFile(const std::string& real, const std::string& rel, int order) {
     files_.push_back(real);
     const std::string key = normalizeKey(rel);
@@ -102,26 +131,13 @@ void Vfs::addFile(const std::string& real, const std::string& rel, int order) {
         std::vector<std::string>& full = fullByName_[baseName(key)];
         if (std::find(full.begin(), full.end(), key) == full.end()) full.push_back(key);
     }
-    // index under every path suffix: "a/b/c.txt", "b/c.txt", "c.txt"
-    size_t parts = static_cast<size_t>(std::count(key.begin(), key.end(), '/')) + 1;
-    size_t pos = 0;
-    while (true) {
-        // depth = total path parts of the FILE, so shallower files win for a shared suffix
-        const std::string suffix = key.substr(pos);
-        auto ins = bySuffix_.emplace(suffix, Entry{real, order, parts});
-        if (!ins.second) {
-            Entry& e = ins.first->second;
-            if (order > e.mountOrder || (order == e.mountOrder && parts < e.depth)) {
-                e.real = real;
-                e.mountOrder = order;
-                e.depth = parts;
-            }
-        }
-        size_t slash = key.find('/', pos);
-        if (slash == std::string::npos) break;
-        pos = slash + 1;
-    }
+    indexKey(key, real, order, false);
     byName_[baseName(key)].push_back(real);
+    const std::string alias = ddsAliasOf(key);   // "ui/logo.png" -> "ui/logo.dds"
+    if (!alias.empty()) {
+        indexKey(alias, real, order, true);
+        byName_[baseName(alias)].push_back(real);
+    }
 }
 
 size_t Vfs::mountByName(const std::string& dir, const std::vector<std::string>& skipExt, std::vector<std::string>* skipped) {
@@ -160,14 +176,21 @@ size_t Vfs::mountByName(const std::string& dir, const std::vector<std::string>& 
         ++taken;
         const std::string key = normalizeKey(rel);
         const size_t parts = static_cast<size_t>(std::count(key.begin(), key.end(), '/')) + 1;
-        const auto named = keysByName.find(baseName(key));
-        if (named == keysByName.end()) continue;
-        for (const std::string& k : named->second) {
-            Entry& e = bySuffix_[k];
-            if (e.mountOrder < order) {
-                e.real = real;
-                e.mountOrder = order;
-                e.depth = parts;
+        // the file's own name, and -- for a picture -- the .dds name it stands for
+        std::vector<std::string> names{baseName(key)};
+        const std::string alias = ddsAliasOf(key);
+        if (!alias.empty()) names.push_back(baseName(alias));
+        for (size_t ni = 0; ni < names.size(); ++ni) {
+            const auto named = keysByName.find(names[ni]);
+            if (named == keysByName.end()) continue;
+            for (const std::string& k : named->second) {
+                Entry& e = bySuffix_[k];
+                if (e.mountOrder < order) {
+                    e.real = real;
+                    e.mountOrder = order;
+                    e.depth = parts;
+                    e.alias = ni > 0;
+                }
             }
         }
     }
@@ -186,17 +209,24 @@ size_t Vfs::mountOverrides(const std::vector<Override>& rules) {
         if (key.empty() || r.real.empty()) continue;
         addFile(r.real, r.game, order);
         ++n;
-        const auto named = keysByName.find(baseName(key));
-        if (named == keysByName.end()) continue;
         const size_t parts = static_cast<size_t>(std::count(key.begin(), key.end(), '/')) + 1;
-        for (const std::string& k : named->second) {
-            const bool ends = k == key || (k.size() > key.size() && k.compare(k.size() - key.size(), key.size(), key) == 0 && k[k.size() - key.size() - 1] == '/');
-            if (!ends) continue;
-            Entry& e = bySuffix_[k];
-            if (e.mountOrder < order) {
-                e.real = r.real;
-                e.mountOrder = order;
-                e.depth = parts;
+        std::vector<std::string> targets{key};   // the rule's own path, and -- for a picture -- the .dds path it stands for
+        const std::string aliasKey = ddsAliasOf(key);
+        if (!aliasKey.empty()) targets.push_back(aliasKey);
+        for (size_t ti = 0; ti < targets.size(); ++ti) {
+            const std::string& tk = targets[ti];
+            const auto named = keysByName.find(baseName(tk));
+            if (named == keysByName.end()) continue;
+            for (const std::string& k : named->second) {
+                const bool ends = k == tk || (k.size() > tk.size() && k.compare(k.size() - tk.size(), tk.size(), tk) == 0 && k[k.size() - tk.size() - 1] == '/');
+                if (!ends) continue;
+                Entry& e = bySuffix_[k];
+                if (e.mountOrder < order) {
+                    e.real = r.real;
+                    e.mountOrder = order;
+                    e.depth = parts;
+                    e.alias = ti > 0;
+                }
             }
         }
     }

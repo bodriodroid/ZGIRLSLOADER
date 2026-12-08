@@ -47,6 +47,8 @@ add_library(zengine_core STATIC
   src/core/gfs.cpp
   src/core/zipread.cpp
   src/core/png_read.cpp
+  src/core/image_any.cpp
+  src/core/stb_impl.cpp
   src/core/pack_changes.cpp
   src/core/pack_merge.cpp
   src/core/art_write.cpp
@@ -113,12 +115,17 @@ add_library(zengine_core STATIC
   src/fx/fx_store.cpp
   src/fx/super_fx.cpp)
 target_include_directories(zengine_core PUBLIC src/core src/fx)
+target_include_directories(zengine_core PRIVATE third_party)   # stb/stb_image.h (src/core/stb_impl.cpp, image_any.cpp)
 find_package(Threads REQUIRED)
 target_link_libraries(zengine_core PUBLIC Threads::Threads zlua)
 # GCC 8 (Debian Buster / older ArkOS-compatible toolchains) implements C++17
 # std::filesystem in the separate stdc++fs library.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
   target_link_libraries(zengine_core PUBLIC stdc++fs)
+endif()
+# stb_image is third-party code: built without warnings
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  set_source_files_properties(src/core/stb_impl.cpp PROPERTIES COMPILE_OPTIONS "-w")
 endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   # keep the palette maths bit-identical to the Python reference (no fused multiply-add)
@@ -203,6 +210,10 @@ if(ZDROID_BUILD_TESTS AND NOT ANDROID)
   add_executable(zdroid_png_tests tests/test_png_read.cpp)
   target_link_libraries(zdroid_png_tests PRIVATE zengine_core)
   add_test(NAME zdroid_png_tests COMMAND zdroid_png_tests)
+  add_executable(zdroid_image_tests tests/test_image_any.cpp)
+  target_link_libraries(zdroid_image_tests PRIVATE zengine_core)
+  target_include_directories(zdroid_image_tests PRIVATE tests)
+  add_test(NAME zdroid_image_tests COMMAND zdroid_image_tests)
 
   add_executable(zdroid_chord_tests tests/test_chord_assist.cpp)
   target_link_libraries(zdroid_chord_tests PRIVATE zengine_core)

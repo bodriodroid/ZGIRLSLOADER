@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 
+#include "image_any.h"
 #include "modloader.h"
 #include "pack_changes.h"
 #include "pack_merge.h"
@@ -389,7 +390,10 @@ size_t mountPack(Vfs& vfs, const mods::ModInfo& m, Item* item, Report& rep, Pack
         for (const auto& [rel, real] : packFiles(m.dir, true)) {
             if (packmerge::ignored(cfg, rel)) continue;
             std::set<std::string> reals;   // the game paths this one stands for may all show the same file already (an earlier pack's)
-            for (const std::string& t : vfs.logicalPaths(rel)) {
+            std::vector<std::string> targets = vfs.logicalPaths(rel);
+            if (const std::string alias = ddsAliasOf(rel); !alias.empty())   // a picture (.png/.jpg/...) stands for the .dds of its name
+                for (const std::string& t : vfs.logicalPaths(alias)) targets.push_back(t);
+            for (const std::string& t : targets) {
                 std::string r;
                 if (vfs.resolve(t, &r)) reals.insert(r);
             }

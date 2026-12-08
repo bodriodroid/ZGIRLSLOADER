@@ -117,6 +117,22 @@ may use; the output is derived from them, so it is not published here.
 One folder per mod; inside, mirror the game's layout (`mymod/characters/filia.foit`, `mymod/UISound/x.wav` ...).  Optional
 `mod.ini`: `name`, `version`, `author`, `description`, `priority` (higher wins, default 100), `enabled`.
 
+## Pictures instead of `.dds` (PNG, JPG, BMP, TGA, GIF, PSD, PGM/PPM)
+
+The game asks for its textures by their `.dds` name.  A picture in a pack, a mod or a `changes.lua` rule answers to the `.dds` of the same name,
+so you can replace a texture with a file any image editor writes: `ui_menu_bg.png` (or `.jpg`, `.bmp`, `.tga`, `.gif`, `.psd`, `.ppm`, `.pgm`) replaces
+`ui_menu_bg.dds`, by name in an automatic pack, by path with `match = path`, or as `["ui/menu_bg.dds"] = "mine/bg.png"` in `changes.lua`.
+
+* The format is read from the file's first bytes, not from its name; the size of the picture is the size the texture gets (keep the original's proportions).
+* PNG: every colour type and depth, with or without transparency (the small reader of the app; interlaced files go to `stb_image`).  JPG: baseline and progressive.
+  GIF: the first frame.  PSD: the flattened picture only (no layers).  Radiance `.hdr` is not read.
+* Limits: 16384 x 16384 and 64 megapixels; a picture beyond that, or a damaged one, is refused and the game's own texture stays.
+* Inside one folder a real `.dds` beats a picture of the same name; a later mount (a mod over a pack, a pack over the game) beats an earlier one, as for every file.
+* Where it works: every screen that loads a texture by name (menus, the HUD, scenes, stage backdrops and 3D stage textures, the Art Gallery's pictures).  What it does
+  not do: character sprites and palette textures (`<name>_1p.dds` ... go through the `.art` / palette path), and the Art Gallery does not *list* a picture that has no
+  `.dds` of the same name in the data.
+* `stb_image` is not meant for hostile files (its own header says so): use pictures you made or trust.
+
 ## resourcepacks/ — resource packs (two modes)
 
 A pack is a folder (or a `.zip`, unpacked like a mod) in `resourcepacks/`.  It is mounted **under** `modscustom`, so a pack never beats a

@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "imgscale.h"
+#include "image_any.h"
 #include "vfs.h"
 
 namespace zengine {
@@ -50,7 +51,7 @@ bool Stage3DGfx::loadCpu(const GameData& gd, const std::string& levelName, int m
         std::vector<uint8_t> data;
         DdsImage img;
         std::string de;
-        if (!readFile(found[0], data) || !decodeDds(data, img, &de, maxTex) || img.rgba.empty()) {
+        if (!readFile(found[0], data) || !decodeImageAny(data, img, &de, maxTex) || img.rgba.empty()) {
             out.noTexture.push_back(mat);
             continue;
         }

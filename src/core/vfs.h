@@ -51,6 +51,11 @@ public:
     };
     size_t mountOverrides(const std::vector<Override>& rules);
 
+    // Pictures: a .png / .jpg / .jpeg / .bmp / .tga / .gif / .psd / .ppm / .pgm file is ALSO indexed as the .dds of the same name ("ui/logo.png"
+    // answers to "ui/logo.dds" too), because the game asks for textures by their .dds name.  A picture dropped in a pack or a mod therefore
+    // replaces the game's texture (the reader sniffs the real format: image_any.h); inside one mount a real .dds beats a picture of the same
+    // name, and a later mount beats an earlier one as for every other file.
+    //
     // The full paths (as the mounts gave them, normalised) of every indexed file that is `path` or ends with "/" + `path` -- the distinct
     // game files a partial path stands for.  A pack that mixes its file into the game's (pack_merge.h) works out its targets with this.
     std::vector<std::string> logicalPaths(std::string_view path) const;
@@ -77,7 +82,9 @@ private:
         std::string real;
         int mountOrder = 0;
         size_t depth = 0;
+        bool alias = false;   // a picture (.png/.jpg/...) standing in for a ".dds" key; a real .dds of the same mount always wins over it
     };
+    void indexKey(const std::string& key, const std::string& real, int order, bool alias);
     std::unordered_map<std::string, Entry> bySuffix_;
     std::unordered_map<std::string, std::vector<std::string>> byName_;
     std::unordered_map<std::string, std::vector<std::string>> fullByName_;   // basename -> distinct full normalised paths

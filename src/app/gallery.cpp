@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "dds.h"
+#include "image_any.h"
 #include "vfs.h"
 
 namespace zengine {
@@ -305,7 +306,7 @@ GalleryScreen::Tex GalleryScreen::load(SDL_Renderer* r, const std::string& realP
     if (!readFile(realPath, bytes)) return t;
     DdsImage img;
     std::string err;
-    if (!decodeDds(bytes, img, &err, maxSize) || img.empty()) {
+    if (!decodeImageAny(bytes, img, &err, maxSize) || img.empty()) {
         std::printf("[gallery] %s: %s\n", realPath.c_str(), err.c_str());
         return t;
     }

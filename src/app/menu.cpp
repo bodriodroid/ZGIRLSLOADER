@@ -16,6 +16,7 @@
 #include "art.h"
 #include "colour_edit.h"
 #include "dds.h"
+#include "image_any.h"
 #include "hud_art.h"
 #include "palmod.h"
 #include "vfs.h"
@@ -1265,7 +1266,7 @@ void MenuScreen::ensureAssets(SDL_Renderer* r) {
             if (want.empty() || !gd_->vfs().pick(want, &real)) continue;
             std::vector<uint8_t> data;
             DdsImage img;
-            if (!readFile(real, data) || !decodeDds(data, img, nullptr, 4096)) continue;
+            if (!readFile(real, data) || !decodeImageAny(data, img, nullptr, 4096)) continue;
             {   // stages/textures/2D/*.dds: rotated channels (see unrotateArgb); the menu only needs a screen-sized copy
                 std::string lreal = real;
                 for (char& c : lreal)

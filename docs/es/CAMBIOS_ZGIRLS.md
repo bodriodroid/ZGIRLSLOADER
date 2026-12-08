@@ -308,6 +308,17 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   Los `.pal` generados salen de datos del juego: **no van en el repositorio ni en zips públicos**, solo el generador. Documentado en `docs/MODS.md`.
 - Android: `versionCode 12`, `versionName 0.8-zgirls-Dev_Nov-11`.
 
+## Build 0.0.0.2-Dev - apertura propia, grabador de logos y soporte de imágenes
+
+- **Versión** `0.0.0.2-Dev` (`versionCode 24`).
+- **Grabador de los logos originales** (`src/app/logo_reel.*`, `zdroid_viewer --logos-video / --logos-stills`): reproduce las vistas de `FrontCredits.gbs` (ESRB, CERO, tarjeta japonesa, logos de editor y middleware) a 60 ticks/s y las graba a mp4 / PNG para compararlas. Es solo para referencia: la app no las muestra.
+- **Apertura propia** (`src/app/opening.*`, `tools/gen_opening.py`, `android/branding/opening/`): dos diapositivas sobre blanco, tu logo junto a «Destroyer And Nitro» y «This project uses Vibe Coding through Claude»; un toque / tecla / Atrás las salta; suena el `front.boom.wav` del juego si está en los datos.
+- **Orden de arranque**: boot → aviso (solo la primera vez) → **aviso de fotosensibilidad** → diapositivas → montaje de apertura → menú.
+- **Imágenes: PNG, JPG, BMP, TGA, GIF, PSD, PGM/PPM** (`src/core/image_any.*`, `third_party/stb/`, `tests/test_image_any.cpp`, 68 comprobaciones): un único `decodeImageAny` lee DDS, PNG (lector propio; los entrelazados pasan a `stb_image`) y el resto con `stb_image` v2.34 (MIT / dominio público, sin modificar). El formato sale de los primeros bytes, no del nombre. Límite 16384×16384 y 64 Mpíxeles, comprobado en la cabecera antes de decodificar.
+  El `Vfs` indexa cada imagen también como el `.dds` de su nombre: un `foto.png` en un pack / mod / regla de `changes.lua` **reemplaza** la textura `foto.dds` del juego (por nombre, por ruta con `match = path`, o por regla). Dentro de una misma carpeta un `.dds` real gana a la imagen; una carpeta posterior gana a una anterior. Probado de punta a punta con el visor: dos PNG en `mods/resourcepacks/<pack>/` cambian el fondo del menú real. Los lugares que cargan texturas (`GameUi`, atlas, fondos 2D/3D de escenario, menú, Galería) usan ya el lector universal. Detalles y límites en `docs/MODS.md`.
+  No cubre: sprites de personaje ni texturas de paleta (siguen su camino `.art`), y la Galería no *lista* una imagen que no tenga `.dds` del mismo nombre.
+- Android: `versionCode 24`, `versionName 0.0.0.2-Dev`.
+
 ## Build 0.0.0.1-Dev - resource packs que se mezclan, AOTC 0.18.0 y conversión de personajes MUGEN
 
 - **Resource packs mezclables** (`src/core/pack_merge.*`, `pack.ini`): `*_loc.json` se mezcla clave por clave por defecto (un pack que traduce tres líneas ya no borra el resto del idioma),
