@@ -52,6 +52,9 @@
 #include "credits.h"
 #include "gallery.h"
 #include "logo_reel.h"
+#ifdef ZDROID_OTTERUI
+#include "otter_compare.h"
+#endif
 #include "fighter_pick.h"
 #include "pad_editor.h"
 #include "mods_screen.h"
@@ -103,6 +106,7 @@ struct Options {
     std::string csEditWho;   // --cs-edit-char <name>: the editor on that character instead of the cursor's   // --cs-edit: open the colour editor on the cursor's character (smoke)
     bool storyAudit = false;                 // --story-audit: check every story node, print the problems, exit (smoke)
     std::string logosVideo, logosStills;     // --logos-video out.mp4 / --logos-stills dir: play the FrontCredits.gbs logo views through the engine and record them
+    std::string otterCompare, otterOut;       // --otter-compare "Scene.gbs[:view[:anim[:tick]]]" (+ --otter-out dir): real OtterUI vs our reader, side by side (ZDROID_OTTERUI builds)
     int openingMs = 0;                       // --opening-ms N: with --screen opening, start N ms into the timeline
     int logosEvery = 90, logosClip = 0;      // --logos-every N (a still every N ticks), --logos-clip K (only the K-th view, 1-based)
     bool modsView = false;                   // --mods-view: open the Mods section of Browse (smoke)
@@ -1313,6 +1317,8 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--attract-tick") o.attractTick = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--smoke-loading") o.smokeLoading = true;      // capture while the splash is still loading
         else if (a == "--opening-ms") o.openingMs = std::max(0, std::atoi(val(i).c_str()));
+        else if (a == "--otter-compare") o.otterCompare = val(i);
+        else if (a == "--otter-out") o.otterOut = val(i);
         else if (a == "--logos-video") o.logosVideo = val(i);
         else if (a == "--logos-stills") o.logosStills = val(i);
         else if (a == "--logos-every") o.logosEvery = std::max(1, std::atoi(val(i).c_str()));
@@ -1502,7 +1508,8 @@ int main(int argc, char** argv) {
     app.opt = parseArgs(argc, argv);
     const Options& opt = app.opt;
     const bool logos = !opt.logosVideo.empty() || !opt.logosStills.empty();
-    const bool smoke = !opt.smokePng.empty() || logos;   // (a logos run is a hidden-window run too)
+    const bool otterCmp = !opt.otterCompare.empty();
+    const bool smoke = !opt.smokePng.empty() || logos || otterCmp;   // (a logos / otter-compare run is a hidden-window run too)
 
     // ---- where things live
     app.prefsDir = apppaths::prefDir();
@@ -1921,6 +1928,16 @@ int main(int argc, char** argv) {
             }
         }
         if (smoke && opt.steamAutostart && frameNo == 1 && !opt.steamUser.empty()) app.startSteam();
+        if (smoke && otterCmp && !app.loading) {
+#ifdef ZDROID_OTTERUI
+            exitCode = runOtterCompare(app.gd.vfs(), ren, opt.otterCompare, opt.otterOut);
+#else
+            std::fprintf(stderr, "otter-compare: this build has no OtterUI module (CMake -DZDROID_OTTERUI=ON)\n");
+            exitCode = 3;
+#endif
+            running = false;
+            continue;
+        }
         if (smoke && logos && !app.loading) {
             exitCode = recordLogos(app.gd.vfs(), ren, opt);
             running = false;

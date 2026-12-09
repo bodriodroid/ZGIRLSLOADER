@@ -4,6 +4,8 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <unordered_map>
 
@@ -21,6 +23,40 @@ namespace zengine {
 
 namespace {
 
+// SDL's software renderer rasterises triangles in 24.8 fixed point with 32-bit cross products: a triangle wider than ~180 px overflows and comes out
+// empty (a full-screen sprite is two 1280 x 720 triangles).  The GPU back-ends have no such limit.  On the software renderer every triangle is cut
+// into quarters (midpoints, attributes interpolated) until it is small.
+constexpr float kSoftMaxExtent = 120.0f;
+
+SDL_Vertex mixVertex(const SDL_Vertex& a, const SDL_Vertex& b) {
+    SDL_Vertex m;
+    m.position.x = (a.position.x + b.position.x) * 0.5f;
+    m.position.y = (a.position.y + b.position.y) * 0.5f;
+    m.tex_coord.x = (a.tex_coord.x + b.tex_coord.x) * 0.5f;
+    m.tex_coord.y = (a.tex_coord.y + b.tex_coord.y) * 0.5f;
+    m.color.r = static_cast<Uint8>((a.color.r + b.color.r + 1) / 2);
+    m.color.g = static_cast<Uint8>((a.color.g + b.color.g + 1) / 2);
+    m.color.b = static_cast<Uint8>((a.color.b + b.color.b + 1) / 2);
+    m.color.a = static_cast<Uint8>((a.color.a + b.color.a + 1) / 2);
+    return m;
+}
+
+void splitTriangle(const SDL_Vertex& a, const SDL_Vertex& b, const SDL_Vertex& c, std::vector<SDL_Vertex>& out, int depth) {
+    const float minX = std::min({a.position.x, b.position.x, c.position.x}), maxX = std::max({a.position.x, b.position.x, c.position.x});
+    const float minY = std::min({a.position.y, b.position.y, c.position.y}), maxY = std::max({a.position.y, b.position.y, c.position.y});
+    if (depth >= 7 || (maxX - minX <= kSoftMaxExtent && maxY - minY <= kSoftMaxExtent)) {
+        out.push_back(a);
+        out.push_back(b);
+        out.push_back(c);
+        return;
+    }
+    const SDL_Vertex ab = mixVertex(a, b), bc = mixVertex(b, c), ca = mixVertex(c, a);
+    splitTriangle(a, ab, ca, out, depth + 1);
+    splitTriangle(ab, b, bc, out, depth + 1);
+    splitTriangle(ca, bc, c, out, depth + 1);
+    splitTriangle(ab, bc, ca, out, depth + 1);
+}
+
 // IRenderer on SDL_RenderGeometry.  The runtime hands over one vertex buffer per frame (OnCommitVertexBuffer) and then batches that index into it.
 class SdlRenderer final : public Otter::IRenderer {
 public:
@@ -28,10 +64,13 @@ public:
     OtterHost::TextureLoader loader;
     float ox = 0, oy = 0, scale = 1;
     int batches = 0;
+    bool trace = std::getenv("ZDROID_OTTER_TRACE") != nullptr;
+    bool soft = false;   // SDL's software renderer: big triangles are cut up (see splitTriangle)
 
     void OnLoadTexture(sint32 id, const char* path) override {
         if (!loader || !path) return;
         SDL_Texture* t = loader(path);
+        if (trace) std::printf("[otter] load tex %d '%s' -> %s\n", static_cast<int>(id), path, t ? "ok" : "NOT FOUND");
         if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
         tex_[id] = t;
     }
@@ -45,8 +84,20 @@ public:
         SDL_Texture* t = nullptr;
         if (b.mTextureID != -1) {
             auto it = tex_.find(b.mTextureID);
-            if (it == tex_.end() || !it->second) return;   // the texture is not on disk: draw nothing rather than a white box
+            if (it == tex_.end() || !it->second) {   // the texture is not on disk: draw nothing rather than a white box
+                if (trace) std::printf("[otter] batch tex %d SKIPPED: its texture is not loaded (verts %d)\n", static_cast<int>(b.mTextureID), b.mVertexCount);
+                return;
+            }
             t = it->second;
+            // the owner's cache shares these textures with other drawers (GameUi sets colour / alpha / additive modes on them): the vertices carry
+            // every modulation here, so start from neutral
+            SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureColorMod(t, 255, 255, 255);
+            SDL_SetTextureAlphaMod(t, 255);
+        } else {
+            // untextured geometry (fades, plates) uses the renderer's own blend mode, which is "none" by default: without this a quad whose
+            // alpha is 0 comes out as an opaque black rectangle
+            SDL_SetRenderDrawBlendMode(sdl, SDL_BLENDMODE_BLEND);
         }
         verts_.resize(static_cast<size_t>(b.mVertexCount));
         for (int i = 0; i < b.mVertexCount; ++i) {
@@ -63,8 +114,39 @@ public:
             o.color.b = static_cast<Uint8>(g.mColor);
         }
         ++batches;
+        if (trace) {   // ZDROID_OTTER_TRACE=1: one line per batch (texture, vertex box, first colour, texture-coordinate box)
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f;
+            for (const SDL_Vertex& o : verts_) {
+                x0 = std::min(x0, o.position.x); y0 = std::min(y0, o.position.y); x1 = std::max(x1, o.position.x); y1 = std::max(y1, o.position.y);
+                u0 = std::min(u0, o.tex_coord.x); v0 = std::min(v0, o.tex_coord.y); u1 = std::max(u1, o.tex_coord.x); v1 = std::max(v1, o.tex_coord.y);
+            }
+            std::printf("[otter] batch tex %d prim %d verts %d  box (%.1f,%.1f)-(%.1f,%.1f)  rgba %02x%02x%02x%02x  uv (%.3f,%.3f)-(%.3f,%.3f)\n",
+                        static_cast<int>(b.mTextureID), static_cast<int>(b.mPrimitiveType), b.mVertexCount, static_cast<double>(x0), static_cast<double>(y0),
+                        static_cast<double>(x1), static_cast<double>(y1), verts_[0].color.r, verts_[0].color.g, verts_[0].color.b, verts_[0].color.a,
+                        static_cast<double>(u0), static_cast<double>(v0), static_cast<double>(u1), static_cast<double>(v1));
+        }
+        if (trace && b.mVertexCount <= 12)
+            for (const SDL_Vertex& o : verts_)
+                std::printf("[otter]    v (%.1f,%.1f) uv (%.3f,%.3f) rgba %02x%02x%02x%02x\n", static_cast<double>(o.position.x), static_cast<double>(o.position.y),
+                            static_cast<double>(o.tex_coord.x), static_cast<double>(o.tex_coord.y), o.color.r, o.color.g, o.color.b, o.color.a);
+        if (soft) {   // flatten to a triangle list, cut the big triangles, one call
+            const int n = b.mVertexCount;
+            soft_.clear();
+            if (b.mPrimitiveType == Otter::kPrim_TriangleList) {
+                for (int i = 0; i + 2 < n; i += 3) splitTriangle(verts_[static_cast<size_t>(i)], verts_[static_cast<size_t>(i + 1)], verts_[static_cast<size_t>(i + 2)], soft_, 0);
+            } else if (b.mPrimitiveType == Otter::kPrim_TriangleStrip) {
+                for (int i = 0; i + 2 < n; ++i) {   // (the winding flips every other triangle; SDL does not cull, so it does not matter)
+                    splitTriangle(verts_[static_cast<size_t>(i)], verts_[static_cast<size_t>(i + 1)], verts_[static_cast<size_t>(i + 2)], soft_, 0);
+                }
+            } else {
+                for (int i = 1; i + 1 < n; ++i) splitTriangle(verts_[0], verts_[static_cast<size_t>(i)], verts_[static_cast<size_t>(i + 1)], soft_, 0);
+            }
+            if (!soft_.empty()) SDL_RenderGeometry(sdl, t, soft_.data(), static_cast<int>(soft_.size()), nullptr, 0);
+            return;
+        }
         if (b.mPrimitiveType == Otter::kPrim_TriangleList) {
-            SDL_RenderGeometry(sdl, t, verts_.data(), b.mVertexCount, nullptr, 0);
+            const int rc = SDL_RenderGeometry(sdl, t, verts_.data(), b.mVertexCount, nullptr, 0);
+            if (rc != 0 && trace) std::printf("[otter] SDL_RenderGeometry failed: %s\n", SDL_GetError());
             return;
         }
         idx_.clear();
@@ -88,7 +170,7 @@ public:
 private:
     std::unordered_map<sint32, SDL_Texture*> tex_;
     std::vector<Otter::GUIVertex> vb_;
-    std::vector<SDL_Vertex> verts_;
+    std::vector<SDL_Vertex> verts_, soft_;
     std::vector<int> idx_;
 };
 
@@ -128,6 +210,8 @@ OtterHost::~OtterHost() {
 
 bool OtterHost::init(SDL_Renderer* renderer, TextureLoader loader, int canvasW, int canvasH) {
     p_->renderer.sdl = renderer;
+    SDL_RendererInfo info{};
+    p_->renderer.soft = renderer && SDL_GetRendererInfo(renderer, &info) == 0 && info.name && std::strcmp(info.name, "software") == 0;
     p_->renderer.loader = std::move(loader);
     // System(0): no private arena, the runtime's allocations go to malloc (the arena would reserve tens of MB up front)
     p_->system.reset(new Otter::System(0));
@@ -222,7 +306,10 @@ void OtterHost::draw(float originX, float originY, float scale) {
     p_->renderer.ox = originX;
     p_->renderer.oy = originY;
     p_->renderer.scale = scale;
+    SDL_BlendMode prev = SDL_BLENDMODE_NONE;
+    SDL_GetRenderDrawBlendMode(p_->renderer.sdl, &prev);
     p_->system->Draw();
+    SDL_SetRenderDrawBlendMode(p_->renderer.sdl, prev);
     p_->lastBatches = p_->renderer.batches;
 }
 
