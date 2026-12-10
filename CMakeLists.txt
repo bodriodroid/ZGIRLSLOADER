@@ -58,6 +58,7 @@ add_library(zengine_core STATIC
   src/core/mugen_moves.cpp
   src/core/mugen.cpp
   src/core/chord_assist.cpp
+  src/core/pc_input.cpp
   src/core/palfx.cpp
   src/core/screen_layout.cpp
   src/core/text_formats.cpp
@@ -220,6 +221,10 @@ if(ZDROID_BUILD_TESTS AND NOT ANDROID)
   target_link_libraries(zdroid_chord_tests PRIVATE zengine_core)
   add_test(NAME zdroid_chord_tests COMMAND zdroid_chord_tests)
 
+  add_executable(zdroid_pcinput_tests tests/test_pc_input.cpp)
+  target_link_libraries(zdroid_pcinput_tests PRIVATE zengine_core)
+  add_test(NAME zdroid_pcinput_tests COMMAND zdroid_pcinput_tests)
+
   add_executable(zdroid_pack_tests tests/test_packs.cpp)
   target_link_libraries(zdroid_pack_tests PRIVATE zengine_core)
   target_compile_definitions(zdroid_pack_tests PRIVATE ZG_EXAMPLES_DIR="${CMAKE_SOURCE_DIR}/examples")
@@ -355,7 +360,7 @@ if(ZDROID_BUILD_VIEWER)
       set(ZDROID_OTTER_LIBS "")
     endif()
     # viewer sources: the loader screens (zdroid_viewer.cpp) + the UI layer + the Play screen
-    set(ZDROID_VIEWER_SOURCES src/app/zdroid_viewer.cpp src/app/ui.cpp src/app/play.cpp src/app/play_hud.cpp src/app/play_menu.cpp src/app/play_lesson.cpp src/app/gallery.cpp src/app/fighter_pick.cpp src/app/lesson_hud.cpp src/app/lessons_screen.cpp src/app/credits.cpp src/app/menu.cpp src/app/game_ui.cpp src/app/menu_scene.cpp src/app/movelist_dialog.cpp src/app/audio.cpp src/app/splash.cpp src/app/boot_splash.cpp src/app/opening.cpp src/app/charselect.cpp src/app/attract.cpp src/app/logo_reel.cpp src/app/char_sprite.cpp src/app/custom_cards.cpp src/app/pad_draw.cpp src/app/pad_editor.cpp src/app/mods_screen.cpp src/app/spark_fx.cpp src/app/bar_fill.cpp src/app/colour_editor.cpp src/app/app_paths.cpp src/app/zg_progress.cpp src/app/story_mode.cpp src/app/confirm_dialog.cpp src/app/err_overlay.cpp src/app/fx_gl.cpp src/app/stage3d_gfx.cpp src/app/shadow_layer.cpp)
+    set(ZDROID_VIEWER_SOURCES src/app/zdroid_viewer.cpp src/app/ui.cpp src/app/play.cpp src/app/play_hud.cpp src/app/play_menu.cpp src/app/play_lesson.cpp src/app/gallery.cpp src/app/fighter_pick.cpp src/app/lesson_hud.cpp src/app/lessons_screen.cpp src/app/credits.cpp src/app/menu.cpp src/app/game_ui.cpp src/app/menu_scene.cpp src/app/movelist_dialog.cpp src/app/audio.cpp src/app/splash.cpp src/app/boot_splash.cpp src/app/opening.cpp src/app/charselect.cpp src/app/attract.cpp src/app/logo_reel.cpp src/app/char_sprite.cpp src/app/custom_cards.cpp src/app/pad_draw.cpp src/app/pad_editor.cpp src/app/controls_screen.cpp src/app/pc_host.cpp src/app/mods_screen.cpp src/app/spark_fx.cpp src/app/bar_fill.cpp src/app/colour_editor.cpp src/app/app_paths.cpp src/app/zg_progress.cpp src/app/story_mode.cpp src/app/confirm_dialog.cpp src/app/err_overlay.cpp src/app/fx_gl.cpp src/app/stage3d_gfx.cpp src/app/shadow_layer.cpp)
     if(ZDROID_OTTERUI)
       list(APPEND ZDROID_VIEWER_SOURCES src/app/otter_compare.cpp)
     endif()
@@ -389,6 +394,13 @@ if(ZDROID_BUILD_VIEWER)
         target_link_libraries(zdroid_audio_tests PRIVATE zengine_core ${ZDROID_SDL2_TARGET})
         if(NOT WIN32)
           target_link_libraries(zdroid_audio_tests PRIVATE dl)
+        endif()
+        # desktop features, SDL side (pc_host.*): saved bindings, the pad hub with no pad, the video options on a dummy window, F12, the FPS counter
+        if(NOT WIN32)   # (the test makes a temp folder with mkdtemp)
+          add_executable(zdroid_pchost_tests tests/test_pc_host.cpp src/app/pc_host.cpp src/app/app_paths.cpp)
+          target_include_directories(zdroid_pchost_tests PRIVATE src/app)
+          target_link_libraries(zdroid_pchost_tests PRIVATE zengine_core ${ZDROID_SDL2_TARGET} dl)
+          add_test(NAME zdroid_pchost_tests COMMAND zdroid_pchost_tests)
         endif()
         # hit / block sparks: the state -> picture table, placement, and (with ZDROID_TEST_DATA) the effect objects of hitspark.foit
         add_executable(zdroid_spark_tests tests/test_spark_fx.cpp src/app/spark_fx.cpp)

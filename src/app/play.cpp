@@ -13,6 +13,7 @@
 #include "imgscale.h"
 #include "pad_draw.h"
 #include "pad_editor.h"
+#include "pc_host.h"
 #include "level.h"
 #include "savini.h"
 
@@ -1582,54 +1583,17 @@ uint16_t PlayScreen::aiButtons(int me) {
 
 uint16_t PlayScreen::humanButtons(int player, Ui& ui) {
     using namespace fight;
-    uint16_t b = 0;
-    const Uint8* ks = SDL_GetKeyboardState(nullptr);
-    if (player == 0) {
-        if (ks) {
-            if (ks[SDL_SCANCODE_A]) b |= kLeft;
-            if (ks[SDL_SCANCODE_D]) b |= kRight;
-            if (ks[SDL_SCANCODE_W]) b |= kUp;
-            if (ks[SDL_SCANCODE_S]) b |= kDown;
-            if (ks[SDL_SCANCODE_J]) b |= kLP;
-            if (ks[SDL_SCANCODE_K]) b |= kMP;
-            if (ks[SDL_SCANCODE_L]) b |= kHP;
-            if (ks[SDL_SCANCODE_U]) b |= kLK;
-            if (ks[SDL_SCANCODE_I]) b |= kMK;
-            if (ks[SDL_SCANCODE_O]) b |= kHK;
-            if (ks[SDL_SCANCODE_RETURN] || ks[SDL_SCANCODE_SPACE] || ks[SDL_SCANCODE_R]) b |= kStart;
-            // Arrow keys belong to P1 as long as P2 is driven by the CPU.
-            if (cpu_[1]) {
-                if (ks[SDL_SCANCODE_LEFT]) b |= kLeft;
-                if (ks[SDL_SCANCODE_RIGHT]) b |= kRight;
-                if (ks[SDL_SCANCODE_UP]) b |= kUp;
-                if (ks[SDL_SCANCODE_DOWN]) b |= kDown;
-            }
-        }
-        // R36H / Linux handheld controls. A/B/X/Y and the shoulders map to the six arcade actions.
-        if (ui.in.gpLeft) b |= kLeft;
-        if (ui.in.gpRight) b |= kRight;
-        if (ui.in.gpUp) b |= kUp;
-        if (ui.in.gpDown) b |= kDown;
-        if (ui.in.gpA) b |= kLP;
-        if (ui.in.gpB) b |= kMP;
-        if (ui.in.gpX) b |= kHP;
-        if (ui.in.gpY) b |= kLK;
-        if (ui.in.gpL1) b |= kMK;
-        if (ui.in.gpR1) b |= kHK;
-        if (ui.in.gpStart) b |= kStart;
-        if (padVisible_) b |= touchPad_.update(fingers(ui));
-    } else if (ks) {
-        if (ks[SDL_SCANCODE_LEFT]) b |= kLeft;
-        if (ks[SDL_SCANCODE_RIGHT]) b |= kRight;
-        if (ks[SDL_SCANCODE_UP]) b |= kUp;
-        if (ks[SDL_SCANCODE_DOWN]) b |= kDown;
-        if (ks[SDL_SCANCODE_KP_1] || ks[SDL_SCANCODE_1]) b |= kLP;
-        if (ks[SDL_SCANCODE_KP_2] || ks[SDL_SCANCODE_2]) b |= kMP;
-        if (ks[SDL_SCANCODE_KP_3] || ks[SDL_SCANCODE_3]) b |= kHP;
-        if (ks[SDL_SCANCODE_KP_4] || ks[SDL_SCANCODE_4]) b |= kLK;
-        if (ks[SDL_SCANCODE_KP_5] || ks[SDL_SCANCODE_5]) b |= kMK;
-        if (ks[SDL_SCANCODE_KP_6] || ks[SDL_SCANCODE_6]) b |= kHK;
-    }
+    // Keys and pads go through the saved bindings (pchost::config(); the defaults are the old fixed layout), so the Controls screen's
+    // changes apply to the next tick.  Player 2 is the only one that has no touch pad.
+    const int pl = player == 0 ? 0 : 1;
+    const pcin::Config& cfg = pchost::config();
+    int nKeys = 0;
+    const Uint8* ks = SDL_GetKeyboardState(&nKeys);
+    uint16_t b = ks ? pcin::heldFromKeys(cfg, pl, ks, nKeys) : 0;
+    // P2's direction keys belong to P1 as long as P2 is driven by the CPU (one person on one keyboard).
+    if (pl == 0 && cpu_[1] && ks) b |= pcin::heldFromKeys(cfg, 1, ks, nKeys) & (kUp | kDown | kLeft | kRight);
+    b |= ui.in.padHeld[pl];
+    if (pl == 0 && padVisible_) b |= touchPad_.update(fingers(ui));
     return b;
 }
 

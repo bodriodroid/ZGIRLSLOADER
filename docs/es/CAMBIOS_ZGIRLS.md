@@ -308,6 +308,20 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   Los `.pal` generados salen de datos del juego: **no van en el repositorio ni en zips públicos**, solo el generador. Documentado en `docs/MODS.md`.
 - Android: `versionCode 12`, `versionName 0.8-zgirls-Dev_Nov-11`.
 
+## Build 0.0.0.3-Dev - funciones de PC / Linux / R36H y OtterUI híbrido
+
+- **Versión** `0.0.0.3-Dev` (`versionCode 25`).
+- **Funciones de PC / Linux / R36H**: controles reasignables para J1 y J2 (teclado y mando), varios mandos con asignación por jugador, ajustes de video (ventana / pantalla completa,
+  tamaño, VSync, escala entera, FPS), F11 / Alt+Enter, F12 (captura), F3 (FPS) y opciones de línea de comandos. Las entradas en gris "Elegir mandos" y "Ajustes de video" del juego
+  quedan activas. Detalle en la sección **Funciones de PC / Linux / R36H** más abajo y en `docs/INPUT.md`.
+- **OtterUI híbrido** (opción de CMake `ZDROID_OTTERUI`, activada): el runtime real de OtterUI 1.3.6.3 (MIT) va dentro de `third_party/otterui` (con un `utf8proc_lite` propio, probado
+  contra los 1.111.998 puntos de código válidos: `zdroid_otter_utf8_tests`), y `src/otter/otter_host.*` (`OtterHost`) lo dibuja con SDL. Es **media/media**: el menú sigue usando nuestro lector
+  de `.gbs`; el runtime real se usa para el comparador (`zdroid_viewer <datos> --otter-compare "FrontCredits.gbs[:vista[:anim[:tick]]]" --otter-out <carpeta>`, escribe `[real | nuestro | diferencia x4]`
+  y el % de píxeles distintos) y para decidir qué pantallas migrar después. Medido en `FrontCredits`: las posiciones coinciden; lo que queda son bordes por el filtro de textura
+  (ESRB 4,14 %, CERO 1,76 %, el resto < 1,4 %). El runtime real **sí** dispara `front.boom.wav` en los logos (dos veces por vista; el nuestro coincide con 1 tick de diferencia).
+  Un detalle que costó encontrar: el rasterizador de triángulos del renderer por software de SDL desborda con triángulos de más de unos 180 px, así que `OtterHost` los subdivide.
+  **Aún no migrado a OtterUI real**: el menú, el aviso de fotosensibilidad y el resto de pantallas.
+
 ## Build 0.0.0.2-Dev - apertura propia, grabador de logos y soporte de imágenes
 
 - **Versión** `0.0.0.2-Dev` (`versionCode 24`).
@@ -543,3 +557,28 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   (lector de PNG propio, sin libpng: todos los tipos de color, los 5 filtros, tRNS; rechaza entrelazados y archivos cortados).
 - Pruebas: `zdroid_png_tests` (38 comprobaciones) y `zdroid_opening_tests` (38: línea de tiempo, diapositivas embebidas decodificadas, píxeles dibujados, señal del sonido).
 - Visor: `--screen opening [--opening-ms N]` (captura de la apertura N ms dentro).
+
+## Funciones de PC / Linux / R36H (Build 0.0.0.3-Dev)
+Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **Ayuda y Opciones**. Documentación completa: `docs/INPUT.md`.
+- **Controles reasignables** (pantalla nueva `src/app/controls_screen.*`, lógica en `src/core/pc_input.*`): cada jugador (J1 / J2) tiene, por acción
+  (4 direcciones, LP MP HP LK MK HK y Start), **3 teclas y 2 entradas de mando**. Eliges la celda, pulsas Enter / A y luego la tecla o el botón (o dirección del
+  stick, o gatillo); Esc cancela, Supr / Retroceso borra. Una tecla solo puede mover una acción de un jugador: si la pasas a otra, la anterior la pierde y la pantalla lo
+  dice. Teclas reservadas (no se pueden asignar): Esc, Retroceso, Supr, F1-F3, F11, F12. "Teclas por defecto" / "Mando por defecto" restauran.
+  Los valores por defecto son exactamente lo que ya había (WASD + JKL/UIO + Enter/Espacio/R para J1; flechas + 1-6 o teclado numérico para J2; cruceta/stick + A B X Y L1 R1 + Start en el mando),
+  así que no cambia nada hasta que reasignas. Se guardan al instante en `pc_input.ini` (carpeta de la app) y el combate los lee en el siguiente cuadro (`PlayScreen::humanButtons`
+  ya no tiene teclas fijas). Con J2 en CPU, las flechas (teclas de dirección de J2) siguen moviendo también a J1.
+- **Varios mandos** (`src/app/pc_host.*`, `PadHub`): abre todos los mandos, con conexión en caliente; **Auto** = el primer mando que nadie usa (dos mandos = J1 y J2 sin configurar nada),
+  o eliges uno por jugador (o ninguno) en la pestaña **Mandos** (también sensibilidad del stick 4000-30000 y una prueba en vivo). Dos mandos idénticos se distinguen como `id` e `id#2`.
+  Un mando que SDL no conoce (portátiles RK3326) se lee con la disposición cruda de siempre (A=0, B=1, X=2, Y=3, Select=4, Start=5, L1=8, R1=9, hat y primer stick).
+  El menú se maneja con cualquiera de los mandos.
+- **Ajustes de video** (página propia `zd_video.ini`): modo de pantalla (ventana / pantalla completa), tamaño de ventana (640x360 ... 2560x1440), VSync, escala entera y contador de FPS;
+  se aplican al instante y se guardan en `[options]` (`ZD_PC_*`). Atajos: **F11** / **Alt+Enter** pantalla completa, **F12** captura de la ventana a `screenshots/zgirls_<fecha>_<hora>.png`,
+  **F3** FPS. Opciones de línea de comandos: `--fullscreen`, `--windowed`, `--size WxH` (solo esa ejecución), `--help`, `--version`. En la R36H (`ZDROID_R36H=1`) la pantalla es siempre completa.
+- **Las entradas en gris del juego** ("Elegir mandos", "Ajustes de video") ahora funcionan: se reconocen por su palabra clave o su texto (`pcin::menuTopicOf`, palabras enteras:
+  "comandos" no cuenta como "mandos") y abren la pestaña de mandos / la página de video. **Ojo:** no tengo los `.ini` reales de esos menús, así que la detección es por nombre; si el
+  juego usa otra palabra, esa entrada seguirá en gris, el visor escribe en la consola `[menu] helpSTEAM.ini: '<clave>' (<texto>) is not implemented in ZDroid` y se añaden entradas
+  propias ("Elegir mandos", "Ajustes de video") al final de Ayuda y Opciones, así que el acceso siempre existe. Pásame esa línea y se añade la clave exacta.
+- "Controles" (`ACT_BUTTONCONFIG`) abre ahora la pantalla nueva en escritorio; en Android sigue la ventana de resumen.
+- Pruebas: `zdroid_pcinput_tests` (reglas: valores por defecto, reasignar y quitar a la otra acción, claves reservadas, archivo ida y vuelta, archivo dañado, mando y stick, video, reconocimiento de entradas del menú),
+  `zdroid_pchost_tests` (SDL con el driver de video falso: archivo guardado, hub sin mandos, tamaño de ventana y escala entera aplicados, captura F12 a PNG, contador de FPS).
+  **No probado con un mando físico ni en una R36H real** (aquí no hay ninguno): la lectura de mandos y la disposición cruda se comprobaron solo con las reglas y el hub sin dispositivos.

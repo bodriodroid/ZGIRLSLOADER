@@ -36,6 +36,7 @@
 #endif
 
 #include "app_paths.h"
+#include "app_version.h"
 #include "audio.h"
 #include "music_lib.h"
 #include "music_player.h"
@@ -56,7 +57,9 @@
 #include "otter_compare.h"
 #endif
 #include "fighter_pick.h"
+#include "controls_screen.h"
 #include "pad_editor.h"
+#include "pc_host.h"
 #include "mods_screen.h"
 #include "lesson_data.h"
 #include "lessons_screen.h"
@@ -93,7 +96,7 @@ std::string lower(std::string s) {
 
 
 // ---------------------------------------------------------------------------------------- application state
-enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Lessons, Fighters, PadEditor, Mods };   // Story after Menu: the top bar maps tabs 0..3
+enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Lessons, Fighters, PadEditor, Mods, Controls };   // Story after Menu: the top bar maps tabs 0..3
 
 struct Options {
     std::vector<std::string> dirs;
@@ -107,6 +110,9 @@ struct Options {
     bool storyAudit = false;                 // --story-audit: check every story node, print the problems, exit (smoke)
     std::string logosVideo, logosStills;     // --logos-video out.mp4 / --logos-stills dir: play the FrontCredits.gbs logo views through the engine and record them
     std::string otterCompare, otterOut;       // --otter-compare "Scene.gbs[:view[:anim[:tick]]]" (+ --otter-out dir): real OtterUI vs our reader, side by side (ZDROID_OTTERUI builds)
+    bool help = false, version = false;      // --help / -h, --version: print and exit before SDL starts
+    int cliFullscreen = -1;                  // --fullscreen (1) / --windowed (0): this run only, the saved Video setting is not touched
+    int cliW = 0, cliH = 0;                  // --size WxH: the window's size this run (windowed)
     int openingMs = 0;                       // --opening-ms N: with --screen opening, start N ms into the timeline
     int logosEvery = 90, logosClip = 0;      // --logos-every N (a still every N ticks), --logos-clip K (only the K-th view, 1-based)
     bool modsView = false;                   // --mods-view: open the Mods section of Browse (smoke)
@@ -115,135 +121,6 @@ struct Options {
     std::vector<std::pair<int, int>> clicks;
     std::vector<int> clickHold;   // frames the pointer stays down on each scripted click (--hold x,y: a long press)
     int clickAfter = 1;   // first frame the scripted clicks may happen on (a match needs a while to load)
-};
-
-// A compact SDL gamepad adapter for Linux handhelds. Prefer SDL's standard GameController mapping;
-// when the device has no database entry, use the common RK3326 handheld raw-joystick layout.
-struct HandheldPadState {
-    bool left = false, right = false, up = false, down = false;
-    bool a = false, b = false, x = false, y = false;
-    bool l1 = false, r1 = false, start = false, select = false;
-};
-
-class HandheldPad {
-public:
-    ~HandheldPad() { close(); }
-
-    void openFirst() {
-        if (controller_ || joystick_) return;
-        const int count = SDL_NumJoysticks();
-        for (int i = 0; i < count; ++i) {
-            if (!SDL_IsGameController(i)) continue;
-            controller_ = SDL_GameControllerOpen(i);
-            if (controller_) {
-                SDL_Joystick* joy = SDL_GameControllerGetJoystick(controller_);
-                instance_ = joy ? SDL_JoystickInstanceID(joy) : -1;
-                std::fprintf(stderr, "gamepad: %s (SDL mapping)\n", SDL_GameControllerName(controller_));
-                return;
-            }
-        }
-        for (int i = 0; i < count; ++i) {
-            joystick_ = SDL_JoystickOpen(i);
-            if (!joystick_) continue;
-            instance_ = SDL_JoystickInstanceID(joystick_);
-            std::fprintf(stderr, "gamepad: %s (generic joystick mapping)\n", SDL_JoystickName(joystick_));
-            return;
-        }
-    }
-
-    void handleEvent(const SDL_Event& e) {
-        if ((e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_JOYDEVICEADDED) && !controller_ && !joystick_) {
-            openFirst();
-            return;
-        }
-        if (e.type == SDL_CONTROLLERDEVICEREMOVED && controller_ && e.cdevice.which == instance_) {
-            close();
-            openFirst();
-        } else if (e.type == SDL_JOYDEVICEREMOVED && joystick_ && e.jdevice.which == instance_) {
-            close();
-            openFirst();
-        }
-    }
-
-    HandheldPadState poll() {
-        previous_ = state_;
-        state_ = {};
-        if (controller_) {
-            SDL_GameControllerUpdate();
-            const auto button = [this](SDL_GameControllerButton b) {
-                return SDL_GameControllerGetButton(controller_, b) != 0;
-            };
-            const auto axis = [this](SDL_GameControllerAxis a) {
-                return SDL_GameControllerGetAxis(controller_, a);
-            };
-            const Sint16 lx = axis(SDL_CONTROLLER_AXIS_LEFTX);
-            const Sint16 ly = axis(SDL_CONTROLLER_AXIS_LEFTY);
-            state_.left  = button(SDL_CONTROLLER_BUTTON_DPAD_LEFT)  || lx < -12000;
-            state_.right = button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > 12000;
-            state_.up    = button(SDL_CONTROLLER_BUTTON_DPAD_UP)    || ly < -12000;
-            state_.down  = button(SDL_CONTROLLER_BUTTON_DPAD_DOWN)  || ly > 12000;
-            state_.a = button(SDL_CONTROLLER_BUTTON_A);
-            state_.b = button(SDL_CONTROLLER_BUTTON_B);
-            state_.x = button(SDL_CONTROLLER_BUTTON_X);
-            state_.y = button(SDL_CONTROLLER_BUTTON_Y);
-            state_.l1 = button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-            state_.r1 = button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
-            state_.start = button(SDL_CONTROLLER_BUTTON_START);
-            state_.select = button(SDL_CONTROLLER_BUTTON_BACK);
-        } else if (joystick_) {
-            SDL_JoystickUpdate();
-            const auto button = [this](int index) {
-                return index < SDL_JoystickNumButtons(joystick_) && SDL_JoystickGetButton(joystick_, index) != 0;
-            };
-            const Sint16 ax = SDL_JoystickNumAxes(joystick_) > 0 ? SDL_JoystickGetAxis(joystick_, 0) : 0;
-            const Sint16 ay = SDL_JoystickNumAxes(joystick_) > 1 ? SDL_JoystickGetAxis(joystick_, 1) : 0;
-            const Uint8 hat = SDL_JoystickNumHats(joystick_) > 0 ? SDL_JoystickGetHat(joystick_, 0) : SDL_HAT_CENTERED;
-            state_.left  = (hat & SDL_HAT_LEFT)  != 0 || ax < -12000;
-            state_.right = (hat & SDL_HAT_RIGHT) != 0 || ax > 12000;
-            state_.up    = (hat & SDL_HAT_UP)    != 0 || ay < -12000;
-            state_.down  = (hat & SDL_HAT_DOWN)  != 0 || ay > 12000;
-            // Generic SDL joystick order used by common RK3326 handheld controller drivers:
-            // South, East, West, North, Select, Start, stick clicks, L1, R1.
-            state_.a = button(0);
-            state_.b = button(1);
-            state_.x = button(2);
-            state_.y = button(3);
-            state_.select = button(4);
-            state_.start = button(5);
-            state_.l1 = button(8);
-            state_.r1 = button(9);
-        }
-        return state_;
-    }
-
-    HandheldPadState pressed() const {
-        HandheldPadState p;
-        p.left = state_.left && !previous_.left;
-        p.right = state_.right && !previous_.right;
-        p.up = state_.up && !previous_.up;
-        p.down = state_.down && !previous_.down;
-        p.a = state_.a && !previous_.a;
-        p.b = state_.b && !previous_.b;
-        p.start = state_.start && !previous_.start;
-        p.select = state_.select && !previous_.select;
-        return p;
-    }
-
-    void close() {
-        if (controller_) SDL_GameControllerClose(controller_);
-        if (joystick_) SDL_JoystickClose(joystick_);
-        controller_ = nullptr;
-        joystick_ = nullptr;
-        instance_ = -1;
-        state_ = {};
-        previous_ = {};
-    }
-
-private:
-    SDL_GameController* controller_ = nullptr;
-    SDL_Joystick* joystick_ = nullptr;
-    SDL_JoystickID instance_ = -1;
-    HandheldPadState state_{}, previous_{};
 };
 
 bool envEnabled(const char* name) {
@@ -448,6 +325,7 @@ struct App {
     menu::MenuScreen menu;
     gallery::GalleryScreen gallery;   // Extras -> Art Gallery
     fighters::FighterPick fighters;   // Extras -> Custom Fight: any fighter of the data, mods' included
+    controls::ControlsScreen controls;   // Help & Options -> Controls (PC / Linux / R36H): rebind keys and pad buttons, choose the pads
     padedit::PadEditor padEditor;     // Extras -> Touch Controls: the on-screen pad's layout
     modsui::ModsScreen modsScreen;    // Extras -> Mods: the mods folder with a switch per folder
     credits::CreditsScreen credits;   // Extras -> Credits / Contributors
@@ -1319,6 +1197,19 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--opening-ms") o.openingMs = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--otter-compare") o.otterCompare = val(i);
         else if (a == "--otter-out") o.otterOut = val(i);
+        else if (a == "--help" || a == "-h") o.help = true;
+        else if (a == "--version") o.version = true;
+        else if (a == "--fullscreen") o.cliFullscreen = 1;
+        else if (a == "--windowed") o.cliFullscreen = 0;
+        else if (a == "--size") {
+            int w = 0, h = 0;
+            if (std::sscanf(val(i).c_str(), "%dx%d", &w, &h) == 2 && w >= 320 && h >= 180 && w <= 7680 && h <= 4320) {
+                o.cliW = w;
+                o.cliH = h;
+            } else {
+                std::fprintf(stderr, "--size wants WIDTHxHEIGHT (at least 320x180), e.g. --size 1600x900\n");
+            }
+        }
         else if (a == "--logos-video") o.logosVideo = val(i);
         else if (a == "--logos-stills") o.logosStills = val(i);
         else if (a == "--logos-every") o.logosEvery = std::max(1, std::atoi(val(i).c_str()));
@@ -1502,11 +1393,37 @@ int recordLogos(const Vfs& vfs, SDL_Renderer* ren, const Options& opt) {
 
 }  // namespace
 
+void printHelp() {
+    std::printf(
+        "ZGirls Loader %s\n"
+        "usage: zdroid_viewer [options] [game data folder ...]\n"
+        "\n"
+        "  --fullscreen / --windowed   start fullscreen or in a window (this run only; Options > Video settings keeps the saved choice)\n"
+        "  --size WxH                  window size for this run, e.g. --size 1600x900\n"
+        "  --lang en|es|...            interface language\n"
+        "  --skip-title                go straight to the menu\n"
+        "  --version                   print the version\n"
+        "  --help, -h                  this text\n"
+        "\n"
+        "keys:  F11 / Alt+Enter fullscreen   F12 screenshot   F3 FPS counter   (remap the match keys in Options > Controls)\n"
+        "files: key and pad bindings = pc_input.ini, settings = zgirls.savini, screenshots/ (all in the app's pref folder)\n"
+        "env:   ZDROID_DATA (game data folder), ZDROID_FULLSCREEN=1, ZDROID_R36H=1 (KMSDRM handheld: always fullscreen)\n",
+        kAppVersion);
+}
+
 int main(int argc, char** argv) {
     auto appOwner = std::make_unique<App>();   // destroyed before the renderer: its screens still own textures
     App& app = *appOwner;
     app.opt = parseArgs(argc, argv);
     const Options& opt = app.opt;
+    if (opt.help) {
+        printHelp();
+        return 0;
+    }
+    if (opt.version) {
+        std::printf("%s\n", kAppVersion);
+        return 0;
+    }
     const bool logos = !opt.logosVideo.empty() || !opt.logosStills.empty();
     const bool otterCmp = !opt.otterCompare.empty();
     const bool smoke = !opt.smokePng.empty() || logos || otterCmp;   // (a logos / otter-compare run is a hidden-window run too)
@@ -1571,8 +1488,10 @@ int main(int argc, char** argv) {
     }
     SDL_GameControllerEventState(SDL_ENABLE);
     SDL_JoystickEventState(SDL_ENABLE);
-    HandheldPad gamepad;
-    gamepad.openFirst();
+    zengine::pchost::loadConfig();   // key / pad bindings (pc_input.ini)
+    zengine::pchost::PadHub pads;    // every connected pad, one assigned to each local player
+    pads.openAll();
+    app.controls.setPads(&pads);
     Uint32 wflags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
 #ifdef __ANDROID__
     wflags |= SDL_WINDOW_FULLSCREEN;
@@ -1608,7 +1527,7 @@ int main(int argc, char** argv) {
     zengine::BarFill bars;   // the sides of the 16:9 picture on a wider screen
     SDL_RendererInfo rinfo{};
     SDL_GetRendererInfo(ren, &rinfo);
-    const bool vsync = (rinfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+    bool vsync = (rinfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0;   // updated when the Video setting changes it
 
     Ui ui;
     if (!ui.init(ren)) {
@@ -1623,6 +1542,34 @@ int main(int argc, char** argv) {
     app.menu.setPlatform("STEAM");
 #endif
     app.menu.setPrefsDir(app.prefsDir);
+    // ---- desktop video options (Options > Video settings): the menu keeps them as settings, pchost applies them to the window
+    const auto videoNow = [&]() { return zengine::pcin::videoFromSettings([&](const std::string& k) { return app.menu.settingValue(k); }); };
+    zengine::pcin::VideoPrefs videoSaved = videoNow();   // what the settings say; a command-line choice overrides it until the player changes a setting
+    zengine::pcin::VideoPrefs videoWant = videoSaved, videoApplied = videoSaved;
+    bool videoOverride = false, videoDirty = false;
+    const bool fullscreenLocked = envEnabled("ZDROID_R36H");   // a KMSDRM handheld has no window to leave
+    bool wantFullscreenToggle = false, wantScreenshot = false, wantFpsToggle = false;
+    zengine::pchost::FpsCounter fpsCounter;
+    std::string toast;
+    Uint32 toastUntil = 0;
+#ifndef __ANDROID__
+    if (!smoke) {
+        if (opt.cliFullscreen >= 0) { videoWant.fullscreen = opt.cliFullscreen == 1; videoOverride = true; }
+        else if (envEnabled("ZDROID_FULLSCREEN")) { videoWant.fullscreen = true; videoOverride = true; }
+        if (fullscreenLocked) { videoWant.fullscreen = true; videoOverride = true; }
+        // textures made from here on keep this filter (set before the data loads); the Video page says "applies on restart"
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, videoWant.smooth ? "1" : "0");
+        zengine::pchost::applyVideo(win, ren, videoWant, videoApplied, true);
+        if (opt.cliW > 0 && !videoWant.fullscreen) {   // --size WxH is not one of the presets: the window takes exactly that
+            videoOverride = true;
+            SDL_SetWindowSize(win, opt.cliW, opt.cliH);
+            SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
+        videoApplied = videoWant;
+        SDL_GetRendererInfo(ren, &rinfo);
+        vsync = (rinfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+    }
+#endif
     if (!opt.lang.empty()) app.menu.setLanguageOverride(opt.lang);
     app.audio.open();   // false = silent run; nothing else depends on it
     app.menu.setAudio(&app.audio);
@@ -1663,6 +1610,10 @@ int main(int argc, char** argv) {
     if (opt.screen == "padedit") {   // Extras -> Touch Controls (smoke / screenshots)
         app.padEditor.begin(opt.lang.empty() ? std::string("en") : opt.lang);
         app.screen = Screen::PadEditor;
+    }
+    if (opt.screen == "controls" || opt.screen == "controls-pads") {   // Help & Options -> Controls (smoke / screenshots)
+        app.controls.begin(opt.lang.empty() ? std::string("en") : opt.lang, opt.screen == "controls" ? 0 : 2);
+        app.screen = Screen::Controls;
     }
     if (opt.screen == "mods") {   // Extras -> Mods (smoke / screenshots)
         app.modsScreen.begin(opt.lang.empty() ? std::string("en") : opt.lang);
@@ -1785,11 +1736,12 @@ int main(int argc, char** argv) {
         in.pressed = in.released = false;
         in.text.clear();
         in.backspace = in.enter = in.tab = in.left = in.right = in.back = in.keyUp = in.keyDown = false;
+        in.keyCaptured = -1;
         in.wheel = 0;
         in.dragDy = 0;
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            gamepad.handleEvent(e);
+            pads.handleEvent(e);
             switch (e.type) {
                 case SDL_QUIT: running = false; break;
                 case SDL_MOUSEMOTION:
@@ -1835,6 +1787,25 @@ int main(int argc, char** argv) {
                 }
                 case SDL_TEXTINPUT: in.text += e.text.text; break;
                 case SDL_KEYDOWN:
+                    if (!e.key.repeat) in.keyCaptured = static_cast<int>(e.key.keysym.scancode);
+#ifndef __ANDROID__
+                    // desktop hotkeys (their keys cannot be bound to a fight action): F11 / Alt+Enter fullscreen, F12 screenshot, F3 FPS
+                    if (!smoke && !e.key.repeat) {
+                        const SDL_Keycode k = e.key.keysym.sym;
+                        if (k == SDLK_F11 || ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && (e.key.keysym.mod & KMOD_ALT))) {
+                            wantFullscreenToggle = true;
+                            break;
+                        }
+                        if (k == SDLK_F12) {
+                            wantScreenshot = true;
+                            break;
+                        }
+                        if (k == SDLK_F3) {
+                            wantFpsToggle = true;
+                            break;
+                        }
+                    }
+#endif
                     switch (e.key.keysym.sym) {
                         case SDLK_BACKSPACE: in.backspace = true; break;
                         case SDLK_RETURN:
@@ -1854,17 +1825,23 @@ int main(int argc, char** argv) {
             }
         }
         // Physical controller: held state is for Play; press edges navigate menu screens without key-repeat noise.
-        const HandheldPadState gp = gamepad.poll();
-        const HandheldPadState gpPressed = gamepad.pressed();
+        pads.poll(zengine::pchost::config());
+        const zengine::pchost::PadHub::Nav& gp = pads.nav();
+        const zengine::pchost::PadHub::Nav gpPressed = pads.navPressed();
         in.gpLeft = gp.left; in.gpRight = gp.right; in.gpUp = gp.up; in.gpDown = gp.down;
         in.gpA = gp.a; in.gpB = gp.b; in.gpX = gp.x; in.gpY = gp.y;
         in.gpL1 = gp.l1; in.gpR1 = gp.r1; in.gpStart = gp.start; in.gpSelect = gp.select;
-        in.left = in.left || gpPressed.left;
-        in.right = in.right || gpPressed.right;
-        in.keyUp = in.keyUp || gpPressed.up;
-        in.keyDown = in.keyDown || gpPressed.down;
-        in.enter = in.enter || gpPressed.a || gpPressed.start;
-        in.back = in.back || gpPressed.b || gpPressed.select;
+        in.padHeld[0] = pads.held(0);   // what each player's own pad holds through the saved bindings (the match reads these)
+        in.padHeld[1] = pads.held(1);
+        in.padCaptured = pads.captured();
+        if (!(app.screen == Screen::Controls && app.controls.capturing())) {   // waiting for a pad button: it is the answer, not a menu move
+            in.left = in.left || gpPressed.left;
+            in.right = in.right || gpPressed.right;
+            in.keyUp = in.keyUp || gpPressed.up;
+            in.keyDown = in.keyDown || gpPressed.down;
+            in.enter = in.enter || gpPressed.a || gpPressed.start;
+            in.back = in.back || gpPressed.b || gpPressed.select;
+        }
 
         // scripted clicks for the smoke test: two frames per click (press, then release); --hold keeps the pointer down for N frames in between
         if (smoke && clickDone < opt.clicks.size() * 2 && frameNo >= opt.clickAfter) {
@@ -1919,6 +1896,7 @@ int main(int argc, char** argv) {
             else if (app.screen == Screen::Lessons && app.lessons.onBack()) { /* back from a chapter to the chapter list */ }
             else if (app.screen == Screen::Browse && app.modsView) app.modsView = false;
             else if (app.screen == Screen::Mods && app.modsScreen.onBack()) { /* switches not applied yet: it asked once more */ }
+            else if (app.screen == Screen::Controls && app.controls.onBack()) { /* cancelled a "press the new key" */ }
             else if (app.screen == Screen::Menu) {
                 if (!app.menu.onBack()) running = false;  // back on the title screen leaves the app
             } else if (app.screen == Screen::Play && app.play.onBack()) { /* the match handled it */ }
@@ -1948,6 +1926,38 @@ int main(int argc, char** argv) {
             running = false;
             continue;
         }
+
+#ifndef __ANDROID__
+        // ---- desktop window options: F11 / Alt+Enter, F3, and whatever the Video settings page changed
+        if (!smoke) {
+            if (wantFullscreenToggle) {
+                wantFullscreenToggle = false;
+                if (!fullscreenLocked) {
+                    const bool nowFs = zengine::pchost::toggleFullscreen(win);
+                    app.menu.setSetting("ZD_PC_DISPLAY", nowFs ? "Fullscreen" : "Window");   // the menu page shows what the key did
+                    videoDirty = true;
+                }
+            }
+            if (wantFpsToggle) {
+                wantFpsToggle = false;
+                app.menu.setSetting("ZD_PC_FPS", videoNow().showFps ? "Off" : "On");
+                videoDirty = true;
+            }
+            const zengine::pcin::VideoPrefs cur = videoNow();
+            if (cur != videoSaved || videoDirty) {   // the player changed something: the command line no longer decides
+                videoSaved = cur;
+                videoDirty = false;
+                videoOverride = false;
+                videoWant = cur;
+                if (fullscreenLocked) videoWant.fullscreen = true;
+            }
+            if (videoWant != videoApplied) {
+                zengine::pchost::applyVideo(win, ren, videoWant, videoApplied, false);
+                SDL_GetRendererInfo(ren, &rinfo);
+                vsync = (rinfo.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+            }
+        }
+#endif
 
         // ---- draw
         // the menu, the match, the story, the gallery and the credits choose their own theme; the other screens are silent
@@ -2028,6 +2038,9 @@ int main(int argc, char** argv) {
             case Screen::PadEditor:
                 if (app.padEditor.frame(ui, ren, dtMs).done) app.screen = Screen::Menu;
                 break;
+            case Screen::Controls:
+                if (app.controls.frame(ui, ren, dtMs).done) app.screen = Screen::Menu;
+                break;
             case Screen::Mods: {
                 const modsui::Out mo = app.modsScreen.frame(ui, ren, dtMs);
                 if (mo.apply) {   // the switches are in mods.ini: read all the data again and stay on the screen
@@ -2065,6 +2078,9 @@ int main(int argc, char** argv) {
                                                                               : lessons::LessonsScreen::Kind::Challenges,
                                       app.menu.language());
                     app.screen = Screen::Lessons;
+                } else if (mr.kind == menu::Result::Kind::Controls) {
+                    app.controls.begin(app.menu.language(), mr.controlsTab);
+                    app.screen = Screen::Controls;
                 } else if (mr.kind == menu::Result::Kind::PadEditor) {
                     app.padEditor.begin(app.menu.language());
                     app.screen = Screen::PadEditor;
@@ -2090,9 +2106,32 @@ int main(int argc, char** argv) {
         }
         // last, so it sits above scrolled content; the menu and a running match are full-screen (the HUD needs the top)
         const bool inMatch = app.screen == Screen::Play && app.play.phase() != play::Phase::Select;
-        if (app.screen != Screen::Menu && app.screen != Screen::Story && app.screen != Screen::Gallery && app.screen != Screen::Credits && app.screen != Screen::Lessons && app.screen != Screen::Fighters && app.screen != Screen::PadEditor && app.screen != Screen::Mods && !inMatch) drawTopBar(ui, app);
+        if (app.screen != Screen::Menu && app.screen != Screen::Story && app.screen != Screen::Gallery && app.screen != Screen::Credits && app.screen != Screen::Lessons && app.screen != Screen::Fighters && app.screen != Screen::PadEditor && app.screen != Screen::Controls && app.screen != Screen::Mods && !inMatch) drawTopBar(ui, app);
         ui.endFrame();
         if (barFill) bars.end(ren);
+        if (!smoke) {
+            fpsCounter.frame(SDL_GetTicks());
+            const bool es = app.menu.language() == "es";
+            if (wantScreenshot) {   // before the overlay: the picture without the FPS / toast
+                wantScreenshot = false;
+                const std::string path = zengine::pchost::saveScreenshot(ren);
+                const std::string name = path.empty() ? std::string() : std::filesystem::path(path).filename().string();
+                toast = path.empty() ? (es ? "No se pudo guardar la captura" : "Could not save the screenshot")
+                                     : (es ? "Captura guardada: " : "Screenshot saved: ") + name;
+                toastUntil = SDL_GetTicks() + 3000;
+            }
+            if (videoApplied.showFps) {
+                const std::string t = std::to_string(fpsCounter.fps()) + " FPS";
+                ui.fill({kW - 8 - Ui::textW(t) - 6, 4, Ui::textW(t) + 6, 12}, Col{0, 0, 0, 255});
+                ui.text(kW - 8 - Ui::textW(t) - 3, 6, t, Col{120, 255, 120, 255});
+            }
+            if (!toast.empty() && SDL_GetTicks() < toastUntil) {
+                const std::string t = Ui::fit(toast, kW - 24);
+                ui.fill({8, kH - 24, Ui::textW(t) + 12, 16}, Col{0, 0, 0, 255});
+                ui.outline({8, kH - 24, Ui::textW(t) + 12, 16}, Col{200, 70, 70, 255});
+                ui.text(14, kH - 20, t, Col{255, 255, 255, 255});
+            }
+        }
 
         // keep the soft keyboard in step with the focused field
         if ((ui.focus != 0) != wantText) {
@@ -2155,7 +2194,7 @@ int main(int argc, char** argv) {
     bars.release();
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
-    gamepad.close();
+    pads.closeAll();
     SDL_Quit();
     return exitCode;
 }

@@ -21,6 +21,7 @@
 #include "palmod.h"
 #include "vfs.h"
 #include "dev_options.h"
+#include "pc_input.h"
 #include "savini.h"
 #include "zg_progress.h"
 
@@ -77,6 +78,27 @@ bool isNumber(const std::string& s) {
     return true;
 }
 
+// ZDroid's own Video page (Help & Options -> Video settings; desktop only): the choices are the text values pcin::videoFromSettings reads.
+const char* videoPageIni() {
+    static const std::string t = [] {
+        std::string ini = "TopText: @own:vid\n";
+        const auto setting = [&](const char* name, const char* key, const std::vector<std::string>& choices, const std::string& def) {
+            ini += std::string("Option:\nType: Setting\nText: @own:vid.") + name + "\nDescription: @own:vid." + name + ".d\n";
+            for (const std::string& c : choices) ini += (c == def ? "DefaultChoice: " : "Choice: ") + c + "\n";
+            ini += std::string("Keyword: ") + key + "\n";
+        };
+        std::vector<std::string> sizes;
+        for (int i = 0; i < pcin::kWindowSizeCount; ++i) sizes.push_back(pcin::windowSizeText(i));
+        setting("display", "ZD_PC_DISPLAY", {"Window", "Fullscreen"}, "Window");
+        setting("size", "ZD_PC_WINSIZE", sizes, pcin::windowSizeText(pcin::VideoPrefs().sizeIndex));
+        setting("vsync", "ZD_PC_VSYNC", {"On", "Off"}, "On");
+        setting("int", "ZD_PC_INTSCALE", {"Off", "On"}, "Off");
+        setting("fps", "ZD_PC_FPS", {"Off", "On"}, "Off");
+        return ini;
+    }();
+    return t.c_str();
+}
+
 // ---- built-in fallbacks: used only when the game's own .ini is not in the mounted data ----
 // (the real files always win).  Labels double as their own localisation keys.
 const char* builtinIni(const std::string& name) {
@@ -84,6 +106,7 @@ const char* builtinIni(const std::string& name) {
         static const std::string dev = devopt::menuIni();
         return dev.c_str();
     }
+    if (name == "zd_video.ini") return videoPageIni();
     if (name == "singlePlayer.ini")
         return "TopText: Single Player\n"
                "Option:\nType: Advance\nText: Arcade Mode\nDescription: Fight a CPU opponent.\nKeyword: ACT_ARCADE\n"
@@ -203,6 +226,24 @@ std::string MenuScreen::own(const std::string& key) const {
         {"mods.desc", "Resource packs, game mods, custom stages and colours from the mods folder.", "Paquetes de recursos, mods de juego, escenarios y colores personalizados de la carpeta mods."},
         {"c.On", "On", "Sí"},
         {"c.Off", "Off", "No"},
+        {"c.Window", "Window", "Ventana"},
+        {"c.Fullscreen", "Fullscreen", "Pantalla completa"},
+        {"vid", "Video Settings", "Ajustes de video"},
+        {"vid.desc", "Window or full screen, window size, VSync, integer scaling and an FPS counter.",
+         "Ventana o pantalla completa, tamaño de la ventana, VSync, escala entera y un contador de FPS."},
+        {"vid.display", "Display mode", "Modo de pantalla"},
+        {"vid.display.d", "Window or full screen. F11 or Alt+Enter switches at any time.", "Ventana o pantalla completa. F11 o Alt+Enter lo cambian en cualquier momento."},
+        {"vid.size", "Window size", "Tamaño de la ventana"},
+        {"vid.size.d", "The window's size when it is not full screen. The picture always keeps 16:9.", "El tamaño de la ventana fuera de pantalla completa. La imagen siempre mantiene 16:9."},
+        {"vid.vsync", "VSync", "VSync"},
+        {"vid.vsync.d", "Waits for the screen's refresh: no tearing. Switch it off for the lowest input delay.", "Espera al refresco de la pantalla: sin cortes. Desactívalo para el menor retraso de entrada."},
+        {"vid.int", "Integer scaling", "Escala entera"},
+        {"vid.int.d", "Only whole-number sizes (1x, 2x, 3x): sharper pixels, black bars when it does not fit.", "Solo tamaños enteros (1x, 2x, 3x): píxeles más nítidos, con barras negras si no cabe."},
+        {"vid.fps", "Show FPS", "Mostrar FPS"},
+        {"vid.fps.d", "A frames-per-second counter in the corner. F3 switches it too.", "Un contador de fotogramas por segundo en la esquina. F3 también lo cambia."},
+        {"ctl", "Choose Controllers", "Elegir mandos"},
+        {"ctl.desc", "Pick which gamepad drives player 1 and player 2, and see what each one presses. Keys and buttons are remapped in Controls.",
+         "Elige qué mando maneja al jugador 1 y al 2, y comprueba qué pulsa cada uno. Las teclas y botones se reasignan en Controles."},
     };
     for (const S& s : t)
         if (key == s.key) return es ? s.es : s.en;
@@ -243,10 +284,52 @@ const MenuDef& MenuScreen::def(const std::string& file) {
     return defs_.emplace(file, std::move(d)).first->second;
 }
 
+MenuScreen::GameEntry MenuScreen::classifyGameEntry(const MenuOption& o) const {
+    if (platform_ == "ANDROID" || o.isMove || o.type == MenuOptType::Setting || o.type == MenuOptType::Unknown) return GameEntry::None;
+    const std::string& k = o.keyword;
+    if (k.empty() || k[0] == '@' || startsWith(k, "ACT_ZD_") || k == "ACT_BUTTONCONFIG" || startsWith(k, "ACT_MOVELIST") || startsWith(k, "ACT_ONLINE") ||
+        startsWith(k, "ACT_LOBBY"))
+        return GameEntry::None;
+    if (o.type == MenuOptType::Advance && actionImplemented(k)) return GameEntry::None;   // something ZDroid already runs
+    // keyword, the label's key and the label as the game's strings say it in the chosen language ("Elegir mandos", "Ajustes de video")
+    switch (pcin::menuTopicOf(k + " " + o.text + " " + L(o.text))) {
+        case pcin::MenuTopic::Video: return GameEntry::Video;
+        case pcin::MenuTopic::Controllers: return GameEntry::Controllers;
+        default: return GameEntry::None;
+    }
+}
+
+bool MenuScreen::gameHasEntry(GameEntry g) {
+    for (const char* file : {"helpSTEAM.ini", "options.ini"})
+        for (const MenuOption& o : def(file).options)
+            if (o.visibleOn(platform_) && classifyGameEntry(o) == g) return true;
+    return false;
+}
+
+// The game's dimmed "Choose Controllers" / "Video Settings" rows become ZDroid's controls page / video page.  Any other dimmed row of these two
+// pages is named once on stderr, so a keyword this guess did not know can be added.
+void MenuScreen::adoptGameEntries(Page& p) {
+    if (platform_ == "ANDROID" || (p.file != "helpSTEAM.ini" && p.file != "options.ini")) return;
+    static std::set<std::string> told;
+    for (MenuOption& o : p.def.options) {
+        const GameEntry g = classifyGameEntry(o);
+        if (g == GameEntry::Video) {
+            o.type = MenuOptType::Advance;
+            o.keyword = "@page:zd_video.ini";
+        } else if (g == GameEntry::Controllers) {
+            o.type = MenuOptType::Advance;
+            o.keyword = "ACT_ZD_CONTROLLERS";
+        } else if (o.visibleOn(platform_) && !o.isMove && o.type != MenuOptType::Setting && !optionUsable(o) && told.insert(p.file + ":" + o.keyword).second) {
+            std::fprintf(stderr, "[menu] %s: '%s' (%s) is not implemented in ZDroid\n", p.file.c_str(), o.keyword.c_str(), o.text.c_str());
+        }
+    }
+}
+
 MenuScreen::Page MenuScreen::makePage(const std::string& file) {
     Page p;
     p.file = file;
     p.def = def(file);
+    adoptGameEntries(p);
     if (file == "extras.ini") {   // ZDroid's own entry: the mods folder, in the style of the game's Options
         MenuOption mo;
         mo.type = MenuOptType::Advance;
@@ -273,6 +356,26 @@ MenuScreen::Page MenuScreen::makePage(const std::string& file) {
         if (p.def.options[static_cast<size_t>(p.vis[k])].defaultCursor) p.sel = static_cast<int>(k);
     // The original closes a page with a "BACK" row at the end of the list (the .ini files do not carry it); on a touch
     // screen it is also the only visible way out.
+    if (file == "helpSTEAM.ini" && platform_ != "ANDROID") {   // desktop: ZDroid's own pages, unless the game's own entries for them were recognised above
+        if (!gameHasEntry(GameEntry::Controllers)) {
+            MenuOption co;
+            co.type = MenuOptType::Advance;
+            co.text = "@own:ctl";
+            co.description = "@own:ctl.desc";
+            co.keyword = "ACT_ZD_CONTROLLERS";
+            p.def.options.push_back(co);
+            p.vis.push_back(static_cast<int>(p.def.options.size()) - 1);
+        }
+        if (!gameHasEntry(GameEntry::Video)) {
+            MenuOption vo;
+            vo.type = MenuOptType::Advance;
+            vo.text = "@own:vid";
+            vo.description = "@own:vid.desc";
+            vo.keyword = "@page:zd_video.ini";
+            p.def.options.push_back(vo);
+            p.vis.push_back(static_cast<int>(p.def.options.size()) - 1);
+        }
+    }
     if (file == "helpSTEAM.ini") {   // ZDroid's own entry (data folder / Steam download) lives with the game's help & options page
         MenuOption gdopt;
         gdopt.type = MenuOptType::Advance;
@@ -537,6 +640,11 @@ std::string MenuScreen::settingValue(const std::string& keyword) const {
     return keyword == "OPT_STR_GAME_LANGUAGE" ? "Default" : std::string();
 }
 
+void MenuScreen::setSetting(const std::string& keyword, const std::string& value) {
+    settings_[keyword] = value;
+    saveSettings();
+}
+
 play::Rules MenuScreen::rules() const {
     // The .ini defaults are only known once their pages were parsed; make sure they were.
     auto* self = const_cast<MenuScreen*>(this);
@@ -553,7 +661,7 @@ play::Rules MenuScreen::rules() const {
 }
 
 bool MenuScreen::settingImplemented(const std::string& k) const {
-    return k.rfind("ZD_DEV_", 0) == 0 || k.rfind("MOD:", 0) == 0 || k == "OPT_STR_SPDIFFICULTY" || k == "OPT_INT_NUM_ROUNDS" || k == "OPT_STR_TIME_LIMIT" || k == "OPT_STR_GAME_LANGUAGE" ||
+    return k.rfind("ZD_DEV_", 0) == 0 || k.rfind("ZD_PC_", 0) == 0 || k.rfind("MOD:", 0) == 0 || k == "OPT_STR_SPDIFFICULTY" || k == "OPT_INT_NUM_ROUNDS" || k == "OPT_STR_TIME_LIMIT" || k == "OPT_STR_GAME_LANGUAGE" ||
            k == "OPT_INT_MASTER_VOL" || k == "OPT_INT_MUSIC" || k == "OPT_INT_EFFECTS";
 }
 
@@ -566,6 +674,7 @@ bool MenuScreen::actionImplemented(const std::string& k) const {
     if (k == "ACT_ZD_FIGHTERS") return true;      // Extras -> Custom Fight (fighter_pick.cpp)
     if (k == "ACT_ZD_MODS") return true;           // Extras -> Mods (mods_screen.cpp)
     if (k == "ACT_ZD_PADEDIT") return true;       // Extras -> Touch Controls (pad_editor.cpp)
+    if (k == "ACT_ZD_CONTROLLERS") return true;   // Help & Options -> Choose Controllers (controls_screen.cpp, desktop)
     if (k == "ACT_CREDITSNORMAL" || k == "ACT_CREDITSCONT") return true;   // Extras -> Credits / Contributors (credits.cpp)
     if (k == "ACT_TUTORIAL" || k == "ACT_TRIALS" || k == "ACT_CHALLENGES") return true;   // Training -> lists (lessons_screen.cpp)
     if (k == "ACT_STORY") return true;   // the Character Select (no stage, no 2nd fighter) or the story screen's own list
@@ -846,6 +955,9 @@ Result MenuScreen::runAction(const MenuOption& o) {
         res.kind = Result::Kind::Mods;
     } else if (k == "ACT_ZD_PADEDIT") {
         res.kind = Result::Kind::PadEditor;
+    } else if (k == "ACT_ZD_CONTROLLERS") {
+        res.kind = Result::Kind::Controls;
+        res.controlsTab = 2;
     } else if (k == "ACT_CREDITSNORMAL" || k == "ACT_CREDITSCONT") {
         res.kind = Result::Kind::Credits;
         res.contributors = k == "ACT_CREDITSCONT";
@@ -869,7 +981,12 @@ Result MenuScreen::runAction(const MenuOption& o) {
     } else if (k == "ACT_OPTIONS") {
         push("options.ini");
     } else if (k == "ACT_BUTTONCONFIG") {
-        controls_ = true;
+        if (platform_ == "ANDROID") {
+            controls_ = true;   // the touch / keyboard summary
+        } else {
+            res.kind = Result::Kind::Controls;   // desktop: the remapping screen
+            res.controlsTab = 0;
+        }
     } else if (k == "ACT_RESTORE_DEFAULTS") {
         settings_.clear();
         saveSettings();

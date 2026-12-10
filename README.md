@@ -9,9 +9,9 @@ ZGirlsLoader has now opened its official server for the community.
 
 > Cambios de esta versión: ver `docs/es/CAMBIOS_ZGIRLS.md`.
 
-> Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.2-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
+> Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.3-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
 
-# PLEASE USE VERSION 0.0.0.2 AND NOT OLDER VERSIONS. 
+# PLEASE USE VERSION 0.0.0.3 AND NOT OLDER VERSIONS. 
 
 **This is not a playable port yet.** It is the foundation: it reads the data of *your own* copy of the game
 (extracted from the `.gfs` packages, or downloaded from your own Steam account) and shows it. It ships no game
@@ -123,6 +123,14 @@ The game folder gets a `mods/` folder automatically with `pal` (custom `.pal` pa
 `sdvoice_japanese` and `resourcepacks`; the base game is never modified.  Details in [docs/MODS.md](docs/MODS.md).
 
 **Pictures.** Textures can be replaced with ordinary pictures: a `.png`, `.jpg`, `.bmp`, `.tga`, `.gif`, `.psd` or `.ppm` / `.pgm` in a pack or mod answers to the `.dds` of the same name (`menu_bg.png` replaces `menu_bg.dds`).  The reader is `src/core/image_any.*` (the small PNG reader of the app + `stb_image` v2.34 in `third_party/stb/`); limits and what it does not cover are in [docs/MODS.md](docs/MODS.md).
+
+## PC / Linux / R36H features
+
+The desktop and handheld builds have their own controls and video options (not on Android): **Help & Options -> Controls** (rebind the keys and
+gamepad buttons of both players; two pads are player 1 / player 2 on their own), **Choose Controllers** (which pad drives whom, sensitivity, a live test)
+and **Video Settings** (window / full screen, size, VSync, integer scaling, FPS counter).  Keys: **F11** or **Alt+Enter** full screen, **F12** screenshot
+(`screenshots/` in the app's folder), **F3** FPS.  Command line: `--fullscreen`, `--windowed`, `--size WxH`, `--help`, `--version`.  Details, file formats
+and the defaults: [docs/INPUT.md](docs/INPUT.md).
 
 ## Android
 

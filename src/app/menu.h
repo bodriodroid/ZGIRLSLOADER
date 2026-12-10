@@ -41,8 +41,9 @@ namespace zengine {
 namespace menu {
 
 struct Result {
-    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Tutorials, Trials, Challenges, Fighters, PadEditor } kind = Kind::None;   // Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
+    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls } kind = Kind::None;   // Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
     bool contributors = false;              // Kind::Credits: the backers' list instead of the credits
+    int controlsTab = 0;                    // Kind::Controls (desktop): 0 = player 1's keys and buttons, 2 = the gamepads page
     play::Mode mode = play::Mode::VsCpu;  // for Kind::Play
     std::string storyChar;                  // Kind::Story: character id from the Character Select ("filia"), "" = the story screen's own list
     std::string p1, p2, stage, p1PalPath, p2PalPath;   // Kind::Play: what the Character Select picked ("" p2 = random)
@@ -133,6 +134,8 @@ public:
     std::string language() const { return langCode_; }
     size_t locSize() const { return loc_.size(); }
     std::string settingValue(const std::string& keyword) const;
+    // Writes one setting and saves it (F11 / F3 change the Video page's values from outside the menu).
+    void setSetting(const std::string& keyword, const std::string& value);
     std::string pageTitle() const;
 
 private:
@@ -244,6 +247,12 @@ private:
 
     Result activate(Page& p, int visIdx, int tapX, const Rect& row);
     bool optionUsable(const MenuOption& o) const;
+    // Desktop: the game's own "choose controllers" / "video settings" entries are dimmed in ZDroid.  Those two are recognised by their keyword or
+    // label and run ZDroid's own screens instead (the controls screen's gamepad page, the video page).  None on Android.
+    enum class GameEntry { None, Video, Controllers };
+    GameEntry classifyGameEntry(const MenuOption& o) const;
+    bool gameHasEntry(GameEntry g);
+    void adoptGameEntries(Page& p);
     // Description lines for the highlighted entry: {text, kind} kind 0 = normal, 1 = warning, 2 = dim.
     std::vector<std::pair<std::string, int>> descriptionLines(const Page& p) const;
     void layoutRows(Page& p);

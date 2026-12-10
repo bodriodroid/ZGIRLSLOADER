@@ -1,0 +1,76 @@
+// controls_screen.h - Help & Options -> Controls (PC / Linux / R36H): rebind the keys and gamepad buttons of both local players, choose which
+// gamepad drives whom, and see what each pad presses.
+//
+// Two pages of one screen.  "Player 1" / "Player 2": a grid of the eleven fight actions with three key slots and two pad slots each; pick a
+// cell (arrows / d-pad / mouse), press Enter / A, then press the new key or pad button (Esc cancels, Del clears).  "Gamepads": the pads SDL
+// found, an Auto / None / <pad> choice for each player, the stick's sensitivity and a live read-out.  Every change is written to
+// <pref dir>/pc_input.ini at once (pchost::saveConfig); the match reads the bindings on the next tick (pchost::config()).
+#pragma once
+#include <SDL.h>
+
+#include <string>
+
+#include "pc_host.h"
+#include "ui.h"
+
+namespace zengine {
+namespace controls {
+
+struct Out {
+    bool done = false;   // leave the screen
+};
+
+class ControlsScreen {
+public:
+    // tab: 0 = Player 1, 1 = Player 2, 2 = Gamepads.
+    void begin(const std::string& lang, int tab = 0);
+    void setPads(const pchost::PadHub* pads) { pads_ = pads; }
+    Out frame(Ui& ui, SDL_Renderer* r, int dtMs);
+
+    // Waiting for the next key / pad input: the app must not treat Esc / pad B as "leave" and must not feed pad input to the menu.
+    bool capturing() const { return capture_ != Capture::None; }
+    // Esc / back: cancels a capture.  Returns false when there was nothing to cancel (the app then leaves the screen).
+    bool onBack();
+
+    // for tests and the smoke run
+    int tab() const { return tab_; }
+    int row() const { return row_; }
+    int col() const { return col_; }
+    void select(int row, int col) { row_ = row; col_ = col; }
+    void startCapture() { beginCapture(); }
+    // What a captured input does (the frame calls these; tests call them directly).  Returns the toast text ("" = nothing to say).
+    std::string applyKey(int scancode);
+    std::string applyPad(int bind);
+    std::string clearCell();
+
+private:
+    enum class Capture { None, Key, Pad };
+    static constexpr int kCols = pcin::kKeySlots + pcin::kPadSlots;   // 0..2 keys, 3..4 pad buttons
+    bool es() const { return lang_ == "es"; }
+    const char* tr(const char* en, const char* es_) const { return es() ? es_ : en; }
+    int player() const { return tab_ == 1 ? 1 : 0; }
+    std::string actionName(int a) const;
+    std::string cellText(int a, int col) const;
+    void beginCapture();
+    void cancelCapture();
+    void say(const std::string& t) { toast_ = t; toastMs_ = 2600; }
+    void save();
+    void drawPlayer(Ui& ui, Out& out);
+    void drawPads(Ui& ui, Out& out);
+    void stepPadChoice(int p, int dir);
+    std::string padChoiceText(int p) const;
+    std::string heldText(uint16_t bits) const;
+
+    std::string lang_ = "en";
+    const pchost::PadHub* pads_ = nullptr;
+    int tab_ = 0;
+    int row_ = 0, col_ = 0;   // Player tabs: the selected cell.  Pads tab: row_ = the selected line, col_ unused
+    Capture capture_ = Capture::None;
+    int captureMs_ = 0;
+    bool prevL1_ = false, prevR1_ = false;
+    std::string toast_;
+    int toastMs_ = 0;
+};
+
+}  // namespace controls
+}  // namespace zengine

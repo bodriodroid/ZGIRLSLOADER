@@ -42,6 +42,12 @@ struct Input {
     bool gpA = false, gpB = false, gpX = false, gpY = false;
     bool gpL1 = false, gpR1 = false, gpStart = false, gpSelect = false;
 
+    // Desktop input (PC / Linux / R36H): the fight buttons each local player's pad holds through its own bindings (pc_input.h), and what the
+    // Controls screen is waiting for.  Zero on a platform with no PadHub.
+    uint16_t padHeld[2] = {0, 0};
+    int keyCaptured = -1;    // scancode of a key that went down this frame (-1 = none); read by the Controls screen
+    int padCaptured = -1;    // pad button / axis bind that went down this frame (pcin::kNoPad = none)
+
     // Every finger currently on the glass, in logical coordinates.  Populated from
     // SDL_FINGER* (plus the mouse pointer while it is held) by the main loop.
     std::vector<std::pair<int, int>> touches;
