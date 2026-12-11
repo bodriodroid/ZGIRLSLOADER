@@ -2038,9 +2038,16 @@ int main(int argc, char** argv) {
             case Screen::PadEditor:
                 if (app.padEditor.frame(ui, ren, dtMs).done) app.screen = Screen::Menu;
                 break;
-            case Screen::Controls:
-                if (app.controls.frame(ui, ren, dtMs).done) app.screen = Screen::Menu;
+            case Screen::Controls: {
+                const controls::Out co = app.controls.frame(ui, ren, dtMs);
+                if (co.touchLayout) {   // Android: the on-screen pad's own editor (Extras -> Touch Controls reaches the same one)
+                    app.padEditor.begin(app.menu.language());
+                    app.screen = Screen::PadEditor;
+                } else if (co.done) {
+                    app.screen = Screen::Menu;
+                }
                 break;
+            }
             case Screen::Mods: {
                 const modsui::Out mo = app.modsScreen.frame(ui, ren, dtMs);
                 if (mo.apply) {   // the switches are in mods.ini: read all the data again and stay on the screen

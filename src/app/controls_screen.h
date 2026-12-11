@@ -5,6 +5,7 @@
 // cell (arrows / d-pad / mouse), press Enter / A, then press the new key or pad button (Esc cancels, Del clears).  "Gamepads": the pads SDL
 // found, an Auto / None / <pad> choice for each player, the stick's sensitivity and a live read-out.  Every change is written to
 // <pref dir>/pc_input.ini at once (pchost::saveConfig); the match reads the bindings on the next tick (pchost::config()).
+// On a device with a touch screen (Android) the footer also has "Touch layout", which hands over to the on-screen pad's editor.
 #pragma once
 #include <SDL.h>
 
@@ -17,7 +18,8 @@ namespace zengine {
 namespace controls {
 
 struct Out {
-    bool done = false;   // leave the screen
+    bool done = false;          // leave the screen
+    bool touchLayout = false;   // the "Touch layout" button: the app opens the on-screen pad's editor
 };
 
 class ControlsScreen {
@@ -29,6 +31,7 @@ public:
 
     // Waiting for the next key / pad input: the app must not treat Esc / pad B as "leave" and must not feed pad input to the menu.
     bool capturing() const { return capture_ != Capture::None; }
+    bool touchButton() const { return touch_; }
     // Esc / back: cancels a capture.  Returns false when there was nothing to cancel (the app then leaves the screen).
     bool onBack();
 
@@ -62,6 +65,7 @@ private:
     std::string heldText(uint16_t bits) const;
 
     std::string lang_ = "en";
+    bool touch_ = false;   // a touch screen is there (every phone; ZDROID_TOUCH=1 forces it): the "Touch layout" button shows
     const pchost::PadHub* pads_ = nullptr;
     int tab_ = 0;
     int row_ = 0, col_ = 0;   // Player tabs: the selected cell.  Pads tab: row_ = the selected line, col_ unused

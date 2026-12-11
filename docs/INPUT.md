@@ -29,8 +29,9 @@ drives the real Filia super through the real fight).
 The desktop builds (Linux x86-64, the R36H handheld, a PC) let each of the two local players rebind the keyboard and the gamepad, choose which
 gamepad drives whom, and set the window.  Everything is in **Help & Options -> Controls / Choose Controllers / Video Settings**.  The rules are
 in `src/core/pc_input.*` (no SDL, tested on every CI run: `zdroid_pcinput_tests`); the SDL side is `src/app/pc_host.*`
-(`zdroid_pchost_tests`, dummy video driver) and the screen is `src/app/controls_screen.*`.  The Android build keeps its touch pad and the plain
-summary of the keys.
+(`zdroid_pchost_tests`, dummy video driver) and the screen is `src/app/controls_screen.*`.  The Android build opens the same Controls screen (for a Bluetooth / USB keyboard or gamepad: tap a cell, then press
+the key or button), with an extra **Touch layout** button that goes to the on-screen pad's editor (the same one as Extras -> Touch Controls).
+The old plain summary of the keys ("remapping is not implemented yet") is gone.
 
 ## Defaults (what the loader always did)
 

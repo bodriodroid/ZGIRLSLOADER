@@ -182,16 +182,6 @@ std::string MenuScreen::own(const std::string& key) const {
          "El japonés necesita el atlas de fuentes del juego, que ZDroid aún no puede usar: se muestra inglés."},
         {"restored", "Defaults restored.", "Valores restaurados."},
         {"nodata", "No game data mounted: using ZDroid's own labels.", "Sin datos del juego: usando textos propios de ZDroid."},
-        {"controls", "Controls", "Controles"},
-        {"c1", "Keyboard P1: WASD move, J K L = LP MP HP, U I O = LK MK HK",
-         "Teclado J1: WASD mover, J K L = LP MP HP, U I O = LK MK HK"},
-        {"c2", "Keyboard P2 (Versus): arrows move, 1 2 3 = LP MP HP, 4 5 6 = LK MK HK",
-         "Teclado J2 (Versus): flechas mover, 1 2 3 = LP MP HP, 4 5 6 = LK MK HK"},
-        {"c3", "Touch: d-pad on the left, six attack buttons on the right, ST = start / retry",
-         "Táctil: cruceta a la izquierda, seis botones de ataque a la derecha, ST = start / reintentar"},
-        {"c4", "Back / Esc leaves the match.  Remapping is not implemented yet.",
-         "Atrás / Esc sale del combate.  Aún no se pueden reasignar los controles."},
-        {"close", "OK", "Aceptar"},
         {"unofficial", "ZDroid - unofficial engine reimplementation. Needs your own copy of the game.",
          "ZDroid - reimplementación no oficial del motor. Necesita tu propia copia del juego."},
         {"dis.title", "NOTICE", "AVISO"},
@@ -835,7 +825,7 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
     pendingPick_.clear();
     if (pendingPal_ > 0) charSel_.setPaletteIndex(pendingPal_);   // --cs-pal (smoke runs)
     pendingPal_ = 0;
-    confirmExit_ = controls_ = false;
+    confirmExit_ = false;
     return true;
 }
 
@@ -867,7 +857,7 @@ void MenuScreen::beginAttract() {
 void MenuScreen::showAttract(int shot, int tick) {
     attractJumpShot_ = shot;
     attractJumpTick_ = tick;
-    confirmExit_ = controls_ = false;
+    confirmExit_ = false;
     state_ = State::Attract;   // the scene is loaded on the first drawn frame (beginAttract is called there)
     attractT0_ = timeMs_;
     attractPending_ = true;
@@ -889,7 +879,7 @@ void MenuScreen::stepAttract() {
 void MenuScreen::showSplash() {
     state_ = State::Splash;
     splashT0_ = timeMs_;
-    confirmExit_ = controls_ = false;
+    confirmExit_ = false;
 }
 
 std::string MenuScreen::pageTitle() const {
@@ -900,7 +890,7 @@ std::string MenuScreen::pageTitle() const {
 void MenuScreen::showTitleImpl() {   // the game's title (logo, shield, "press any button") - WITHOUT its copyright / trademark line
     state_ = State::Title;
     titleAnimOn_ = false;
-    confirmExit_ = controls_ = false;
+    confirmExit_ = false;
     rebuildStack();
     stack_.resize(1);
 }
@@ -908,7 +898,7 @@ void MenuScreen::showTitleImpl() {   // the game's title (logo, shield, "press a
 void MenuScreen::showOpening(int atMs) {
     state_ = State::Opening;
     opening_.begin(atMs);
-    confirmExit_ = controls_ = false;
+    confirmExit_ = false;
 }
 
 void MenuScreen::showWarning() {
@@ -916,7 +906,7 @@ void MenuScreen::showWarning() {
     warnT0_ = timeMs_;
     warnHold_ = 0;
     warnBound_ = false;
-    confirmExit_ = controls_ = false;
+    confirmExit_ = false;
 }
 
 void MenuScreen::endWarning() {   // after the warning come the loader's opening slides, then the opening montage (no title screen); the menu follows
@@ -981,12 +971,8 @@ Result MenuScreen::runAction(const MenuOption& o) {
     } else if (k == "ACT_OPTIONS") {
         push("options.ini");
     } else if (k == "ACT_BUTTONCONFIG") {
-        if (platform_ == "ANDROID") {
-            controls_ = true;   // the touch / keyboard summary
-        } else {
-            res.kind = Result::Kind::Controls;   // desktop: the remapping screen
-            res.controlsTab = 0;
-        }
+        res.kind = Result::Kind::Controls;   // the remapping screen (keyboard / gamepad on every platform; on Android it also leads to the touch layout)
+        res.controlsTab = 0;
     } else if (k == "ACT_RESTORE_DEFAULTS") {
         settings_.clear();
         saveSettings();
@@ -1039,10 +1025,6 @@ Result MenuScreen::activate(Page& p, int visIdx, int tapX, const Rect& row) {
 bool MenuScreen::onBack() {
     if (colourEd_.isOpen()) {   // Android back inside the colour editor closes it without saving
         colourEd_.cancel();
-        return true;
-    }
-    if (controls_) {
-        controls_ = false;
         return true;
     }
     if (confirmExit_) {
@@ -1102,10 +1084,6 @@ Result MenuScreen::handleInput(Ui& ui) {
             if ((yes.contains(in.mx, in.my) && yes.contains(in.pmx, in.pmy)) || (no.contains(in.mx, in.my) && no.contains(in.pmx, in.pmy)))
                 confirmExit_ = false;
         }
-        return res;
-    }
-    if (controls_) {
-        if (in.enter || in.released) controls_ = false;
         return res;
     }
 
@@ -1688,45 +1666,26 @@ void MenuScreen::drawDescription(Ui& ui, Page& p) {
 }
 
 void MenuScreen::drawModals(Ui& ui) {
-    if (!confirmExit_ && !controls_) return;
+    if (!confirmExit_) return;
     ui.fill(Rect{0, 0, kW, kH}, Col{4, 4, 10, 170});
-    if (confirmExit_) {
-        const Rect box{150, 110, 340, 150};
-        ui.fill(box, kPanel);
-        ui.outline(box, kAccent);
-        const std::string title = L("Warningtitle");
-        shadowText(ui, box.x + (box.w - Ui::textW(title, 2)) / 2, box.y + 12, title, kAccent, 2);
-        int y = box.y + 40;
-        for (const std::string& l : wrap(L("Confirmation"), 40)) {
-            ui.text(box.x + (box.w - Ui::textW(l)) / 2, y, l, kText);
-            y += 11;
-        }
-        const Rect yes{196, 214, 110, 28}, no{334, 214, 110, 28};
-        for (int i = 0; i < 2; ++i) {
-            const Rect b = i == 0 ? yes : no;
-            ui.fill(b, modalSel_ == i ? kAccent : kPanel2);
-            ui.outline(b, modalSel_ == i ? kText : kLine);
-            const std::string lab = L(i == 0 ? "Yes" : "No");
-            ui.text(b.x + (b.w - Ui::textW(lab)) / 2, b.y + 10, lab, kText);
-        }
-        return;
-    }
-    const Rect box{60, 70, 520, 200};
+    const Rect box{150, 110, 340, 150};
     ui.fill(box, kPanel);
     ui.outline(box, kAccent);
-    shadowText(ui, box.x + 14, box.y + 12, own("controls"), kAccent, 2);
-    int y = box.y + 44;
-    for (const char* k : {"c1", "c2", "c3", "c4"}) {
-        for (const std::string& l : wrap(own(k), 60)) {
-            ui.text(box.x + 14, y, l, kText);
-            y += 12;
-        }
-        y += 8;
+    const std::string title = L("Warningtitle");
+    shadowText(ui, box.x + (box.w - Ui::textW(title, 2)) / 2, box.y + 12, title, kAccent, 2);
+    int y = box.y + 40;
+    for (const std::string& l : wrap(L("Confirmation"), 40)) {
+        ui.text(box.x + (box.w - Ui::textW(l)) / 2, y, l, kText);
+        y += 11;
     }
-    const std::string ok = own("close");
-    const Rect b{box.x + box.w - 110, box.y + box.h - 38, 96, 26};
-    ui.fill(b, kAccent);
-    ui.text(b.x + (b.w - Ui::textW(ok)) / 2, b.y + 9, ok, kText);
+    const Rect yes{196, 214, 110, 28}, no{334, 214, 110, 28};
+    for (int i = 0; i < 2; ++i) {
+        const Rect b = i == 0 ? yes : no;
+        ui.fill(b, modalSel_ == i ? kAccent : kPanel2);
+        ui.outline(b, modalSel_ == i ? kText : kLine);
+        const std::string lab = L(i == 0 ? "Yes" : "No");
+        ui.text(b.x + (b.w - Ui::textW(lab)) / 2, b.y + 10, lab, kText);
+    }
 }
 
 void MenuScreen::draw(Ui& ui, SDL_Renderer* r) {

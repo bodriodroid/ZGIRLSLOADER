@@ -181,7 +181,7 @@ private:
     bool noticeAccepted() const;
     void rememberNotice() const;
     std::vector<Page> stack_;
-    bool confirmExit_ = false, controls_ = false;
+    bool confirmExit_ = false;
     int modalSel_ = 1;  // confirm dialog: 0 yes, 1 no (the plain fallback panel; the game's own window keeps its own)
     ConfirmDialog dlg_;     // the game's "WARNING / Are you sure?" window (InGame.gbs DialogBox) for the exit question
     int dlgOk_ = -1;        // -1 not asked yet, 0 the data has no such window (plain panel), 1 usable

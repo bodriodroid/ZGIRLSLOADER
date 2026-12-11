@@ -959,8 +959,8 @@ void MenuScreen::sceneModals(Ui& ui) {
         modalSel_ = 1;
     }
     if (!confirmExit_ && dlg_.isOpen()) dlg_.close();   // dismissed by the back key
-    if (!confirmExit_ && !controls_) return;
-    if (confirmExit_ && useDialog() && dlg_.draw(gfx_, "Main.gbs")) return;
+    if (!confirmExit_) return;
+    if (useDialog() && dlg_.draw(gfx_, "Main.gbs")) return;
     const GbsFont* fTitle = gfx_.fontNamed("SelznickTitleTexOtl");
     const GbsFont* fTxt = gfx_.fontNamed("Dialogue Text");
     if (!fTitle || !fTxt) return;
@@ -970,30 +970,16 @@ void MenuScreen::sceneModals(Ui& ui) {
         gfx_.fillRect(x, y, w, h, Col{24, 16, 18, 250});
     };
     SDL_Texture* bar = gfx_.texture("Textures/MainMenu/SubOptionChoice.png");
-    if (confirmExit_) {
-        panel(300, 220, 680, 300);
-        gfx_.drawLabelText(*fTitle, L("Warningtitle"), 300, 236, 680, 40, 1, true, kWhite, 1.0f);
-        gfx_.drawLabelText(*fTxt, L("Confirmation"), 330, 300, 620, 100, 1, false, kWhite, 1.0f);
-        for (int i = 0; i < 2; ++i) {
-            const float bx = i == 0 ? 392 : 668;
-            const bool on = modalSel_ == i;
-            const uint8_t shade = on ? 255 : 140;
-            gfx_.drawTexture(bar, bx, 428, 220, 56, 0, 0, 0, false, false, Col{shade, shade, shade, 255});
-            gfx_.drawLabelText(*fTxt, L(i == 0 ? "Yes" : "No"), bx, 428, 190, 56, 1, true, on ? kWarm : kGrey, 1.0f);
-        }
-        return;
+    panel(300, 220, 680, 300);
+    gfx_.drawLabelText(*fTitle, L("Warningtitle"), 300, 236, 680, 40, 1, true, kWhite, 1.0f);
+    gfx_.drawLabelText(*fTxt, L("Confirmation"), 330, 300, 620, 100, 1, false, kWhite, 1.0f);
+    for (int i = 0; i < 2; ++i) {
+        const float bx = i == 0 ? 392 : 668;
+        const bool on = modalSel_ == i;
+        const uint8_t shade = on ? 255 : 140;
+        gfx_.drawTexture(bar, bx, 428, 220, 56, 0, 0, 0, false, false, Col{shade, shade, shade, 255});
+        gfx_.drawLabelText(*fTxt, L(i == 0 ? "Yes" : "No"), bx, 428, 190, 56, 1, true, on ? kWarm : kGrey, 1.0f);
     }
-    panel(120, 140, 1040, 400);
-    gfx_.drawLabelText(*fTitle, own("controls"), 150, 156, 980, 40, 0, true, kWhite, 1.0f);
-    float y = 216;
-    for (const char* k : {"c1", "c2", "c3", "c4"}) {
-        for (const std::string& l : gfx_.wrap(*fTxt, own(k), 960)) {
-            gfx_.drawLine(*fTxt, l, 150, y, kWhite);
-            y += static_cast<float>(fTxt->lineHeight);
-        }
-        y += 12;
-    }
-    gfx_.drawLabelText(*fTxt, own("close"), 940, 470, 180, 40, 2, true, kWarm, 1.0f);
 }
 
 }  // namespace menu

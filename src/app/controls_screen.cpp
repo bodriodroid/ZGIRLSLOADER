@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 
 namespace zengine {
 namespace controls {
@@ -15,7 +16,7 @@ constexpr int kActionX = 24, kActionW = 132;
 constexpr int kCellX[5] = {160, 240, 320, 402, 510};
 constexpr int kCellW[5] = {78, 78, 78, 106, 106};
 constexpr int kCaptureMs = 8000;
-constexpr int kBtnBack = 7101, kBtnKeys = 7102, kBtnPad = 7103;
+constexpr int kBtnBack = 7101, kBtnKeys = 7102, kBtnPad = 7103, kBtnTouch = 7104;
 
 const Col kBack{16, 16, 22, 255};
 
@@ -28,6 +29,10 @@ std::string upper(std::string s) {
 
 void ControlsScreen::begin(const std::string& lang, int tab) {
     lang_ = lang.empty() ? "en" : lang;
+    {
+        const char* f = std::getenv("ZDROID_TOUCH");
+        touch_ = SDL_GetNumTouchDevices() > 0 || (f && *f && *f != '0');
+    }
     tab_ = std::clamp(tab, 0, 2);
     row_ = col_ = 0;
     capture_ = Capture::None;
@@ -235,6 +240,7 @@ Out ControlsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
     const std::string hint = capture_ == Capture::Key   ? tr("Press the new key for this action...  (Esc cancels)", "Pulsa la nueva tecla para esta acción...  (Esc cancela)")
                              : capture_ == Capture::Pad ? tr("Press the new gamepad button or stick direction...  (wait to cancel)", "Pulsa el nuevo botón o dirección del mando...  (espera para cancelar)")
                              : tab_ == 2                ? tr("UP/DOWN pick   LEFT/RIGHT change   ESC back", "ARRIBA/ABAJO elegir   IZQ/DER cambiar   ESC atrás")
+                             : touch_                   ? tr("Tap a cell, then press the key / pad button   (for a keyboard or gamepad)", "Toca una celda y pulsa la tecla / botón   (para teclado o mando)")
                                                         : tr("Arrows move  ENTER/click: set  DEL: clear  ESC back",
                                                              "Flechas mover  ENTER/clic: asignar  SUPR: borrar  ESC atrás");
     ui.text(kActionX, 322, Ui::fit(hint, 592), capture_ != Capture::None ? kWarn : kDim);
@@ -282,6 +288,7 @@ void ControlsScreen::drawPlayer(Ui& ui, Out& out) {
         save();
         say(tr("Gamepad buttons restored.", "Botones del mando restaurados."));
     }
+    if (touch_ && ui.button(kBtnTouch, Rect{kActionX + 312, 290, 150, 20}, tr("Touch layout", "Pad táctil"))) out.touchLayout = true;
     if (ui.button(kBtnBack, bb, tr("Back", "Volver"))) out.done = true;
 }
 
@@ -315,6 +322,7 @@ void ControlsScreen::drawPads(Ui& ui, Out& out) {
         const uint16_t bits = pads_ ? pads_->held(p) : 0;
         ui.text(kActionX + 8, 254 + p * 14, Ui::fit((p == 0 ? "P1: " : "P2: ") + heldText(bits), 580), bits ? kGood : kDim);
     }
+    if (touch_ && ui.button(kBtnTouch, Rect{kActionX, 290, 150, 20}, tr("Touch layout", "Pad táctil"))) out.touchLayout = true;
     if (ui.button(kBtnBack, Rect{616 - 96, 290, 96, 20}, tr("Back", "Volver"))) out.done = true;
 }
 
