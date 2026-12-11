@@ -20,6 +20,13 @@ jobs:
         run: cmake --build build -j
       - name: Run tests
         run: ctest --test-dir build --output-on-failure
+      # The Android setup screen unpacks .gfs with its own pure-Java reader (android/.../GfsExtract.java): same rules as src/core/gfs.cpp.
+      # This unpacks synthetic packages with both and compares the folders byte by byte.
+      - name: Java .gfs extractor against the C++ reader
+        run: |
+          mkdir -p build/javacheck
+          javac -Xlint:all -d build/javacheck android/app/src/main/java/org/bodriodroid/zgirlsmobile/GfsExtract.java tests/java/GfsExtractCheck.java
+          LC_ALL=C.UTF-8 java -Dfile.encoding=UTF-8 -Dsun.jnu.encoding=UTF-8 -cp build/javacheck org.bodriodroid.zgirlsmobile.GfsExtractCheck build/zdroid_gfs
 
   # The effect programs (src/fx/fx_glsl.cpp) are rendered with a real GLES driver (Mesa llvmpipe, no GPU) and compared pixel by pixel
   # with the C++ reference (src/fx/fx_math.cpp).  Synthetic numbers only: no game data is involved.

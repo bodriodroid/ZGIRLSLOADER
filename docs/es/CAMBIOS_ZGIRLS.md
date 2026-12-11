@@ -310,7 +310,18 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
 
 ## Build 0.0.0.3-Dev - funciones de PC / Linux / R36H y OtterUI híbrido
 
-- **Versión** `0.0.0.3-Dev` (`versionCode 25`).
+- **Versión** `0.0.0.3-Dev` (`versionCode 26`).
+- **Pantalla de instalación de Android rehecha (`CoreSetupActivity`, la de "Tu copia del juego", antes del menú)**: ahora tiene el estilo del juego (fondo morado oscuro, acentos carmesí,
+  filas planas en monoespaciada, barra de progreso) y **mira la carpeta antes de hacer nada**. Al elegirla te dice el tamaño empaquetado, el desempaquetado, el espacio libre, lo que se va a
+  escribir y lo que quedará libre (referencia: el juego completo ≈ 7 GB empaquetado / ≈ 8 GB desempaquetado); un bloque "Memoria" en la pantalla principal muestra siempre el espacio libre y lo que
+  ocupa ya la app. Según lo que haya en la carpeta:
+  - **Ya desempaquetado**: no se desempaqueta ningún `.gfs`. Eliges *Copiar a la app* (privada; el Core cifrado como antes, ahora con el espacio exacto y rechazo si no alcanza) o *Usar sin copiar (+0 B)* (acceso a todos los archivos).
+  - **Solo `.gfs`**: se **extraen directo desde donde están** (el paquete no se copia antes) a `Android/data/<paquete>/files/unpacked_gfs/<paquete>/`, donde el cargador ya busca solo; sin permisos. Reanudable (lo ya escrito con el mismo tamaño se salta; cada
+    archivo se escribe como `.part` y se renombra), cancelable (Cancelar / Atrás conserva lo hecho), con la pantalla encendida, deja 256 MB libres y se detiene con un mensaje claro si se acaba el espacio.
+  - **Nada de eso**: lo dice y no toca nada.
+  "Borrar lo copiado o extraído" ahora pregunta antes y borra también lo extraído. El tope de datos subió de 8 a 24 GiB (el juego pesa ≈ 8 GB desempaquetado, el viejo tope lo dejaba justo).
+  El extractor es `android/.../GfsExtract.java` (Java puro, lee el índice del `.gfs` con lecturas posicionales, mismas reglas que `src/core/gfs.cpp`); `tests/java/GfsExtractCheck.java` (46 comprobaciones: bytes, reanudar, cancelar, rutas peligrosas,
+  paquetes dañados/cortados, tabla de 6000 archivos) lo compara con el extractor de C++ carpeta por carpeta, y corre en el CI. **No probado en un teléfono real** (aquí no hay Android SDK): la lógica de Java sí está probada, la pantalla la compila el CI del APK.
 - **Funciones de PC / Linux / R36H**: controles reasignables para J1 y J2 (teclado y mando), varios mandos con asignación por jugador, ajustes de video (ventana / pantalla completa,
   tamaño, VSync, escala entera, FPS), F11 / Alt+Enter, F12 (captura), F3 (FPS) y opciones de línea de comandos. Las entradas en gris "Elegir mandos" y "Ajustes de video" del juego
   quedan activas. Detalle en la sección **Funciones de PC / Linux / R36H** más abajo y en `docs/INPUT.md`.

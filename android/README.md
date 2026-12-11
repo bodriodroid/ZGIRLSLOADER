@@ -51,17 +51,27 @@ child process (needs the bionic build above). Everything else is the same code p
 
 1. Install the apk. Nothing is asked at install or at start-up except INTERNET (for the Steam screen); the storage permission is only requested if you
    choose the second way below.
-2. On first start the **setup** screen asks for your game folder (the one with `core`, `ui`, `stages`, `characters` ...) and offers two ways:
-   * **Choose game folder** (private copy, no permission): pick it with
-   Android's own folder picker: the app copies it into its private storage. The Core part is sealed by the loader into one encrypted
-   file (`files/fx/core.vault`, key = `pafx.key` of this install) and the plain copy is deleted; the rest (menus, stages, textures,
-   characters) stays as a private copy in `files/data`. Your original files are never changed; what is already copied is not copied
-   again. "Continue without copying" skips this; **long-press the app icon -> "Change game folder"** to redo it later.
-   Details: `docs/CORE_VAULT.md`.
-   * **Use my folder without copying (all files access)** (0.9.2): Android asks for "all files access" for this app (Android 11+: the system
-   page for the app; Android 7-10: the storage permission dialog), then you pick the game folder and the loader reads it where it is: no extra
-   space, and `mods.ini` / the Steam download folder are written next to it. Only the folder's path is stored (`files/dataroot.txt`). Take the
-   permission back any time in Android's settings; the loader then falls back to the app's own folder (it tries the folder, it does not guess).
+2. On first start the **setup** screen ("Your copy of the game", styled like the game's menu) asks for your game folder once. After you pick it
+   it **looks first and tells you the cost before doing anything**: the packed size, the unpacked size, the free space on the phone, what will be
+   written and what will stay free (the whole game is about 7 GB packed / 8 GB unpacked). A "Memory" block on the main screen always shows the free
+   space and what the app already holds. What happens depends on what is in the folder:
+   * **The game already unpacked** (`core`, `ui`, `stages`, `characters` ...): no `.gfs` is unpacked, that is already done. You choose:
+     * **Copy into the app** (private copy, no permission): the Core part is sealed by the loader into one encrypted file
+       (`files/fx/core.vault`, key = `pafx.key` of this install) and the plain copy is deleted; the rest (menus, stages, textures, characters) stays as a
+       private copy in `files/data`. Resumable: what is already copied is not copied again. Shows how much it will write and refuses when the space is short.
+     * **Use without copying (0 B more)**: Android asks for "all files access" for this app (Android 11+: the system page for the app; Android 7-10:
+       the storage permission dialog) and the loader reads the folder where it is; `mods.ini` / the Steam download folder are written next to it.
+       Only the folder's path is stored (`files/dataroot.txt`). Take the permission back any time in Android's settings; the loader then falls back
+       to the app's own folder (it tries the folder, it does not guess).
+   * **Only `.gfs` packages**: they are **unpacked directly from where they are** (the package is never copied first) into the app's own folder,
+     `Android/data/org.bodriodroid.zgirlsmobile/files/unpacked_gfs/<package>/`, which the loader mounts by itself, no permission needed. The
+     sizes come from each package's own index, so the numbers are exact before a byte is written. It is resumable (a file already there with the
+     same size is kept, each file is written as `.part` and renamed), cancellable (Cancel / Back keeps what is done), keeps the screen on, keeps
+     256 MB free and stops with a clear message when the space runs out. Code: `GfsExtract.java` (pure Java, checked against the C++ reader by
+     `tests/java/GfsExtractCheck.java` in CI).
+   * Neither: it says so and nothing is touched.
+   "Continue without copying" skips all this; **long-press the app icon -> "Change game folder"** to redo it later; "Delete what was copied or
+   unpacked" (asks first) frees the space again. Your original files are never changed. Details: `docs/CORE_VAULT.md`.
 3. Data you put by hand in the app's own folder, `Android/data/org.bodriodroid.zgirlsmobile/files`, still works (no permission needed there)
    and is the default data folder of the Home screen. A path outside the app's own folders (e.g. `/sdcard/sg_dump`) is used only while the
    app can actually list it (i.e. with all files access); otherwise it is ignored and the app's own folder is used.
