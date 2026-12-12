@@ -16,8 +16,12 @@
 #include "Scene.h"
 #include "System.h"
 #include "View.h"
+#include "Control.h"
+#include "Label.h"
+#include "Sprite.h"
 // animation tables are not in the public API: the data header (third_party/otterui/src, a private include dir of this target)
 #include "Data/OtterData.h"
+#include "Memory/Memory.h"
 
 namespace zengine {
 
@@ -311,6 +315,151 @@ void OtterHost::draw(float originX, float originY, float scale) {
     p_->system->Draw();
     SDL_SetRenderDrawBlendMode(p_->renderer.sdl, prev);
     p_->lastBatches = p_->renderer.batches;
+}
+
+namespace {
+Otter::Control* ctl(OtterHost::Ctl c) { return static_cast<Otter::Control*>(c.p); }
+OtterHost::Ctl wrap(Otter::Control* c) { OtterHost::Ctl h; h.p = c; return h; }
+uint32 fourcc(Otter::Control* c) {
+    const Otter::ControlData* d = c ? c->GetData() : nullptr;
+    return d ? d->mFourCC : 0;
+}
+// depth first like the runtime's own GetControl(name), but without matching the control we start from when `skipSelf`
+Otter::Control* findBelow(Otter::Control* root, const char* name, bool skipSelf) {
+    if (!root || !name) return nullptr;
+    if (!skipSelf && std::strcmp(root->GetName(), name) == 0) return root;
+    const uint32 n = root->GetNumControls();
+    for (uint32 i = 0; i < n; ++i)
+        if (Otter::Control* hit = findBelow(root->GetControlAtIndex(i), name, false)) return hit;
+    return nullptr;
+}
+}  // namespace
+
+OtterHost::Ctl OtterHost::find(const std::string& view, const std::string& name) const {
+    return wrap(findBelow(p_->view(view), name.c_str(), true));
+}
+
+OtterHost::Ctl OtterHost::find(Ctl under, const std::string& name) const { return wrap(findBelow(ctl(under), name.c_str(), false)); }
+
+namespace {
+// Sprite::Clone() copies the data but assigns the texture before the copy has a parent, i.e. before it has a scene, so the copy comes out with
+// no texture (SetTexture(id) needs GetScene()) and draws nothing.  Once it is in the tree the texture of its data can be assigned for real.
+void restoreTextures(Otter::Control* c) {
+    if (!c) return;
+    if (fourcc(c) == FOURCC_GSPR) {
+        Otter::Sprite* sp = static_cast<Otter::Sprite*>(c);
+        const sint32 want = static_cast<const Otter::SpriteData*>(sp->GetData())->mTextureID;
+        if (want != -1 && sp->GetTexture() != static_cast<uint32>(want)) sp->SetTexture(static_cast<uint32>(want));
+    }
+    const uint32 n = c->GetNumControls();
+    for (uint32 i = 0; i < n; ++i) restoreTextures(c->GetControlAtIndex(i));
+}
+}  // namespace
+
+OtterHost::Ctl OtterHost::cloneControl(Ctl src) {
+    Otter::Control* c = ctl(src);
+    // Sprite/Label/Group::Clone() each add the copy to the original's parent; the base Control::Clone does not exist for other kinds
+    const uint32 cc = fourcc(c);
+    if (!c || !c->GetParentControl() || (cc != FOURCC_GGRP && cc != FOURCC_GSPR && cc != FOURCC_GLBL)) return Ctl{};
+    Otter::Control* copy = c->Clone();
+    restoreTextures(copy);
+    return wrap(copy);
+}
+
+bool OtterHost::moveInto(Ctl child, Ctl newParent) {
+    Otter::Control *c = ctl(child), *np = ctl(newParent);
+    return c && np && c != np && np->AddControl(c) == Otter::kResult_OK;   // AddControl detaches from the old parent itself
+}
+
+void OtterHost::removeControl(Ctl c) {
+    Otter::Control* x = ctl(c);
+    if (!x) return;
+    if (Otter::Control* par = x->GetParentControl()) par->RemoveControl(x);
+    OTTER_DELETE(x);
+}
+
+bool OtterHost::setEnabled(Ctl c, bool on) {
+    Otter::Control* x = ctl(c);
+    if (!x) return false;
+    x->Enable(on);
+    return true;
+}
+
+bool OtterHost::isEnabled(Ctl c) const {
+    Otter::Control* x = ctl(c);
+    return x && x->IsEnabled();
+}
+
+bool OtterHost::setPosition(Ctl c, float px, float py) {
+    Otter::Control* x = ctl(c);
+    if (!x) return false;
+    x->SetPosition(VectorMath::Vector2(px, py));
+    return true;
+}
+
+bool OtterHost::setTopLeft(Ctl c, float px, float py) {
+    Otter::Control* x = ctl(c);
+    if (!x) return false;
+    const VectorMath::Vector2& center = x->GetCenter();
+    x->SetPosition(VectorMath::Vector2(px + center.x, py + center.y));
+    return true;
+}
+
+int OtterHost::childCount(Ctl c) const {
+    Otter::Control* x = ctl(c);
+    return x ? static_cast<int>(x->GetNumControls()) : 0;
+}
+
+OtterHost::Ctl OtterHost::childAt(Ctl c, int index) const {
+    Otter::Control* x = ctl(c);
+    return (x && index >= 0 && index < static_cast<int>(x->GetNumControls())) ? wrap(x->GetControlAtIndex(static_cast<uint32>(index))) : Ctl{};
+}
+
+bool OtterHost::position(Ctl c, float& px, float& py) const {
+    Otter::Control* x = ctl(c);
+    if (!x) return false;
+    const VectorMath::Vector2& v = x->GetPosition();
+    px = v.x;
+    py = v.y;
+    return true;
+}
+
+bool OtterHost::size(Ctl c, float& w, float& h) const {
+    Otter::Control* x = ctl(c);
+    if (!x) return false;
+    const VectorMath::Vector2& v = x->GetSize();
+    w = v.x;
+    h = v.y;
+    return true;
+}
+
+bool OtterHost::absolutePosition(Ctl c, float& px, float& py) const {
+    Otter::Control* x = ctl(c);
+    if (!x) return false;
+    // position - pivot at every level (what the draw does), so the answer is where the control's top-left corner really lands
+    const VectorMath::Vector4 v = x->GetFullTransform() * VectorMath::Vector4(0.0f, 0.0f, 0.0f, 1.0f);
+    px = v.x;
+    py = v.y;
+    return true;
+}
+
+bool OtterHost::isLabel(Ctl c) const { return fourcc(ctl(c)) == FOURCC_GLBL; }
+bool OtterHost::isSprite(Ctl c) const { return fourcc(ctl(c)) == FOURCC_GSPR; }
+
+bool OtterHost::setText(Ctl label, const std::string& utf8) {
+    if (!isLabel(label)) return false;
+    return static_cast<Otter::Label*>(ctl(label))->SetText(utf8.c_str()) == Otter::kResult_OK;
+}
+
+bool OtterHost::setLabelColor(Ctl label, uint32_t argb) {
+    if (!isLabel(label)) return false;
+    return static_cast<Otter::Label*>(ctl(label))->SetColor(argb) == Otter::kResult_OK;
+}
+
+bool OtterHost::setSpriteColor(Ctl sprite, uint32_t argb) {
+    if (!isSprite(sprite)) return false;
+    static_cast<Otter::Sprite*>(ctl(sprite))->SetColor(argb);
+    return true;
 }
 
 std::vector<OtterHost::Cue> OtterHost::takeCues() {

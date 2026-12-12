@@ -109,6 +109,7 @@ struct Options {
     std::string csEditWho;   // --cs-edit-char <name>: the editor on that character instead of the cursor's   // --cs-edit: open the colour editor on the cursor's character (smoke)
     bool storyAudit = false;                 // --story-audit: check every story node, print the problems, exit (smoke)
     std::string logosVideo, logosStills;     // --logos-video out.mp4 / --logos-stills dir: play the FrontCredits.gbs logo views through the engine and record them
+    bool otterListDemo = false;               // --otter-list-demo (with --otter-out dir): the OtterList component with sample rows, written as PNGs
     std::string otterCompare, otterOut;       // --otter-compare "Scene.gbs[:view[:anim[:tick]]]" (+ --otter-out dir): real OtterUI vs our reader, side by side (ZDROID_OTTERUI builds)
     bool help = false, version = false;      // --help / -h, --version: print and exit before SDL starts
     int cliFullscreen = -1;                  // --fullscreen (1) / --windowed (0): this run only, the saved Video setting is not touched
@@ -1197,6 +1198,7 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--opening-ms") o.openingMs = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--otter-compare") o.otterCompare = val(i);
         else if (a == "--otter-out") o.otterOut = val(i);
+        else if (a == "--otter-list-demo") o.otterListDemo = true;
         else if (a == "--help" || a == "-h") o.help = true;
         else if (a == "--version") o.version = true;
         else if (a == "--fullscreen") o.cliFullscreen = 1;
@@ -1395,7 +1397,7 @@ int recordLogos(const Vfs& vfs, SDL_Renderer* ren, const Options& opt) {
 
 void printHelp() {
     std::printf(
-        "ZGirls Loader %s\n"
+        "%s %s\n"
         "usage: zdroid_viewer [options] [game data folder ...]\n"
         "\n"
         "  --fullscreen / --windowed   start fullscreen or in a window (this run only; Options > Video settings keeps the saved choice)\n"
@@ -1408,7 +1410,7 @@ void printHelp() {
         "keys:  F11 / Alt+Enter fullscreen   F12 screenshot   F3 FPS counter   (remap the match keys in Options > Controls)\n"
         "files: key and pad bindings = pc_input.ini, settings = zgirls.savini, screenshots/ (all in the app's pref folder)\n"
         "env:   ZDROID_DATA (game data folder), ZDROID_FULLSCREEN=1, ZDROID_R36H=1 (KMSDRM handheld: always fullscreen)\n",
-        kAppVersion);
+        kAppName, kAppVersion);
 }
 
 int main(int argc, char** argv) {
@@ -1425,7 +1427,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     const bool logos = !opt.logosVideo.empty() || !opt.logosStills.empty();
-    const bool otterCmp = !opt.otterCompare.empty();
+    const bool otterCmp = !opt.otterCompare.empty() || opt.otterListDemo;
     const bool smoke = !opt.smokePng.empty() || logos || otterCmp;   // (a logos / otter-compare run is a hidden-window run too)
 
     // ---- where things live
@@ -1501,11 +1503,7 @@ int main(int argc, char** argv) {
         wflags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
     if (smoke) wflags = SDL_WINDOW_HIDDEN;
-#ifdef __ANDROID__
-    const char* kAppTitle = "ZGirlsMobile";
-#else
-    const char* kAppTitle = "ZGirls Loader";
-#endif
+    const char* kAppTitle = kAppName;   // ZGirlsMobile on Android, ZGirlsLoader everywhere else
     SDL_Window* win = SDL_CreateWindow(kAppTitle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        smoke ? opt.smokeW * opt.smokeScale : 1280, smoke ? kH * opt.smokeScale : 720, wflags);
     if (!win) {
@@ -1612,7 +1610,7 @@ int main(int argc, char** argv) {
         app.screen = Screen::PadEditor;
     }
     if (opt.screen == "controls" || opt.screen == "controls-pads") {   // Help & Options -> Controls (smoke / screenshots)
-        app.controls.begin(opt.lang.empty() ? std::string("en") : opt.lang, opt.screen == "controls" ? 0 : 2);
+        app.controls.begin(opt.lang.empty() ? std::string("en") : opt.lang, opt.screen == "controls" ? 0 : 2, &app.gd.vfs());
         app.screen = Screen::Controls;
     }
     if (opt.screen == "mods") {   // Extras -> Mods (smoke / screenshots)
@@ -1908,7 +1906,7 @@ int main(int argc, char** argv) {
         if (smoke && opt.steamAutostart && frameNo == 1 && !opt.steamUser.empty()) app.startSteam();
         if (smoke && otterCmp && !app.loading) {
 #ifdef ZDROID_OTTERUI
-            exitCode = runOtterCompare(app.gd.vfs(), ren, opt.otterCompare, opt.otterOut);
+            exitCode = opt.otterListDemo ? runOtterListDemo(app.gd.vfs(), ren, opt.otterOut) : runOtterCompare(app.gd.vfs(), ren, opt.otterCompare, opt.otterOut);
 #else
             std::fprintf(stderr, "otter-compare: this build has no OtterUI module (CMake -DZDROID_OTTERUI=ON)\n");
             exitCode = 3;
@@ -2039,6 +2037,7 @@ int main(int argc, char** argv) {
                 if (app.padEditor.frame(ui, ren, dtMs).done) app.screen = Screen::Menu;
                 break;
             case Screen::Controls: {
+                app.menu.drawSceneryOnly(ren, dtMs);   // the menu's city behind the option list (the plain screen paints over it)
                 const controls::Out co = app.controls.frame(ui, ren, dtMs);
                 if (co.touchLayout) {   // Android: the on-screen pad's own editor (Extras -> Touch Controls reaches the same one)
                     app.padEditor.begin(app.menu.language());
@@ -2086,7 +2085,7 @@ int main(int argc, char** argv) {
                                       app.menu.language());
                     app.screen = Screen::Lessons;
                 } else if (mr.kind == menu::Result::Kind::Controls) {
-                    app.controls.begin(app.menu.language(), mr.controlsTab);
+                    app.controls.begin(app.menu.language(), mr.controlsTab, &app.gd.vfs());
                     app.screen = Screen::Controls;
                 } else if (mr.kind == menu::Result::Kind::PadEditor) {
                     app.padEditor.begin(app.menu.language());

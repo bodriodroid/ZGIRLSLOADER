@@ -3,7 +3,16 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
+
+#ifdef ZDROID_OTTERUI
+#include "otter_list.h"
+#else
+namespace zengine {
+class OtterList {};   // the screen holds a pointer to one; without the OtterUI module it is never made (the plain screen is used)
+}
+#endif
 
 namespace zengine {
 namespace controls {
@@ -27,7 +36,14 @@ std::string upper(std::string s) {
 
 }  // namespace
 
-void ControlsScreen::begin(const std::string& lang, int tab) {
+ControlsScreen::ControlsScreen() = default;
+ControlsScreen::~ControlsScreen() = default;
+
+void ControlsScreen::begin(const std::string& lang, int tab, const Vfs* vfs) {
+    vfs_ = vfs;
+    list_.reset();
+    listTried_ = false;
+    sel_ = 0;
     lang_ = lang.empty() ? "en" : lang;
     {
         const char* f = std::getenv("ZDROID_TOUCH");
@@ -143,7 +159,12 @@ void ControlsScreen::stepPadChoice(int p, int dir) {
     save();
 }
 
-Out ControlsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
+Out ControlsScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
+    if (ensureList(r)) return frameList(ui, r, dtMs);
+    return frameLegacy(ui, r, dtMs);
+}
+
+Out ControlsScreen::frameLegacy(Ui& ui, SDL_Renderer*, int dtMs) {
     Out out;
     Input& in = ui.in;
     toastMs_ = std::max(0, toastMs_ - dtMs);
@@ -325,6 +346,281 @@ void ControlsScreen::drawPads(Ui& ui, Out& out) {
     if (touch_ && ui.button(kBtnTouch, Rect{kActionX, 290, 150, 20}, tr("Touch layout", "Pad táctil"))) out.touchLayout = true;
     if (ui.button(kBtnBack, Rect{616 - 96, 290, 96, 20}, tr("Back", "Volver"))) out.done = true;
 }
+
+#ifdef ZDROID_OTTERUI
+
+// ---- the game-look list -----------------------------------------------------------------------------------------------------------------------
+
+std::string ControlsScreen::tabName(int tab) const {
+    return tab == 0 ? tr("Player 1", "Jugador 1") : tab == 1 ? tr("Player 2", "Jugador 2") : tr("Gamepads", "Mandos");
+}
+
+std::string ControlsScreen::slotName(int col) const {
+    return col < pcin::kKeySlots ? std::string(tr("Key ", "Tecla ")) + std::to_string(col + 1)
+                                 : std::string(tr("Pad ", "Mando ")) + std::to_string(col - pcin::kKeySlots + 1);
+}
+
+std::string ControlsScreen::clip(const std::string& s, size_t maxChars) const {
+    if (s.size() <= maxChars) return s;
+    size_t cut = maxChars > 2 ? maxChars - 2 : maxChars;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;   // not in the middle of a UTF-8 character
+    return s.substr(0, cut) + "..";
+}
+
+std::vector<ControlsScreen::Line> ControlsScreen::lines() const {
+    std::vector<Line> v;
+    v.push_back({LineId::Page, 0});
+    if (tab_ != 2) {
+        v.push_back({LineId::Slot, 0});
+        for (int a = 0; a < pcin::kActionCount; ++a) v.push_back({LineId::Action, a});
+        v.push_back({LineId::DefKeys, 0});
+        v.push_back({LineId::DefPad, 0});
+    } else {
+        v.push_back({LineId::PadsFound, 0});
+        v.push_back({LineId::PadChoice, 0});
+        v.push_back({LineId::PadChoice, 1});
+        v.push_back({LineId::Sens, 0});
+        v.push_back({LineId::PadTest, 0});
+        v.push_back({LineId::PadTest, 1});
+    }
+    if (touch_) v.push_back({LineId::Touch, 0});
+    v.push_back({LineId::Back, 0});
+    return v;
+}
+
+void ControlsScreen::syncRow() {
+    const std::vector<Line> ls = lines();
+    sel_ = std::clamp(sel_, 0, static_cast<int>(ls.size()) - 1);
+    if (ls[static_cast<size_t>(sel_)].id == LineId::Action) row_ = ls[static_cast<size_t>(sel_)].arg;
+}
+
+bool ControlsScreen::ensureList(SDL_Renderer* r) {
+    if (list_) return list_->isOpen();
+    if (listTried_ || !vfs_ || !r) return false;
+    listTried_ = true;
+    std::unique_ptr<OtterList> l(new OtterList);
+    if (!l->open(*vfs_, r, tr("Options", "Opciones"), tabName(tab_))) {
+        std::fprintf(stderr, "[controls] the game's option list is not available (%s): using the plain screen\n", l->error().c_str());
+        return false;
+    }
+    list_ = std::move(l);
+    return true;
+}
+
+void ControlsScreen::changePage(int tab) {
+    tab_ = ((tab % 3) + 3) % 3;
+    row_ = col_ = 0;
+    syncRow();
+    if (list_) list_->setTitle(tr("Options", "Opciones"), tabName(tab_));
+}
+
+void ControlsScreen::listStep(const Line& l, int dir) {
+    switch (l.id) {
+        case LineId::Page: changePage(tab_ + dir); break;
+        case LineId::Slot:
+        case LineId::Action: col_ = std::clamp(col_ + dir, 0, kCols - 1); break;
+        case LineId::PadChoice: stepPadChoice(l.arg, dir); break;
+        case LineId::Sens: {
+            pcin::Config& cfg = pchost::config();
+            cfg.axisThreshold = std::clamp(cfg.axisThreshold + dir * 1000, 4000, 30000);
+            save();
+            break;
+        }
+        default: return;
+    }
+    if (list_) list_->flashArrow(dir);
+}
+
+void ControlsScreen::listActivate(const Line& l, Out& out) {
+    switch (l.id) {
+        case LineId::Page: changePage(tab_ + 1); break;
+        case LineId::Slot: col_ = (col_ + 1) % kCols; break;
+        case LineId::Action:
+            row_ = l.arg;
+            beginCapture();
+            break;
+        case LineId::PadChoice:
+        case LineId::Sens: listStep(l, 1); break;
+        case LineId::DefKeys:
+            pcin::restoreKeys(pchost::config(), player());
+            save();
+            say(tr("Keys restored.", "Teclas restauradas."));
+            break;
+        case LineId::DefPad:
+            pcin::restorePad(pchost::config(), player());
+            save();
+            say(tr("Gamepad buttons restored.", "Botones del mando restaurados."));
+            break;
+        case LineId::Touch: out.touchLayout = true; break;
+        case LineId::Back: out.done = true; break;
+        default: break;
+    }
+}
+
+Out ControlsScreen::frameList(Ui& ui, SDL_Renderer*, int dtMs) {
+    Out out;
+    Input& in = ui.in;
+    toastMs_ = std::max(0, toastMs_ - dtMs);
+    syncRow();
+
+    const bool l1 = in.gpL1, r1 = in.gpR1;
+    const bool l1Edge = l1 && !prevL1_, r1Edge = r1 && !prevR1_;
+    prevL1_ = l1;
+    prevR1_ = r1;
+
+    if (capture_ != Capture::None) {
+        // the input this frame is what is being waited for: nothing else may use it
+        captureMs_ -= dtMs;
+        if (captureMs_ <= 0) {
+            cancelCapture();
+        } else if (capture_ == Capture::Key && in.keyCaptured >= 0 && in.keyCaptured != pcin::sc::Escape) {
+            say(applyKey(in.keyCaptured));
+        } else if (capture_ == Capture::Pad && in.padCaptured != pcin::kNoPad) {
+            say(applyPad(in.padCaptured));
+        } else if (in.pressed) {
+            cancelCapture();   // a click anywhere else
+        }
+    } else {
+        if (in.tab || r1Edge) changePage(tab_ + 1);
+        if (l1Edge) changePage(tab_ + 2);
+        std::vector<Line> ls = lines();
+        const int n = static_cast<int>(ls.size());
+        sel_ = std::clamp(sel_, 0, n - 1);
+        if (in.keyDown) sel_ = (sel_ + 1) % n;
+        if (in.keyUp) sel_ = (sel_ + n - 1) % n;
+        if (in.wheel != 0) {
+            list_->scroll(in.wheel > 0 ? -1 : 1);
+            sel_ = list_->selected();
+        }
+        syncRow();
+        ls = lines();
+        const Line cur = ls[static_cast<size_t>(sel_)];
+        if (in.left) listStep(cur, -1);
+        if (in.right) listStep(cur, 1);
+        if (in.enter) listActivate(cur, out);
+        if ((in.backspace || in.keyCaptured == pcin::sc::Delete) && cur.id == LineId::Action) say(clearCell());
+        if (in.pressed) {
+            const float cx = static_cast<float>(in.pmx) * 2.0f, cy = static_cast<float>(in.pmy) * 2.0f;   // the 640 x 360 canvas -> the scene's 1280 x 720
+            const int hit = list_->rowAt(cx, cy);
+            if (hit >= 0 && hit < static_cast<int>(ls.size())) {
+                sel_ = hit;
+                syncRow();
+                const Line l = ls[static_cast<size_t>(hit)];
+                float x = 0, y = 0, w = 0, h = 0;
+                list_->rowRect(hit, x, y, w, h);
+                const int side = cx < x + w * 0.5f ? -1 : 1;
+                if (l.id == LineId::Page || l.id == LineId::Slot || l.id == LineId::PadChoice || l.id == LineId::Sens) listStep(l, side);
+                else listActivate(l, out);
+            }
+        }
+    }
+    if (in.back && capture_ == Capture::None) out.done = true;
+
+    // ---- the list
+    syncRow();
+    const std::vector<Line> ls = lines();
+    using Row = OtterList::Row;
+    std::vector<Row> rows;
+    const pcin::Config& cfg = pchost::config();
+    for (size_t i = 0; i < ls.size(); ++i) {
+        const Line& l = ls[i];
+        Row r;
+        switch (l.id) {
+            case LineId::Page:
+                r.label = tr("Page", "Página");
+                r.value = tabName(tab_);
+                r.left = r.right = true;
+                break;
+            case LineId::Slot:
+                r.label = tr("Input", "Entrada");
+                r.value = slotName(col_);
+                r.left = col_ > 0;
+                r.right = col_ < kCols - 1;
+                break;
+            case LineId::Action:
+                r.label = actionName(l.arg);
+                r.value = (capture_ != Capture::None && static_cast<int>(i) == sel_) ? "..." : cellText(l.arg, col_);
+                r.left = col_ > 0;
+                r.right = col_ < kCols - 1;
+                break;
+            case LineId::PadsFound:
+                r.label = tr("Gamepads found", "Mandos encontrados");
+                r.value = std::to_string(pads_ ? pads_->pads().size() : 0);
+                break;
+            case LineId::PadChoice:
+                r.label = l.arg == 0 ? tr("Player 1 uses", "Jugador 1 usa") : tr("Player 2 uses", "Jugador 2 usa");
+                r.value = clip(padChoiceText(l.arg), 16);
+                r.left = r.right = true;
+                break;
+            case LineId::Sens:
+                r.label = tr("Stick sensitivity", "Sensibilidad del stick");
+                r.value = std::to_string(cfg.axisThreshold);
+                r.left = cfg.axisThreshold > 4000;
+                r.right = cfg.axisThreshold < 30000;
+                break;
+            case LineId::PadTest:
+                r.label = l.arg == 0 ? tr("Player 1 test", "Prueba jugador 1") : tr("Player 2 test", "Prueba jugador 2");
+                r.value = clip(heldText(pads_ ? pads_->held(l.arg) : 0), 16);
+                break;
+            case LineId::DefKeys:
+                r.kind = Row::Kind::Action;
+                r.label = tr("Default keys", "Teclas por defecto");
+                break;
+            case LineId::DefPad:
+                r.kind = Row::Kind::Action;
+                r.label = tr("Default pad", "Mando por defecto");
+                break;
+            case LineId::Touch:
+                r.kind = Row::Kind::Action;
+                r.label = tr("Touch layout", "Pad táctil");
+                break;
+            case LineId::Back:
+                r.kind = Row::Kind::Action;
+                r.label = tr("Back", "Volver");
+                break;
+        }
+        rows.push_back(r);
+    }
+    list_->setRows(rows);
+    list_->setSelected(sel_);
+    list_->setEditing(capture_ != Capture::None);
+    list_->setListening(capture_ != Capture::None);
+    list_->update(dtMs);
+    list_->draw(0, 0, 0.5f);
+
+    const Line& cur = ls[static_cast<size_t>(std::clamp(sel_, 0, static_cast<int>(ls.size()) - 1))];
+    const std::string hint =
+        capture_ == Capture::Key   ? tr("Press the new key for this action  (Esc cancels)", "Pulsa la nueva tecla para esta acción  (Esc cancela)")
+        : capture_ == Capture::Pad ? tr("Press the new gamepad button or stick direction  (wait to cancel)", "Pulsa el nuevo botón o dirección del mando  (espera para cancelar)")
+        : cur.id == LineId::Action ? (touch_ ? tr("Tap a line, then press the key / pad button", "Toca una línea y pulsa la tecla / botón")
+                                             : tr("ENTER / click: set   DEL: clear   LEFT / RIGHT: key or pad slot", "ENTER / clic: asignar   SUPR: borrar   IZQ / DER: tecla o mando"))
+        : cur.id == LineId::Sens   ? tr("Lower = more sensitive", "Menos = más sensible")
+        : cur.id == LineId::PadTest ? tr("Press buttons on the pad: what the match would read", "Pulsa botones en el mando: lo que leería el combate")
+                                    : tr("UP / DOWN pick   LEFT / RIGHT change   TAB / L1 R1 page   ESC back", "ARRIBA / ABAJO elegir   IZQ / DER cambiar   TAB / L1 R1 página   ESC atrás");
+    list_->drawNote(hint, 640, 650, capture_ != Capture::None ? 0xFFFFD060 : 0xFFA8A8A8, 0.7f);
+    if (toastMs_ > 0 && !toast_.empty()) list_->drawNote(toast_, 640, 684, 0xFFFFFFFF, 0.75f, true);
+
+    if (out.done || out.touchLayout) {
+        list_->close();
+        list_.reset();
+    }
+    return out;
+}
+
+#else
+
+std::string ControlsScreen::tabName(int) const { return ""; }
+std::string ControlsScreen::slotName(int) const { return ""; }
+std::string ControlsScreen::clip(const std::string& s, size_t) const { return s; }
+std::vector<ControlsScreen::Line> ControlsScreen::lines() const { return {}; }
+void ControlsScreen::syncRow() {}
+bool ControlsScreen::ensureList(SDL_Renderer*) { return false; }
+void ControlsScreen::changePage(int) {}
+void ControlsScreen::listStep(const Line&, int) {}
+void ControlsScreen::listActivate(const Line&, Out&) {}
+Out ControlsScreen::frameList(Ui& ui, SDL_Renderer* r, int dtMs) { return frameLegacy(ui, r, dtMs); }
+
+#endif
 
 }  // namespace controls
 }  // namespace zengine

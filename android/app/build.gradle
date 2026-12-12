@@ -21,8 +21,8 @@ android {
         applicationId 'org.bodriodroid.zgirlsmobile'
         minSdk 24
         targetSdk 34
-        versionCode 26         // bump on every build that is meant to be installed over the previous one
-        versionName '0.0.0.3-Dev'
+        versionCode 27         // bump on every build that is meant to be installed over the previous one
+        versionName '0.0.0.4-Dev'
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17', '-ffp-contract=off'

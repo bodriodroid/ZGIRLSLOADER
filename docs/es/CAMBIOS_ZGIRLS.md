@@ -308,10 +308,22 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   Los `.pal` generados salen de datos del juego: **no van en el repositorio ni en zips públicos**, solo el generador. Documentado en `docs/MODS.md`.
 - Android: `versionCode 12`, `versionName 0.8-zgirls-Dev_Nov-11`.
 
-## Build 0.0.0.3-Dev - funciones de PC / Linux / R36H y OtterUI híbrido
+## Build 0.0.0.4-Dev - Controles con el arte del propio juego (Options.gbs vía OtterUI) y nombres por plataforma
 
-- **Versión** `0.0.0.3-Dev` (`versionCode 26`).
-- **Pantalla de instalación de Android rehecha (`CoreSetupActivity`, la de "Tu copia del juego", antes del menú)**: ahora tiene el estilo del juego (fondo morado oscuro, acentos carmesí,
+- **Versión** `0.0.0.4-Dev` (`versionCode 27`). **Nombres**: en Android el producto es **ZGirlsMobile**; en PC, Linux, R36H y cualquier consola es **ZGirlsLoader** (`src/app/app_version.h`: `kAppName` / `kAppVersion`; los usa el título de la ventana, `--help`, el pie del menú sin datos, el README y la web).
+- **Controles = la lista del propio juego, no una copia.** La pantalla de Controles (y la de Mandos) ya no se dibuja con nuestra fuente de píxeles: es la vista `MediumOptions` de `Options.gbs` dibujada por el **runtime real de OtterUI**
+  (marco `MainOptions_B`, placa "OPTIONS", título con las alas, barra selectora roja, flechas, fuente "Dialogue Text", flechas de scroll con su animación) sobre el fondo de la ciudad del menú (`MainMenu_BG`).
+  Las páginas son una sola lista cuya primera línea cambia de página (Jugador 1 / Jugador 2 / Mandos; también TAB y L1 / R1): "Entrada" elige la ranura (Tecla 1-3, Mando 1-2), las 11 acciones muestran su asignación,
+  y **Enter / clic** pone la fila en espera: el valor se pone **rojo** (`ChoiceActivate`), la etiqueta se desliza y aparece el destello amarillo que pulsa (`RemapHighlight`, el de `ChoiceHighlightOn`); se acepta la
+  siguiente tecla o botón, Esc / esperar 8 s cancela. Mandos: quién usa qué mando, sensibilidad del stick y una prueba en vivo de lo que lee el combate. Los avisos salen en la misma fuente bajo el marco.
+  Sin los datos del juego (o en una build sin OtterUI) se usa la pantalla simple de antes.
+- **Cómo se hace** (`src/app/otter_list.*`, componente `OtterList`): clona las plantillas de fila de la escena (`ChoiceGRP`, `AdvanceGRP`) en `P1Slot1..11` y aplica los estados que definen las animaciones del propio archivo
+  (leídos con `zdroid_gbs --keys`: seleccionada = barra + texto blanco; en reposo = texto `C0C0C0`; flecha apagada `404040`; editando = valor `FF0000`, etiqueta de x 54 a x 45; plato `FFFF00` alfa 92 → 0 en 40 ticks).
+  `OtterHost` ganó una API de controles por manejadores (buscar, clonar, mover, texto, color, activar, posición real con el pivote). Dos hallazgos del runtime: **la posición de un nodo es la de su pivote** (la esquina
+  real sale de la matriz completa) y **`Sprite::Clone()` pierde la textura** (la asigna antes de que la copia tenga escena); `OtterHost::cloneControl` la restituye.
+  `zdroid_viewer <datos> --otter-list-demo --otter-out <carpeta>` dibuja la lista con filas de ejemplo (reposo, editando, con scroll) en `otter_list_<n>.png`.
+- Android (ZGirlsMobile): **Ayuda y Opciones → Controles** abre esta misma pantalla (antes un aviso "aún no se pueden reasignar"), con el botón "Pad táctil" que lleva al editor del pad en pantalla.
+- **Pantalla de instalación de ZGirlsMobile (Android) rehecha (`CoreSetupActivity`, la de "Tu copia del juego", antes del menú)**: ahora tiene el estilo del juego (fondo morado oscuro, acentos carmesí,
   filas planas en monoespaciada, barra de progreso) y **mira la carpeta antes de hacer nada**. Al elegirla te dice el tamaño empaquetado, el desempaquetado, el espacio libre, lo que se va a
   escribir y lo que quedará libre (referencia: el juego completo ≈ 7 GB empaquetado / ≈ 8 GB desempaquetado); un bloque "Memoria" en la pantalla principal muestra siempre el espacio libre y lo que
   ocupa ya la app. Según lo que haya en la carpeta:
@@ -322,6 +334,12 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   "Borrar lo copiado o extraído" ahora pregunta antes y borra también lo extraído. El tope de datos subió de 8 a 24 GiB (el juego pesa ≈ 8 GB desempaquetado, el viejo tope lo dejaba justo).
   El extractor es `android/.../GfsExtract.java` (Java puro, lee el índice del `.gfs` con lecturas posicionales, mismas reglas que `src/core/gfs.cpp`); `tests/java/GfsExtractCheck.java` (46 comprobaciones: bytes, reanudar, cancelar, rutas peligrosas,
   paquetes dañados/cortados, tabla de 6000 archivos) lo compara con el extractor de C++ carpeta por carpeta, y corre en el CI. **No probado en un teléfono real** (aquí no hay Android SDK): la lógica de Java sí está probada, la pantalla la compila el CI del APK.
+- **Aún con el dibujo propio** (siguen pendientes de pasar a OtterUI real): la página de Video, el editor del pad táctil, Mods, y el menú dentro del combate / InGame (`InGame.gbs`). **No probado en un teléfono ni con mandos reales**
+  (aquí solo hay SDL "dummy": las capturas con los datos reales y los clics de prueba salen bien; la lógica de asignación no cambió y sigue cubierta por los tests).
+
+## Build 0.0.0.3-Dev - funciones de PC / Linux / R36H y OtterUI híbrido
+
+- **Versión** `0.0.0.3-Dev` (`versionCode 25`).
 - **Funciones de PC / Linux / R36H**: controles reasignables para J1 y J2 (teclado y mando), varios mandos con asignación por jugador, ajustes de video (ventana / pantalla completa,
   tamaño, VSync, escala entera, FPS), F11 / Alt+Enter, F12 (captura), F3 (FPS) y opciones de línea de comandos. Las entradas en gris "Elegir mandos" y "Ajustes de video" del juego
   quedan activas. Detalle en la sección **Funciones de PC / Linux / R36H** más abajo y en `docs/INPUT.md`.
@@ -331,7 +349,7 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   y el % de píxeles distintos) y para decidir qué pantallas migrar después. Medido en `FrontCredits`: las posiciones coinciden; lo que queda son bordes por el filtro de textura
   (ESRB 4,14 %, CERO 1,76 %, el resto < 1,4 %). El runtime real **sí** dispara `front.boom.wav` en los logos (dos veces por vista; el nuestro coincide con 1 tick de diferencia).
   Un detalle que costó encontrar: el rasterizador de triángulos del renderer por software de SDL desborda con triángulos de más de unos 180 px, así que `OtterHost` los subdivide.
-  **Aún no migrado a OtterUI real**: el menú, el aviso de fotosensibilidad y el resto de pantallas.
+  **Aún no migrado a OtterUI real**: el menú, el aviso de fotosensibilidad y el resto de pantallas (la pantalla de Controles pasó en la 0.0.0.4).
 
 ## Build 0.0.0.2-Dev - apertura propia, grabador de logos y soporte de imágenes
 

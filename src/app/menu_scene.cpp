@@ -543,6 +543,17 @@ void MenuScreen::drawScene(Ui& ui, SDL_Renderer* r) {
     sceneModals(ui);
 }
 
+bool MenuScreen::drawSceneryOnly(SDL_Renderer* r, int dtMs) {
+    ensureAssets(r);   // the scene may not have been loaded yet (a screen opened straight from the command line)
+    if (!sceneOk_ || !vBg_) return false;
+    gfx_.loadScene("Main.gbs");
+    gfx_.setViewport(0, 0, 0.5f);
+    gfx_.setJapanese(langCode_ == "jp");
+    for (int i = stepAnims(dtMs); i > 0; --i) aBg_.tick();
+    sceneBackground();
+    return true;
+}
+
 void MenuScreen::sceneBackground() {
     PivotScope pivotScope(gfx_, true);
     gfx_.setAnimPlayer(&aBg_);

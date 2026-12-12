@@ -29,8 +29,8 @@ drives the real Filia super through the real fight).
 The desktop builds (Linux x86-64, the R36H handheld, a PC) let each of the two local players rebind the keyboard and the gamepad, choose which
 gamepad drives whom, and set the window.  Everything is in **Help & Options -> Controls / Choose Controllers / Video Settings**.  The rules are
 in `src/core/pc_input.*` (no SDL, tested on every CI run: `zdroid_pcinput_tests`); the SDL side is `src/app/pc_host.*`
-(`zdroid_pchost_tests`, dummy video driver) and the screen is `src/app/controls_screen.*`.  The Android build opens the same Controls screen (for a Bluetooth / USB keyboard or gamepad: tap a cell, then press
-the key or button), with an extra **Touch layout** button that goes to the on-screen pad's editor (the same one as Extras -> Touch Controls).
+(`zdroid_pchost_tests`, dummy video driver) and the screen is `src/app/controls_screen.*`.  The Android build (**ZGirlsMobile**; the desktop and console builds are **ZGirlsLoader**) opens the same Controls screen (for a Bluetooth / USB keyboard or gamepad: tap a line, then press
+the key or button), with an extra **Touch layout** line that goes to the on-screen pad's editor (the same one as Extras -> Touch Controls).
 The old plain summary of the keys ("remapping is not implemented yet") is gone.
 
 ## Defaults (what the loader always did)
@@ -46,11 +46,15 @@ While player 2 is the CPU, player 2's direction keys (the arrows) also move play
 
 ## The Controls screen
 
-Pages: **Player 1**, **Player 2**, **Gamepads** (Tab, or L1 / R1 on a pad, switches page).  Each action has three key slots and two gamepad slots.
+It is the game's own option list: `MediumOptions` of `Options.gbs` drawn by the real OtterUI runtime (`src/app/otter_list.*`) over the menu's scenery - same frame, selector bar,
+arrows and font as the game's Options.  Without the game data (or in a build without OtterUI) a plain pixel-font version of the same screen shows instead.
 
-* Move with the arrows / d-pad (or click a cell), **Enter** / **A** starts the capture, then press the new key or gamepad button / stick direction
+Pages: **Player 1**, **Player 2**, **Gamepads** - the first line ("Page") changes it with LEFT / RIGHT, and Tab or L1 / R1 on a pad does too.  Each action has three key slots and two gamepad slots:
+the second line ("Input": Key 1-3, Pad 1-2) picks which slot the 11 action lines show and edit (LEFT / RIGHT on any action line moves it too).
+
+* Move with the arrows / d-pad (or click / tap a line), **Enter** / **A** starts the capture (the value turns red and the line pulses yellow), then press the new key or gamepad button / stick direction
   (also the triggers).  **Esc** cancels a key capture; a gamepad capture cancels by itself after 8 s.
-* **Del** or **Backspace** clears the cell.  A key (or pad input) can drive only one action of a player: binding it takes it from the action that had
+* **Del** or **Backspace** clears the slot.  A key (or pad input) can drive only one action of a player: binding it takes it from the action that had
   it, and the screen says which one lost it.
 * Reserved keys cannot be bound: Esc, Backspace, Del, F1-F3, F11, F12.
 * "Default keys" / "Default pad" restore that player's defaults.

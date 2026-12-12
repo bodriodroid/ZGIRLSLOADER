@@ -19,4 +19,8 @@ namespace zengine {
 // Returns 0 when every frame could be compared, 3 on a bad spec / scene, 2 when SDL fails.
 int runOtterCompare(const Vfs& vfs, SDL_Renderer* ren, const std::string& spec, const std::string& outDir);
 
+// --otter-list-demo: renders the OtterList component (src/app/otter_list.*) with sample rows in a few states (idle, editing + listening, scrolled)
+// and writes otter_list_<n>.png (1280 x 720 each) into `outDir`.  Returns 0, 3 when Options.gbs / MediumOptions is missing, 2 on an SDL failure.
+int runOtterListDemo(const Vfs& vfs, SDL_Renderer* ren, const std::string& outDir);
+
 }  // namespace zengine

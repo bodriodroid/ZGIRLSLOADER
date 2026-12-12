@@ -67,6 +67,10 @@ public:
         applyAudio();
     }
 
+    // The menu's own scenery (MainMenu_BG: the city, the lights) for a screen that sits on top of it, like the real game's option pages do.
+    // Advances its animation by `dtMs` and draws it at the 640 x 360 canvas.  False (nothing drawn) without the scene: the caller paints its own.
+    bool drawSceneryOnly(SDL_Renderer* r, int dtMs);
+
     // One frame: input, logic, drawing.
     Result frame(Ui& ui, SDL_Renderer* r, int dtMs);
     // Android back / Escape. Returns false only on the title screen (nothing left to close).

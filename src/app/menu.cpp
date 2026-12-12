@@ -236,7 +236,12 @@ std::string MenuScreen::own(const std::string& key) const {
          "Elige qué mando maneja al jugador 1 y al 2, y comprueba qué pulsa cada uno. Las teclas y botones se reasignan en Controles."},
     };
     for (const S& s : t)
-        if (key == s.key) return es ? s.es : s.en;
+        if (key == s.key) {
+            std::string v = es ? s.es : s.en;
+            // the product is ZGirlsMobile on Android and ZGirlsLoader everywhere else (app_version.h)
+            for (size_t at = v.find("ZGirls Loader"); at != std::string::npos; at = v.find("ZGirls Loader", at)) v.replace(at, 13, kAppName), at += std::char_traits<char>::length(kAppName);
+            return v;
+        }
     if (const char* d = devopt::text(key, es)) return d;   // Developer Options labels / choices
     return key;
 }
@@ -1505,7 +1510,7 @@ void MenuScreen::drawBoot(Ui& ui) {
     }
     ui.text((kW - Ui::textW(label)) / 2, barY + 14, label, running > kBootStages ? Col{255, 200, 190, 255} : warm);
     // version (left) and Exit (right)
-    ui.text(8, 346, std::string("ZGirls Loader ") + kAppVersion, Col{200, 70, 70, 255});
+    ui.text(8, 346, std::string(kAppName) + " " + kAppVersion, Col{200, 70, 70, 255});
     const Rect quit{552, 338, 80, 16};
     ui.outline(quit, Col{255, 52, 52, 120});
     const std::string lab = own("dis.exit");

@@ -13,6 +13,7 @@
 #include "art.h"
 #include "game_ui.h"
 #include "otter_host.h"
+#include "otter_list.h"
 
 namespace zengine {
 namespace fs = std::filesystem;
@@ -258,6 +259,80 @@ int runOtterCompare(const Vfs& vfs, SDL_Renderer* ren, const std::string& specTe
     }
     SDL_SetRenderTarget(ren, nullptr);
     SDL_DestroyTexture(target);
+    return rc;
+}
+
+int runOtterListDemo(const Vfs& vfs, SDL_Renderer* ren, const std::string& outDir) {
+    OtterList list;
+    if (!list.open(vfs, ren, "Options", "Controls")) {
+        std::fprintf(stderr, "otter-list-demo: %s\n", list.error().c_str());
+        return 3;
+    }
+    SDL_Texture* target = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, kW, kH);
+    if (!target) {
+        std::fprintf(stderr, "otter-list-demo: SDL_CreateTexture: %s\n", SDL_GetError());
+        return 2;
+    }
+    SDL_RenderSetLogicalSize(ren, 0, 0);
+    SDL_SetRenderTarget(ren, target);
+    if (!outDir.empty()) fs::create_directories(outDir);
+
+    using Row = OtterList::Row;
+    std::vector<Row> rows;
+    const char* names[] = {"Up", "Down", "Left", "Right", "Light Punch", "Medium Punch", "Heavy Punch", "Light Kick", "Medium Kick", "Heavy Kick", "Start",
+                           "Restore defaults", "Back"};
+    const char* keys[] = {"W", "S", "A", "D", "J", "K", "L", "U", "I", "O", "Return"};
+    for (int i = 0; i < 11; ++i) {
+        Row r;
+        r.label = names[i];
+        r.value = keys[i];
+        r.left = i % 3 != 0;
+        r.right = true;
+        rows.push_back(r);
+    }
+    for (int i = 11; i < 13; ++i) {
+        Row r;
+        r.kind = Row::Kind::Action;
+        r.label = names[i];
+        rows.push_back(r);
+    }
+    struct Shot {
+        int selected, scroll;
+        bool editing, listening;
+        int rowsN;
+    };
+    const Shot shots[] = {{0, 0, false, false, 11}, {3, 0, true, true, 11}, {12, 0, false, false, 13}, {1, 0, false, false, 13}};
+    int rc = 0;
+    for (size_t n = 0; n < sizeof(shots) / sizeof(shots[0]); ++n) {
+        const Shot& sh = shots[n];
+        list.setRows(std::vector<Row>(rows.begin(), rows.begin() + sh.rowsN));
+        list.setSelected(sh.selected);
+        list.setEditing(sh.editing);
+        list.setListening(sh.listening);
+        for (int t = 0; t < 90; ++t) list.update(16);
+        SDL_SetRenderDrawColor(ren, 20, 20, 28, 255);
+        SDL_RenderClear(ren);
+        list.draw(0, 0, 1);
+        std::vector<uint8_t> px;
+        if (!grab(ren, px)) {
+            std::fprintf(stderr, "otter-list-demo: SDL_RenderReadPixels: %s\n", SDL_GetError());
+            rc = 2;
+            break;
+        }
+        float x = 0, y = 0, w = 0, h = 0;
+        const bool have = list.rowRect(sh.selected, x, y, w, h);
+        std::printf("otter-list-demo: shot %zu  batches %d  selected row %d at (%.0f,%.0f) %.0fx%.0f%s  first %d\n", n, list.lastBatchCount(), sh.selected,
+                    static_cast<double>(x), static_cast<double>(y), static_cast<double>(w), static_cast<double>(h), have ? "" : " (not visible)",
+                    list.firstVisible());
+        const std::vector<uint8_t> png = encodePngRgba(px.data(), kW, kH);
+        if (std::FILE* f = std::fopen((fs::path(outDir.empty() ? "." : outDir) / ("otter_list_" + std::to_string(n) + ".png")).string().c_str(), "wb")) {
+            std::fwrite(png.data(), 1, png.size(), f);
+            std::fclose(f);
+        }
+    }
+    SDL_SetRenderTarget(ren, nullptr);
+    SDL_DestroyTexture(target);
+    list.close();
     return rc;
 }
 
