@@ -96,6 +96,7 @@ add_library(zengine_core STATIC
   src/core/ramprobe.cpp
   src/core/savini.cpp
   src/core/music_lib.cpp
+  src/core/fight_script.cpp
   src/core/hud_portrait.cpp
   src/core/imgscale.cpp
   src/core/dev_options.cpp
@@ -216,6 +217,10 @@ if(ZDROID_BUILD_TESTS AND NOT ANDROID)
   target_link_libraries(zdroid_image_tests PRIVATE zengine_core)
   target_include_directories(zdroid_image_tests PRIVATE tests)
   add_test(NAME zdroid_image_tests COMMAND zdroid_image_tests)
+
+  add_executable(zdroid_fightscript_tests tests/test_fight_script.cpp)
+  target_link_libraries(zdroid_fightscript_tests PRIVATE zengine_core)
+  add_test(NAME zdroid_fightscript_tests COMMAND zdroid_fightscript_tests)
 
   add_executable(zdroid_chord_tests tests/test_chord_assist.cpp)
   target_link_libraries(zdroid_chord_tests PRIVATE zengine_core)

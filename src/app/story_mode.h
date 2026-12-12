@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "audio.h"
+#include "fight_script.h"
 #include "music_player.h"
 #include "credits.h"
 #include "game_ui.h"
@@ -48,6 +49,7 @@ struct FightRequest {
     std::string level;   // level stem from stages.ini ("new_meridian_3d"); "" = keep the current stage
     int rounds = 1;
     bool ai = true;
+    std::vector<FightMember> team1, team2;   // the whole teams of the script (point first); p1 / p2 are their first members
 };
 
 struct Out {
@@ -133,6 +135,7 @@ private:
     void startLegacy(const std::string& name);
     void releaseLegacy(bool toEnd);
     void dlgPlay(const char* name);
+    std::string portraitAnim(int side, bool xl, bool enable) const;   // EnableLeftCharacter1[_1280] ...
     void cutInput(Ui& ui);
     void drawCutscene(Ui& ui);
     void drawFlatDialogue(Ui& ui);
@@ -192,7 +195,7 @@ private:
     bool portraitsOk_ = false;  // Portrait lines name THs pictures (CutsceneCommon scripts; not the old <Char>ArcadeMode ones)
     std::unordered_map<std::string, std::string> shotTex_;  // sprite node -> picture
     std::string lastShot_;
-    std::string portrait_[2];
+    std::string portrait_[2][2];   // [side][0 = half-frame slot, 1 = "_XL_" full-frame (_1280) slot]
     std::string header_[2];
     int speaker_ = -1;
     bool dlgOn_ = false, cineOn_ = false;

@@ -12,7 +12,10 @@ namespace {
 
 uint32_t rd32(const uint8_t* p) { return static_cast<uint32_t>(p[0]) | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16 | static_cast<uint32_t>(p[3]) << 24; }
 
-constexpr float kFadeSeconds = 0.6f;
+// A theme starts at full volume from its very first sample (the ~15 ms ramp only avoids a click); the old fade-in of 0.6 s
+// swallowed the attack of every intro.  Leaving is a short fade-out so a theme change does not cut mid-note.
+constexpr float kFadeInSeconds = 0.015f;
+constexpr float kFadeOutSeconds = 0.30f;
 
 }  // namespace
 
@@ -413,7 +416,8 @@ void SDLCALL Audio::callback(void* user, Uint8* stream, int len) {
 
 void Audio::mix(int16_t* out, int frames) {
     const bool musicLive = cur_ >= 0 && (wantMusic_ || musicGain_ > 0.0f);
-    const float fadeStep = 1.0f / (kFadeSeconds * static_cast<float>(rate_));
+    const float fadeInStep = 1.0f / (kFadeInSeconds * static_cast<float>(rate_));
+    const float fadeOutStep = 1.0f / (kFadeOutSeconds * static_cast<float>(rate_));
     const float mg = masterVol_ * musicVol_, sg = masterVol_ * sfxVol_;
     for (int i = 0; i < frames; ++i) {
         float l = 0, r = 0;
@@ -430,8 +434,8 @@ void Audio::mix(int16_t* out, int frames) {
             const AudioClip& intro_ = tracks_[static_cast<size_t>(cur_)].intro;
             const bool nowSwitching = wantTrack_ >= 0 && wantTrack_ != cur_;
             const float target = (wantMusic_ && !nowSwitching) ? 1.0f : 0.0f;
-            if (musicGain_ < target) musicGain_ = std::min(target, musicGain_ + fadeStep);
-            else if (musicGain_ > target) musicGain_ = std::max(target, musicGain_ - fadeStep);
+            if (musicGain_ < target) musicGain_ = std::min(target, musicGain_ + fadeInStep);
+            else if (musicGain_ > target) musicGain_ = std::max(target, musicGain_ - fadeOutStep);
             const float g = musicGain_ * mg * (1.0f / 32768.0f);
             if (introPhase_) {
                 if (introPos_ < intro_.frames) {

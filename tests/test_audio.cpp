@@ -231,9 +231,9 @@ static void testMixer(const fs::path& dir) {
     a.playMusic(true);
     CHECK(a.musicInIntro());
     a.mix(out.data(), 120);
-    // frame k of the intro is 5000+k, scaled by the fade gain k/(0.6*44100)
+    // frame k of the intro is 5000+k, scaled by the short attack ramp k/(0.015*44100)
     {
-        const float step = 1.0f / (0.6f * 44100.0f);
+        const float step = 1.0f / (0.015f * 44100.0f);   // the attack ramp (Audio kFadeInSeconds)
         bool ok = true;
         for (int k = 1; k < 50; ++k) {
             const float expect = (5000.0f + static_cast<float>(k)) / 32768.0f * (step * static_cast<float>(k + 1)) * 32767.0f;

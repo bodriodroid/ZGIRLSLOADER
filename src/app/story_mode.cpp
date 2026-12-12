@@ -1,5 +1,6 @@
 // story_mode.cpp - see story_mode.h
 #include "story_mode.h"
+#include "fight_script.h"
 
 #include <algorithm>
 #include <cctype>
@@ -16,6 +17,29 @@ namespace zengine {
 namespace story {
 
 namespace {
+
+// "Portrait: <Left|Right> [_XL_] <dir> <name>" (read off the shipped parser): _XL_ is a flag, not a folder - the picture is the same
+// story_art/THs/<dir>/<name>, shown in the full-frame (1280 x 720) character slot of the dialogue view with its own *_1280 animations.
+// Marie's last fight, Black Dahlia 1 and Umbrella 6 use it, which is why their portraits never appeared.
+// "Right _EMPTY" / "Right _XL_ _EMPTY": the slot is cleared
+bool portraitCleared(const std::vector<std::string>& w) {
+    const size_t i = w.size() > 1 && w[1] == "_XL_" ? 2 : 1;
+    return w.size() <= i || w[i] == "_EMPTY";
+}
+
+bool parsePortraitArg(const std::vector<std::string>& w, std::string* tex, bool* xl) {
+    size_t i = 1;
+    *xl = false;
+    if (i < w.size() && w[i] == "_XL_") {
+        *xl = true;
+        ++i;
+    }
+    if (i + 1 >= w.size()) return false;   // "_EMPTY" or a line without a picture
+    *tex = "THs/" + w[i] + "/" + w[i + 1];
+    return true;
+}
+
+
 
 constexpr double kTickMs = 1000.0 / 60.0;
 constexpr float kDialogueLift = 56.0f;   // the original frame sits at y = 520 with its text box at 650..755 of 720: raised so the whole text shows
@@ -200,18 +224,9 @@ std::string StoryScreen::nodeLabel(const StoryNode& n) const {
             std::string fighter, world;
             std::string txt;
             if (gd_ && gd_->vfs().readText(n.file, txt)) {
-                size_t pos = 0;
-                while (pos < txt.size()) {
-                    size_t end = txt.find('\n', pos);
-                    if (end == std::string::npos) end = txt.size();
-                    std::string line = txt.substr(pos, end - pos);
-                    pos = end + 1;
-                    if (const size_t h = line.find('#'); h != std::string::npos) line.erase(h);
-                    const std::vector<std::string> w = splitWords(line);
-                    if (w.size() < 2) continue;
-                    if (w[0] == "Fighter" && fighter.empty()) fighter = w[1];
-                    else if (w[0] == "World" && world.empty()) world = w[1];
-                }
+                const FightTeams fs = parseFightTeams(txt);
+                if (!fs.team[1].empty()) fighter = fs.team[1][0].name;
+                world = fs.world;
             }
             std::string s = num + "FIGHT  VS " + upperStr(fighter.empty() ? pretty(baseStem(n.file)) : fighter);
             if (!world.empty()) s += "  @ " + pretty(world);
@@ -272,20 +287,21 @@ FightRequest StoryScreen::fightFor(const Entry& e, const StoryNode& n) const {
     f.p1 = e.charName;
     std::string txt;
     if (gd_ && gd_->vfs().readText(n.file, txt)) {
-        size_t pos = 0;
-        while (pos < txt.size()) {
-            size_t end = txt.find('\n', pos);
-            if (end == std::string::npos) end = txt.size();
-            std::string line = txt.substr(pos, end - pos);
-            pos = end + 1;
-            if (const size_t h = line.find('#'); h != std::string::npos) line.erase(h);
-            const std::vector<std::string> w = splitWords(line);
-            if (w.size() < 2) continue;
-            if (w[0] == "Fighter" && f.p2.empty()) f.p2 = w[1];   // a team fight lists more: the engine plays 1 vs 1
-            else if (w[0] == "World" && f.world.empty()) f.world = w[1];
-            else if (w[0] == "NumRounds") f.rounds = std::max(1, std::atoi(w[1].c_str()));
-            else if (w[0] == "UseAI") f.ai = std::atoi(w[1].c_str()) != 0;
+        const FightTeams fs = parseFightTeams(txt);
+        f.world = fs.world;
+        f.rounds = std::max(1, fs.rounds);
+        f.ai = fs.ai;
+        // "Player 1" is only written when the hero does not fight alone / as themselves (Marie 1 is played as BossMarie, Marie 6 as
+        // Marie + Peacock); the story's own character is the point of the team otherwise.
+        f.team1 = fs.team[0];
+        f.team2 = fs.team[1];
+        if (!f.team1.empty()) f.p1 = f.team1[0].name;
+        else {
+            FightMember m;
+            m.name = e.charName;
+            f.team1.push_back(m);
         }
+        if (!f.team2.empty()) f.p2 = f.team2[0].name;
     } else {
         std::printf("[story] fight script %s not found\n", n.file.c_str());
     }
@@ -591,8 +607,11 @@ int StoryScreen::audit(SDL_Renderer* r, const std::string& lang) {
                     if (!name.empty() && !view->anim(name)) bad(at, "animation '" + name + "' is not in view '" + cs.view + "'");
                 } else if (c.key == "ShotTex" && w.size() >= 3) {
                     if (gfxRen_ && !gfx_.hasTexture(w[1] + "/" + w[2])) bad(at, "picture " + w[1] + "/" + w[2] + " not found");
-                } else if (c.key == "Portrait" && portraits && w.size() >= 3 && w[1] != "_EMPTY") {
-                    if (gfxRen_ && !gfx_.hasTexture("THs/" + w[1] + "/" + w[2])) bad(at, "portrait THs/" + w[1] + "/" + w[2] + " not found");
+                } else if (c.key == "Portrait" && portraits && w.size() >= 3 && !portraitCleared(w)) {
+                    std::string tex;
+                    bool xl = false;
+                    if (!parsePortraitArg(w, &tex, &xl)) bad(at, "portrait line without a picture: " + c.arg);
+                    else if (gfxRen_ && !gfx_.hasTexture(tex)) bad(at, "portrait " + tex + " not found");
                 } else if (c.key == "Text") {
                     ++lines;
                     const std::string key = collapseKey(c.arg);
@@ -760,8 +779,8 @@ bool StoryScreen::startCutscene(const std::string& file) {
     waitAnim_.clear();
     shotTex_.clear();
     lastShot_.clear();
-    portrait_[0].clear();
-    portrait_[1].clear();
+    for (auto& side : portrait_)
+        for (std::string& slot : side) slot.clear();
     header_[0].clear();
     header_[1].clear();
     speaker_ = -1;
@@ -974,11 +993,12 @@ void StoryScreen::cutMsg(const std::string& arg) {
     } else if (m == "DIALOGUE_FADE_ALL") {
         if (dlgOn_) dlgPlay("DialogueOutro");
         if (cineOn_) dlgPlay("CineDialogueOutro");
-        if (!portrait_[0].empty()) dlgPlay("DisableLeftCharacter1");
-        if (!portrait_[1].empty()) dlgPlay("DisableRightCharacter1");
+        for (int sd = 0; sd < 2; ++sd)
+            for (int xl = 0; xl < 2; ++xl)
+                if (!portrait_[sd][xl].empty()) dlgPlay(portraitAnim(sd, xl != 0, false).c_str());
         dlgOn_ = cineOn_ = false;
-        portrait_[0].clear();
-        portrait_[1].clear();
+        for (auto& side : portrait_)
+            for (std::string& slot : side) slot.clear();
         header_[0].clear();
         header_[1].clear();
         speaker_ = -1;
@@ -1181,19 +1201,31 @@ void StoryScreen::applyHeader(const std::string& arg) {
     speaker_ = side;
 }
 
+std::string StoryScreen::portraitAnim(int side, bool xl, bool enable) const {
+    std::string a = std::string(enable ? "Enable" : "Disable") + (side == 0 ? "Left" : "Right") + "Character1";
+    if (xl) a += "_1280";
+    return a;
+}
+
 void StoryScreen::applyPortrait(const std::string& arg) {
     if (!portraitsOk_) return;
     const std::vector<std::string> w = splitWords(arg);
     if (w.size() < 2) return;
     const int side = lowerStr(w[0]) == "right" ? 1 : 0;
-    const bool had = !portrait_[side].empty();
-    if (w[1] == "_EMPTY" || w.size() < 3) {
-        portrait_[side].clear();
-        if (had) dlgPlay(side == 0 ? "DisableLeftCharacter1" : "DisableRightCharacter1");
+    // the half-frame slot and the full-frame (_XL_) slot of a side are independent, each with its own enable / disable animation
+    const int xl = w[1] == "_XL_" ? 1 : 0;
+    std::string& slot = portrait_[side][xl];
+    const bool had = !slot.empty();
+    if (portraitCleared(w)) {
+        if (had) dlgPlay(portraitAnim(side, xl != 0, false).c_str());
+        slot.clear();
         return;
     }
-    portrait_[side] = "THs/" + w[1] + "/" + w[2];   // story_art/THs/<dir>/<name>
-    if (!had) dlgPlay(side == 0 ? "EnableLeftCharacter1" : "EnableRightCharacter1");
+    std::string tex;
+    bool isXl = false;
+    if (!parsePortraitArg(w, &tex, &isXl)) return;
+    slot = tex;
+    if (!had) dlgPlay(portraitAnim(side, xl != 0, true).c_str());
 }
 
 void StoryScreen::startLegacy(const std::string& name) {
@@ -1284,15 +1316,20 @@ void StoryScreen::drawCutscene(Ui& ui) {
         gfx_.setAnimPlayer(&dlgAnim_);
         gfx_.drawView(*dlgView_, [&](const GbsNode& n, NodeState& st) {
             const std::string& nm = n.name;
-            if (nameIs(nm, {"Background", "Character_Left_02", "Character_Right_02", "Character_Left_01_1280", "Character_Left_02_1280",
-                            "Character_Right_01_1280", "Character_Right_02_1280", "ChoiceGroup", "CharactersGroup_1280"})) {
+            if (nameIs(nm, {"Background", "Character_Left_02", "Character_Right_02", "Character_Left_02_1280", "Character_Right_02_1280",
+                            "ChoiceGroup"})) {
                 st.hide = true;
                 return;
             }
-            if (nm == "Character_Left_01" || nm == "Character_Right_01") {
-                const int s = nm == "Character_Left_01" ? 0 : 1;
-                if (portrait_[s].empty()) st.hide = true;
-                else st.texName = portrait_[s];
+            if (nm == "Character_Left_01" || nm == "Character_Right_01" || nm == "Character_Left_01_1280" || nm == "Character_Right_01_1280") {
+                const int sd = nm.compare(0, 14, "Character_Left") == 0 ? 0 : 1;
+                const int xl = nm.size() > 5 && nm.compare(nm.size() - 5, 5, "_1280") == 0 ? 1 : 0;   // the _XL_ portraits: the full-frame slot
+                if (portrait_[sd][xl].empty()) st.hide = true;
+                else st.texName = portrait_[sd][xl];
+                return;
+            }
+            if (nm == "CharactersGroup_1280") {
+                st.hide = portrait_[0][1].empty() && portrait_[1][1].empty();
                 return;
             }
             if (nameIs(nm, {"DialogueGroup", "Base"})) {
@@ -1375,15 +1412,17 @@ void StoryScreen::drawCutscene(Ui& ui) {
 
 void StoryScreen::drawFlatDialogue(Ui& ui) {
     // talking heads (canvas coordinates, viewport 0.5) when the pictures are mounted
-    for (int s = 0; s < 2; ++s) {
-        if (portrait_[s].empty()) continue;
-        int tw = 0, th = 0;
-        SDL_Texture* t = gfx_.texture(portrait_[s], &tw, &th);
-        if (!t) continue;
-        int ow = 0, oh = 0;
-        fitInto(tw, th, 520, 600, ow, oh);
-        const float x = s == 0 ? 20.0f : 1260.0f - ow;
-        gfx_.drawTexture(t, x, 720.0f - oh, static_cast<float>(ow), static_cast<float>(oh));
+    for (int xl = 1; xl >= 0; --xl) {   // the full-frame pictures behind the half-frame ones
+        for (int s = 0; s < 2; ++s) {
+            if (portrait_[s][xl].empty()) continue;
+            int tw = 0, th = 0;
+            SDL_Texture* t = gfx_.texture(portrait_[s][xl], &tw, &th);
+            if (!t) continue;
+            int ow = 0, oh = 0;
+            fitInto(tw, th, xl ? 1280 : 520, xl ? 720 : 600, ow, oh);
+            const float x = xl ? (1280.0f - ow) * 0.5f : s == 0 ? 20.0f : 1260.0f - ow;
+            gfx_.drawTexture(t, x, 720.0f - oh, static_cast<float>(ow), static_cast<float>(oh));
+        }
     }
     if (text_.empty() || (!dlgOn_ && !cineOn_)) return;
     const Rect box{16, 266, 608, 86};
