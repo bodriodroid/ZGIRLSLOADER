@@ -308,6 +308,23 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   Los `.pal` generados salen de datos del juego: **no van en el repositorio ni en zips públicos**, solo el generador. Documentado en `docs/MODS.md`.
 - Android: `versionCode 12`, `versionName 0.8-zgirls-Dev_Nov-11`.
 
+## Build 0.0.0.5-Dev - Modo Historia: rivales y retratos correctos, y la música empieza desde el principio
+
+- **Versión** `0.0.0.5-Dev` (`versionCode 28`).
+- **Historia: por qué Marie, Black Dahlia y Umbrella fallaban (dos causas reales, ambas en el lector, no en los datos).**
+  1. Los guiones de combate (`core/arcade/story/*Fight*.ini`) tienen secciones `Player 1` / `Player 2` con uno a tres `Fighter` cada una (con `Color`, `Assist`, `StartingHealthByPercent`).
+     El lector tomaba **el primer `Fighter` de todo el archivo** como rival: en Marie 2-6 y en Umbrella 6 el primero es el de la sección `Player 1`, así que **Marie peleaba contra Marie** y en Marie 1 ni siquiera
+     se jugaba como **BossMarie**. Ahora lo lee `parseFightTeams` (`src/core/fight_script.*`, con tests): el personaje de la historia es el de `Player 1` si el guion lo escribe (BossMarie en Marie 1, Marie + Peacock en Marie 6)
+     y el rival es el primero de `Player 2`. Los equipos completos (hasta 3 por lado, con asistencia y vida inicial) ya viajan en `FightRequest` (`team1` / `team2`); el combate de equipos en sí llega en la 0.0.0.6.
+  2. Las líneas `Portrait: Right _XL_ marie marie_07_battleready` (Marie 7, Black Dahlia 1 y Umbrella 6, justo los tres de la lista) se leían como la carpeta `_XL_` y el retrato **nunca cargaba**. Estudiando el
+     analizador del juego (solo para entender la regla): `_XL_` es una **bandera**, no una carpeta; la imagen es la misma `story_art/THs/<carpeta>/<nombre>` y se muestra en el hueco de **pantalla completa**
+     de la escena (`Character_Left_01_1280` / `Character_Right_01_1280`, con sus animaciones `EnableLeftCharacter1_1280` ...). Cada lado tiene dos huecos independientes (medio cuadro y cuadro completo) y
+     `Right _XL_ _EMPTY` solo vacía el de pantalla completa. La auditoría `--story-audit` usa la misma regla.
+- **Música desde el principio, en todas las pantallas.** El mezclador subía cada tema con un fade-in de 0,6 s (se perdía el ataque del intro) y al cambiar de tema esperaba otros 0,6 s de fade-out. Ahora un tema
+  **arranca al 100 % desde su primer sample** (15 ms solo para evitar el chasquido) y al salir hace 0,3 s de fade-out. Cubre menú, selección, Historia y combate (todos usan `Audio::playMusic`); los tests de audio se ajustaron.
+- **No probado**: aquí no están las imágenes de `story_art` ni hay altavoz; la lógica del lector está probada con los guiones reales, el aspecto de los retratos XL y el oído de la música hay que verlos en el teléfono / PC.
+- Pendiente para la 0.0.0.6: equipos de 2 y 3 personajes en el modo de pelea (el núcleo ya trae el modo equipos del motor; falta enchufarlo y probarlo), Opciones dentro del combate y aviso de fotosensibilidad con OtterUI real.
+
 ## Build 0.0.0.4-Dev - Controles con el arte del propio juego (Options.gbs vía OtterUI) y nombres por plataforma
 
 - **Versión** `0.0.0.4-Dev` (`versionCode 27`). **Nombres**: en Android el producto es **ZGirlsMobile**; en PC, Linux, R36H y cualquier consola es **ZGirlsLoader** (`src/app/app_version.h`: `kAppName` / `kAppVersion`; los usa el título de la ventana, `--help`, el pie del menú sin datos, el README y la web).
