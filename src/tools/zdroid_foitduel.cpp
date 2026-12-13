@@ -250,8 +250,8 @@ int main(int argc, char** argv) {
             for (int sd = 0; sd < 2; ++sd) {
                 for (int k = 0; k < duel.teamSize(sd); ++k) {
                     const auto& m = duel.member(sd, k);
-                    std::printf(" | %d.%d%s x %6.0f y %6.0f hp %3.0f%% %-18s", sd + 1, k, m.slots[27] != 0 ? "*" : " ", m.x, m.y,
-                                duel.memberLife(sd, k) * 100.0f, m.def->states[static_cast<size_t>(m.state)].name.c_str());
+                    std::printf(" | %d.%d%s x %6.0f y %6.0f hp %3.0f%% mt %3.0f %-18s", sd + 1, k, m.slots[27] != 0 ? "*" : " ", m.x, m.y,
+                                duel.memberLife(sd, k) * 100.0f, m.slots[66], m.def->states[static_cast<size_t>(m.state)].name.c_str());
                 }
             }
             std::printf("\n");

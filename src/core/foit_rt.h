@@ -164,6 +164,7 @@ struct Object {
     int charId = -1;                       // roster id of the character (ops 50): set by whoever picks the fighters; -1 = unknown
     int palette = 0;                       // costume / colour index the player picked (op 54)
     int assist = -1;                       // index in ch->moves of the assist move this team member performs when it is called in; -1 = none
+    float meterSeen = 0;                   // team meter: the value this member's super bar had when the team's pool was last shared out
     int comboHits = 0;                     // hits this object took in the combo that is running (the damage scale decays from the 3rd on)
     int strength = 0;                      // attack strength index the current node declared (LP/MP/HP ...)
     const Chain* pendingChain = nullptr;   // script of the move that just connected; node records flagged "on connect" run it

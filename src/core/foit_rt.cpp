@@ -1779,7 +1779,7 @@ void resetFighters(World& w) {
         o.slots[kSlotPlayerNum] = side;
         o.slots[26] = teamPos;
         o.slots[kSlotIsPoint] = isPoint;
-        o.slots[kSlotSuperBar] = meter;
+        o.slots[kSlotSuperBar] = o.meterSeen = meter;
         int stand = findState(def, "Stand");
         if (w.teams && isPoint == 0) {   // a partner waits offscreen
             const int off = findState(def, "Offscreen_Idle");
@@ -1999,6 +1999,25 @@ void matchSkipIntro(World& w) {
     enterReady(w, L);
 }
 
+// A team shares one super meter: what each member gained or spent this tick (compared with the value it was last set to) goes into the
+// pool, and every member's SUPERBAR is set to the pool again - a partner that lands an assist hit fills the same bar the point plays with.
+void teamMeter(World& w) {
+    Object* team[2][3] = {};
+    int cnt[2] = {0, 0};
+    for (Object* o : w.objects) {
+        if (o->leader != o) continue;
+        const int sd = sideIndex(*o);
+        if (sd >= 0 && sd < 2 && cnt[sd] < 3) team[sd][cnt[sd]++] = o;
+    }
+    for (int sd = 0; sd < 2; ++sd) {
+        if (cnt[sd] < 2) continue;
+        float pool = team[sd][0]->meterSeen;
+        for (int k = 0; k < cnt[sd]; ++k) pool += team[sd][k]->slots[kSlotSuperBar] - team[sd][k]->meterSeen;
+        pool = std::clamp(pool, 0.0f, 500.0f);
+        for (int k = 0; k < cnt[sd]; ++k) team[sd][k]->slots[kSlotSuperBar] = team[sd][k]->meterSeen = pool;
+    }
+}
+
 void tickAll(World& w, const Sample* inputs, int numInputs) {
     int ci = 0;
     if (w.match.endless && w.match.phase != Match::Off) {   // training: top the life up first, so no single hit of this tick can kill
@@ -2026,7 +2045,10 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
     }
     resolveHits(w);
     resolvePush(w);
-    if (w.teams) teamTags(w);
+    if (w.teams) {
+        teamTags(w);
+        teamMeter(w);
+    }
     // helpers that finished leave the world (nothing may keep pointing at them)
     for (size_t i = 0; i < w.objects.size();) {
         Object* d = w.objects[i];
@@ -2056,7 +2078,7 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
 namespace {
 
 constexpr uint32_t kSaveMagic = 0x5a52544fu;  // "ORTZ"
-constexpr uint32_t kSaveVersion = 5;   // 5: objects carry the assist move they were set to; 4: objects carry their tether bookkeeping; 3: Match gained introRounds / readyTicks / endHold / endless; teams + anchor are part of the stream
+constexpr uint32_t kSaveVersion = 6;   // 6: objects carry the team meter bookkeeping; 5: objects carry the assist move they were set to; 4: objects carry their tether bookkeeping; 3: Match gained introRounds / readyTicks / endHold / endless; teams + anchor are part of the stream
 
 struct Out {
     std::vector<uint8_t>& b;
@@ -2168,6 +2190,7 @@ void saveWorld(const World& w, std::vector<uint8_t>& out) {
         o.put(static_cast<int32_t>(x->charId));
         o.put(static_cast<int32_t>(x->palette));
         o.put(static_cast<int32_t>(x->assist));
+        o.put(x->meterSeen);
         o.put(static_cast<int32_t>(x->comboHits));
         o.put(static_cast<int32_t>(x->strength));
         o.put(x->x);
@@ -2290,6 +2313,7 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
         x->charId = in.get<int32_t>();
         x->palette = in.get<int32_t>();
         x->assist = in.get<int32_t>();
+        x->meterSeen = in.get<float>();
         x->comboHits = in.get<int32_t>();
         x->strength = in.get<int32_t>();
         x->x = in.get<float>();
