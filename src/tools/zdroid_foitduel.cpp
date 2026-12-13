@@ -2,10 +2,11 @@
 //
 //   zdroid_foitduel <p1.foit> [<p2.foit>] [--p1 "30:R,20:,1:LP"] [--p2 "..."] [--ticks N] [--seconds S] [--rounds R]
 //                   [--intro] [--ready N] [--hold N] [--training] [--tiebreak] [--dizzy <_dizzy_values.ini>]
-//                   [--synctest] [--rollback K,N] [--trace EVERY] [--gap D]
+//                   [--synctest] [--rollback K,N] [--trace EVERY] [--gap D] [--mates1 a.foit[,b.foit]] [--mates2 a.foit[,b.foit]]
 //
 // Input script: comma separated TICKS:BUTTONS, buttons joined with '+': U D L R LP MP HP LK MK HK (empty = neutral).  After the
 // scripts the fighters stand still until --ticks (default: until the match is over, at most 40000 ticks).
+//   --mates1/--mates2 the 2nd (and 3rd) member of that side: the world runs in team mode and --trace prints every member
 //   --synctest        run through SyncTestSession: every tick is replayed from a snapshot and the checksums must agree
 //   --rollback K,N    at tick K save, run N ticks, load the save and run them again: every checksum must repeat (a deep rollback)
 // Prints the phase changes of the round flow and, with --trace, one line every EVERY ticks.  Exit code 1 on any mismatch.
@@ -90,7 +91,7 @@ const char* phaseName(int p) {
 
 int main(int argc, char** argv) {
     std::vector<std::string> files;
-    std::string s1, s2, dizzyFile;
+    std::string s1, s2, dizzyFile, mates[2], assistArg[2];
     int ticks = 0, seconds = 99, rounds = 2, ready = 0, hold = 0, trace = 0, gap = 440;
     int rbAt = -1, rbLen = 0;
     bool synctest = false, training = false, intro = false, tieBreak = false;
@@ -99,6 +100,10 @@ int main(int argc, char** argv) {
         auto next = [&]() { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
         if (a == "--p1") s1 = next();
         else if (a == "--p2") s2 = next();
+        else if (a == "--mates1") mates[0] = next();
+        else if (a == "--mates2") mates[1] = next();
+        else if (a == "--assist1") assistArg[0] = next();
+        else if (a == "--assist2") assistArg[1] = next();
         else if (a == "--ticks") ticks = std::atoi(next().c_str());
         else if (a == "--seconds") seconds = std::atoi(next().c_str());
         else if (a == "--rounds") rounds = std::atoi(next().c_str());
@@ -128,6 +133,22 @@ int main(int argc, char** argv) {
         cfg.ch[i] = load(files[static_cast<size_t>(i)]);
         if (!cfg.ch[i]) return 2;
     }
+    for (int sd = 0; sd < 2; ++sd) {
+        std::stringstream ss(mates[sd]);
+        std::string path;
+        int k = 0;
+        while (k < 2 && std::getline(ss, path, ',')) {
+            cfg.mate[sd][k] = load(path);
+            if (!cfg.mate[sd][k]) return 2;
+            cfg.mateCharId[sd][k] = 10 + sd * 2 + k;
+            ++k;
+        }
+    }
+    for (int sd = 0; sd < 2; ++sd) {   // --assistN a,b,c : the assist move of the point, mate 1, mate 2 (move list names)
+        std::stringstream ss(assistArg[sd]);
+        std::string nm;
+        for (int k = 0; k < 3 && std::getline(ss, nm, ','); ++k) cfg.assist[sd][k] = nm;
+    }
     cfg.startX[0] = -gap / 2.0f;
     cfg.startX[1] = gap / 2.0f;
     cfg.roundSeconds = seconds;
@@ -150,6 +171,13 @@ int main(int argc, char** argv) {
         std::printf("init failed\n");
         return 2;
     }
+    if (duel.teams())
+        for (int sd = 0; sd < 2; ++sd)
+            for (int k = 0; k < duel.teamSize(sd); ++k) {
+                const auto& m = duel.member(sd, k);
+                std::printf("member %d.%d: %zu moves listed, assist %s\n", sd + 1, k, m.ch ? m.ch->moves.size() : 0,
+                            m.assist >= 0 ? m.ch->moves[static_cast<size_t>(m.assist)].name.c_str() : "(none)");
+            }
     const std::vector<uint16_t> sc1 = parseScript(s1), sc2 = parseScript(s2);
 
     fight::MatchState st;
@@ -217,7 +245,17 @@ int main(int argc, char** argv) {
             lastPhase = ph;
             lastRound = duel.round();
         }
-        if (trace > 0 && t % trace == 0) {
+        if (trace > 0 && t % trace == 0 && duel.teams()) {
+            std::printf("  t=%5d  %-6s", t, phaseName(ph));
+            for (int sd = 0; sd < 2; ++sd) {
+                for (int k = 0; k < duel.teamSize(sd); ++k) {
+                    const auto& m = duel.member(sd, k);
+                    std::printf(" | %d.%d%s x %6.0f y %6.0f hp %3.0f%% %-18s", sd + 1, k, m.slots[27] != 0 ? "*" : " ", m.x, m.y,
+                                duel.memberLife(sd, k) * 100.0f, m.def->states[static_cast<size_t>(m.state)].name.c_str());
+                }
+            }
+            std::printf("\n");
+        } else if (trace > 0 && t % trace == 0) {
             const auto& a = duel.body(0);
             const auto& b = duel.body(1);
             std::printf("  t=%5d  %-6s  P1 x %7.1f y %6.1f hp %4d st %-14s fr %4d | P2 x %7.1f y %6.1f hp %4d st %-14s fr %4d\n", t,

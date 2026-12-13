@@ -96,6 +96,15 @@ private:
 // given the previous sample: edges, the 1 tick leniency for chords and the derived buttons (any punch, PP, ...).
 Sample composeSample(const Sample& prev, int dir, uint32_t rawDown);
 
+// The pad input that performs `cmd` (a move list entry): one (physical direction, buttons down) pair per tick, oldest first, for a character
+// facing right / left.  False when the command can never be entered (a step that never matches).  Used to make a called-in partner do the
+// move its player picked for it.
+bool synthesizeCommand(const Command& cmd, bool facingRight, std::vector<std::pair<uint8_t, uint32_t>>& out);
+
+// Index in `ch.moves` of the assist move named `name` (exact, then `name`_Assist, then a name that starts with it); -1 when there is none.
+// With an empty name the first entry whose name contains "Assist" is taken.
+int findAssistMove(const foit::Character& ch, const std::string& name);
+
 // Does `step` accept `s` (direction mirrored when the character faces left)?  `cx` is only used for the step's condition chain.
 bool stepMatches(const Step& step, const Sample& s, bool facingRight, vm::Context& cx);
 // Does `cmd` match the history, its newest step anchored at ring age `anchor`?  `*ticks` = samples scanned past the anchor.
@@ -154,6 +163,7 @@ struct Object {
     int numAddedTags = 0, numRemovedTags = 0;
     int charId = -1;                       // roster id of the character (ops 50): set by whoever picks the fighters; -1 = unknown
     int palette = 0;                       // costume / colour index the player picked (op 54)
+    int assist = -1;                       // index in ch->moves of the assist move this team member performs when it is called in; -1 = none
     int comboHits = 0;                     // hits this object took in the combo that is running (the damage scale decays from the 3rd on)
     int strength = 0;                      // attack strength index the current node declared (LP/MP/HP ...)
     const Chain* pendingChain = nullptr;   // script of the move that just connected; node records flagged "on connect" run it
@@ -261,6 +271,11 @@ struct World {
     uint32_t rng = 12345;
     float floorY = 0;
     float leftWall = -400, rightWall = 400;  // pixels
+    // The edges of the picture (CAMEDGEL / CAMEDGER, slots 15 / 16).  With teams the runtime follows the point characters like the app's
+    // camera does (centred between them, as wide as their distance asks, kept inside the stage); without teams (and until the first tick)
+    // the walls stand in for them.
+    float camL = 0, camR = 0;
+    bool camSet = false;
     Stats stats;
     // stun the engine hands out per hit strength (HitData::f18 = 0..7); the shipped game reads it from characters/_dizzy_values.ini
     // (Light / Medium / Heavy -> entries 1 / 2 / 3).  All zero = no dizzy gauge.  Configuration, not match state: it is not saved or hashed.

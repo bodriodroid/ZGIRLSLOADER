@@ -48,6 +48,17 @@ struct FoitDuelConfig {
     int charId[2] = {-1, -1};              // roster id (engine op 50), -1 = unknown
     int palette[2] = {0, 0};
     std::string dizzyText;                 // contents of the player's own characters/_dizzy_values.ini (read at runtime, never shipped)
+    // Teams: the 2nd and 3rd member of each side (null = none).  `ch[side]` is member 0, the one that starts on point; with any mate
+    // present the world runs in team mode (rt::World::teams): the members of a side share its pad, the partners wait offscreen and the
+    // .foit scripts do the tagging / assist calls themselves.
+    std::shared_ptr<const foit::Character> mate[2][2];
+    int mateCharId[2][2] = {{-1, -1}, {-1, -1}};
+    int matePalette[2][2] = {{0, 0}, {0, 0}};
+    // the move every member does when it is called in as an assist (a move list name such as `Annie_CrescentCut_AssistL`; empty = the
+    // character's first assist move); index 0 is the point character, 1 / 2 the partners
+    std::string assist[2][3];
+    float startLife[2][3] = {{1, 1, 1}, {1, 1, 1}};   // fraction of full life each member starts the match with (story fights: StartingHealthByPercent)
+    int startMeterBars[2] = {0, 0};                    // super bars each side starts with
 };
 
 // What one object shows on this tick.
@@ -110,13 +121,23 @@ public:
     // The match is over once the last round has ended (phase() == Over).
     bool over() const { return phase() == rt::Match::Over; }
 
+    // ---- teams (a duel is two teams of one)
+    static constexpr int kMaxTeam = 3;
+    bool teams() const { return teams_; }
+    int teamSize(int side) const { return n_[side & 1]; }
+    const rt::Object& member(int side, int idx) const { return *mem_[side & 1][idx]; }
+    int pointIndex(int side) const;                     // the member that is on screen (the one the pad drives)
+    float memberLife(int side, int idx) const;          // 0..1 of that member's own full life
+    float memberRedLife(int side, int idx) const;       // recoverable (red) life, same scale
+    int memberCharId(int side, int idx) const { return mem_[side & 1][idx]->charId; }
+
     // ---- rendering
     const rt::World& world() const { return w_; }
-    const rt::Object& body(int side) const { return *obj_[side & 1]; }
+    const rt::Object& body(int side) const { return *mem_[side & 1][pointIndex(side)]; }   // the point character
     // Writable views for the lesson scripts (lua_host.h): a script reads and writes the object's slots like the shipped engine's did.
     // Not for the simulation of a networked match: anything written here has to be written by every peer on the same tick.
     rt::World& worldMut() { return w_; }
-    rt::Object& bodyMut(int side) { return *obj_[side & 1]; }
+    rt::Object& bodyMut(int side) { return *mem_[side & 1][pointIndex(side)]; }
     // Life of a fighter as a fraction of its full life (0..1).
     float lifeFraction(int side) const;
     // True while the fighter's own super flash (SUPERFLASH) is running: the clock stops and the HUD plays its filmstrip.
@@ -147,10 +168,13 @@ public:
 private:
     FoitDuelConfig cfg_;
     rt::World w_;
-    std::unique_ptr<rt::Object> obj_[2];
+    std::unique_ptr<rt::Object> mem_[2][kMaxTeam];   // the team members; [side][0] is the one that starts on point
+    int n_[2] = {1, 1};
+    bool teams_ = false;
     rt::Sample prev_[2];     // last sample each fighter was fed (edge state of the pad)
     uint16_t rawPrev_[2] = {0, 0};   // last raw buttons (for the "press during the entrance" edge)
-    float maxLife_[2] = {rt::kStartHealth, rt::kStartHealth};
+    float maxLife_[2][kMaxTeam] = {{rt::kStartHealth, rt::kStartHealth, rt::kStartHealth}, {rt::kStartHealth, rt::kStartHealth, rt::kStartHealth}};
+    int sideOfObject(const rt::Object* o) const;
     PreStep preStep_;
     struct LessonRules {
         std::vector<uint32_t> forbidden;

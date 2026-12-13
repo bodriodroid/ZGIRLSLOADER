@@ -11,6 +11,7 @@ namespace {
 
 // Slots of the engine's object record the adapter reads (see docs/RE_NOTES.md).
 constexpr int kSlotPlayerNum = 25;
+constexpr int kSlotTeamPos = 26, kSlotIsPoint = 27;
 constexpr int kSlotFacing = 56;
 constexpr int kSlotHitStun = 53;
 constexpr int kSlotLife = 64;
@@ -84,6 +85,29 @@ void FoitDuel::splitInput(uint16_t buttons, int* dir, uint32_t* mask) {
     *mask = static_cast<uint32_t>((b >> 4) & 0x3F);   // kLP..kHK = bits 4..9 -> sample buttons 0..5
 }
 
+int FoitDuel::sideOfObject(const rt::Object* o) const {
+    const rt::Object* l = o && o->leader ? o->leader : o;
+    return l && l->slots[kSlotPlayerNum] >= 2.0f ? 1 : 0;
+}
+
+int FoitDuel::pointIndex(int side) const {
+    const int sd = side & 1;
+    if (!teams_) return 0;
+    for (int k = 0; k < n_[sd]; ++k)
+        if (mem_[sd][k]->slots[kSlotIsPoint] != 0) return k;
+    return 0;
+}
+
+float FoitDuel::memberLife(int side, int idx) const {
+    const int sd = side & 1;
+    return std::clamp(mem_[sd][idx]->life() / maxLife_[sd][idx], 0.0f, 1.0f);
+}
+
+float FoitDuel::memberRedLife(int side, int idx) const {
+    const int sd = side & 1;
+    return std::clamp(mem_[sd][idx]->slots[kSlotRedLife] / maxLife_[sd][idx], 0.0f, 1.0f);
+}
+
 bool FoitDuel::init(const FoitDuelConfig& cfg) {
     ready_ = false;
     if (!cfg.ch[0] || !cfg.ch[1]) return false;
@@ -95,21 +119,43 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
     w_.rightWall = cfg_.stageHalf;
     w_.floorY = 0;
     if (!cfg_.dizzyText.empty()) rt::parseStrengthTable(cfg_.dizzyText, w_.strengthTable);
-    for (int i = 0; i < 2; ++i) {
-        obj_[i] = std::make_unique<rt::Object>();
-        const foit::Character& ch = *cfg_.ch[i];
-        rt::init(*obj_[i], ch, ch.body, cfg_.startX[i], i == 0);
-        obj_[i]->slots[kSlotPlayerNum] = i == 0 ? 1.0f : 2.0f;
-        obj_[i]->charId = cfg_.charId[i];
-        obj_[i]->palette = cfg_.palette[i];
+    teams_ = false;
+    for (int sd = 0; sd < 2; ++sd) {
+        n_[sd] = 1 + (cfg_.mate[sd][0] ? 1 : 0) + (cfg_.mate[sd][0] && cfg_.mate[sd][1] ? 1 : 0);   // a gap (3rd without 2nd) is ignored
+        if (n_[sd] > 1) teams_ = true;
     }
-    obj_[0]->enemy = obj_[1].get();
-    obj_[1]->enemy = obj_[0].get();
-    for (int i = 0; i < 2; ++i) {
-        const int stand = rt::findState(cfg_.ch[i]->body, "Stand");
-        rt::enterState(*obj_[i], w_, stand < 0 ? 0 : stand);
-        maxLife_[i] = std::max(1.0f, obj_[i]->life());
-        w_.objects.push_back(obj_[i].get());
+    w_.teams = teams_;
+    for (int sd = 0; sd < 2; ++sd) {
+        for (int k = 0; k < n_[sd]; ++k) {
+            const std::shared_ptr<const foit::Character>& chp = k == 0 ? cfg_.ch[sd] : cfg_.mate[sd][k - 1];
+            mem_[sd][k] = std::make_unique<rt::Object>();
+            rt::Object& o = *mem_[sd][k];
+            const foit::Character& ch = *chp;
+            rt::init(o, ch, ch.body, cfg_.startX[sd], sd == 0);
+            o.slots[kSlotPlayerNum] = sd == 0 ? 1.0f : 2.0f;
+            o.slots[kSlotTeamPos] = static_cast<float>(k);
+            o.slots[kSlotIsPoint] = k == 0 ? 1.0f : 0.0f;
+            o.charId = k == 0 ? cfg_.charId[sd] : cfg_.mateCharId[sd][k - 1];
+            o.palette = k == 0 ? cfg_.palette[sd] : cfg_.matePalette[sd][k - 1];
+            o.assist = rt::findAssistMove(ch, cfg_.assist[sd][k]);
+        }
+    }
+    mem_[0][0]->enemy = mem_[1][0].get();
+    mem_[1][0]->enemy = mem_[0][0].get();
+    for (int sd = 0; sd < 2; ++sd) {
+        for (int k = 0; k < n_[sd]; ++k) {
+            rt::Object& o = *mem_[sd][k];
+            o.enemy = mem_[1 - sd][0].get();
+            // partners start where the shipped engine keeps them: waiting offscreen (their own Offscreen_Idle state), never on the stage
+            int st = k == 0 ? rt::findState(*o.def, "Stand") : rt::findState(*o.def, "Offscreen_Idle");
+            if (st < 0) st = rt::findState(*o.def, "Stand");
+            rt::enterState(o, w_, st < 0 ? 0 : st);
+            maxLife_[sd][k] = std::max(1.0f, o.life());
+            const float frac = std::clamp(cfg_.startLife[sd][k], 0.01f, 1.0f);
+            if (frac < 1.0f) o.life() = o.slots[kSlotRedLife] = maxLife_[sd][k] * frac;
+            if (k == 0 && cfg_.startMeterBars[sd] > 0) o.slots[kSlotSuperBar] = static_cast<float>(std::clamp(cfg_.startMeterBars[sd], 0, 5)) * 100.0f;
+            w_.objects.push_back(&o);
+        }
     }
     rt::MatchOptions mo;
     mo.roundSeconds = cfg_.training ? 0 : cfg_.roundSeconds;
@@ -192,7 +238,9 @@ bool FoitDuel::load(const uint8_t* data, size_t size) {
     for (int i = 0; i < 2; ++i)
         if (!get(p, end, &rawPrev[i])) return false;
     if (!get(p, end, &wsize) || static_cast<size_t>(end - p) < wsize) return false;
-    std::vector<rt::Object*> chars = {obj_[0].get(), obj_[1].get()};
+    std::vector<rt::Object*> chars;
+    for (int sd = 0; sd < 2; ++sd)
+        for (int k = 0; k < n_[sd]; ++k) chars.push_back(mem_[sd][k].get());
     if (!rt::loadWorld(w_, chars, p, wsize)) return false;
     prev_[0] = prev[0];
     prev_[1] = prev[1];
@@ -216,13 +264,14 @@ uint64_t FoitDuel::hash() const {
 void FoitDuel::project(MatchState& s) const {
     const int phase = w_.match.phase;
     for (int i = 0; i < 2; ++i) {
-        const rt::Object& o = *obj_[i];
+        const int pi = pointIndex(i);
+        const rt::Object& o = *mem_[i][pi];
         Fighter& f = s.p[i];
         f.x = toFixed(o.x);
         f.y = toFixed(o.y);
         f.vx = toFixed(o.slots[kSlotXVel]);
         f.vy = toFixed(o.slots[kSlotYVel]);
-        f.health = static_cast<int32_t>(std::clamp(o.life() * 1000.0f / maxLife_[i], 0.0f, 1000.0f));
+        f.health = static_cast<int32_t>(std::clamp(o.life() * 1000.0f / maxLife_[i][pi], 0.0f, 1000.0f));
         f.meter = static_cast<int32_t>(std::clamp(o.slots[kSlotSuperBar], 0.0f, kMaxMeterSlot) * 10.0f);
         f.comboCount = u16(o.slots[kSlotComboHits]);
         f.state = labelOf(o, phase);
@@ -241,30 +290,32 @@ void FoitDuel::project(MatchState& s) const {
     s.rng = static_cast<uint32_t>(h) ^ static_cast<uint32_t>(h >> 32);
 }
 
-bool FoitDuel::superFlash(int side) const { return obj_[side & 1]->slots[kSlotSuperFlash] != 0; }
-
-float FoitDuel::lifeFraction(int side) const {
-    const int i = side & 1;
-    return std::clamp(obj_[i]->life() / maxLife_[i], 0.0f, 1.0f);
+bool FoitDuel::superFlash(int side) const {
+    const int sd = side & 1;
+    for (int k = 0; k < n_[sd]; ++k)
+        if (mem_[sd][k]->slots[kSlotSuperFlash] != 0) return true;
+    return false;
 }
+
+float FoitDuel::lifeFraction(int side) const { return memberLife(side, pointIndex(side)); }
 
 void FoitDuel::setStart(int side, int lifePct, int meterBars) {
     const int i = side & 1;
-    rt::Object& o = *obj_[i];
+    rt::Object& o = *mem_[i][0];
     if (lifePct > 0) {
-        maxLife_[i] = std::max(1.0f, maxLife_[i] * static_cast<float>(lifePct) / 100.0f);
-        o.life() = maxLife_[i];
+        maxLife_[i][0] = std::max(1.0f, maxLife_[i][0] * static_cast<float>(lifePct) / 100.0f);
+        o.life() = maxLife_[i][0];
     }
     if (meterBars >= 0) o.slots[kSlotSuperBar] = static_cast<float>(std::clamp(meterBars, 0, 5)) * 100.0f;
 }
 
 void FoitDuel::fillMeter(int side) {
-    rt::Object& o = *obj_[side & 1];
+    rt::Object& o = *mem_[side & 1][pointIndex(side)];
     if (o.slots[kSlotSuperBar] < 500.0f) o.slots[kSlotSuperBar] = 500.0f;
 }
 
 std::array<uint32_t, 4> FoitDuel::palFx(int side) const {
-    const rt::Object& o = *obj_[side & 1];
+    const rt::Object& o = body(side);
     std::array<uint32_t, 4> h{};
     const int slots[4] = {kSlotPalFxStatus, kSlotPalFxSelf, kSlotPalFxSelf2, kSlotPalFxHit};   // palfx::LayerId order
     for (int i = 0; i < 4; ++i) std::memcpy(&h[static_cast<size_t>(i)], &o.slots[slots[i]], sizeof(uint32_t));   // the slots hold raw hash bits
@@ -277,7 +328,7 @@ FoitSuper FoitDuel::superState() const {
         if (!o->alive) continue;
         const float f = o->slots[kSlotSuperFlash], sh = o->slots[kSlotSuperShadows];
         if (f == 0 && sh == 0) continue;
-        s.owner = o->leader == obj_[1].get() ? 1 : 0;
+        s.owner = sideOfObject(o);
         if (f != 0) s.flash = std::max(s.flash, std::max(1, static_cast<int>(f)));
         if (sh != 0) s.shadows = true;
     }
@@ -290,8 +341,9 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
         if (!o->alive || !o->ch) continue;
         FoitView v;
         v.ch = o->ch;
-        v.side = o->leader == obj_[1].get() ? 1 : 0;
-        v.body = o == obj_[0].get() || o == obj_[1].get();
+        v.side = sideOfObject(o);
+        v.body = o->leader == o;
+        if (teams_ && v.body && o->y < -2000.0f) continue;   // a partner waiting offscreen
         v.frame = (o->frame > 0 && static_cast<size_t>(o->frame) <= o->ch->frames.size()) ? o->frame - 1 : -1;
         v.x = o->x;
         v.y = o->y;
@@ -306,7 +358,7 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
 
 void FoitDuel::lookahead(int side, std::vector<uint16_t>& out, int maxFrames) const {
     out.clear();
-    const rt::Object& o = *obj_[side & 1];
+    const rt::Object& o = body(side);
     int state = o.state;
     int node = o.nodeIdx;
     for (int hops = 0; hops < 3 && static_cast<int>(out.size()) < maxFrames; ++hops) {

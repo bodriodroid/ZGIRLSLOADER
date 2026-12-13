@@ -232,6 +232,16 @@ struct LayerObject {
     uint32_t totalColors = 0;
 };
 
+// One entry of the move list stored in the file's preamble (header flag 8): the name is a localisation key (`Annie_CrescentCut_AssistL`,
+// `Annie_sLP` ...), the command is the input that performs the move.  The entries named *_Assist* are the moves a partner can be set
+// to when it is called in (the fight scripts' `Assist <name>` line picks one); a name can come twice (a second command with one
+// more step).  The preview animation frames that follow every entry are not kept.
+struct MoveRecord {
+    std::string name;
+    Command cmd;
+    int16_t previewX = 0;
+};
+
 struct Character {
     uint32_t version = 0;
     uint8_t headerFlags = 0;
@@ -242,6 +252,7 @@ struct Character {
     LayerObject layer;
     size_t layerPos = 0;      // file offset where the layer object starts (right after the hasLayer byte)
     size_t tailPos = 0;       // file offset of the slot-default table block (list8); the layer object spans [layerPos, tailPos)
+    std::vector<MoveRecord> moves;  // the move list parsed out of the preamble (empty when the file has none or it does not parse)
     std::vector<uint8_t> preamble;  // bytes between the 13-byte file header and the body (the animation summary of header flag 8); kept as they are
     std::vector<uint8_t> layerRaw;  // those bytes as they are in the file (the parser only keeps part of the layer object; foit_write.h copies them back)
     size_t fileSize = 0;

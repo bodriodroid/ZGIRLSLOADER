@@ -113,6 +113,66 @@ bool buttonOk(uint8_t req, uint8_t have) {
 
 }  // namespace
 
+bool synthesizeCommand(const Command& cmd, bool facingRight, std::vector<std::pair<uint8_t, uint32_t>>& out) {
+    out.clear();
+    if (cmd.steps.empty()) return false;
+    // the buttons a request wants down: pressed / held / edge / "anything but idle"; derived requests (any kick, PP, KKK ...) pick the
+    // lowest buttons of their group until the count is met
+    auto wantsDown = [](uint8_t req) { return req == BtnPressed || req == BtnHeld || req == BtnEdge || req == BtnNotUp; };
+    const size_t n = cmd.steps.size();
+    for (size_t k = n; k-- > 0;) {   // the last step of a command is the newest sample
+        const Step& st = cmd.steps[k];
+        if (st.b0 == DirNever) return false;
+        uint8_t dir = DirNeutral;
+        if (st.b0 < DirNeutral) {
+            if ((st.flags & 1) == 0) dir = st.b0;   // a negated direction ("anything but ...") is met by neutral
+            dir = facingRight ? dir : kMirror[dir];
+        }
+        uint32_t mask = 0;
+        for (int i = 0; i < 6; ++i)
+            if (wantsDown(st.t[i])) mask |= 1u << i;
+        auto need = [&](int slot, int first, int count) {
+            if (!wantsDown(st.t[slot])) return;
+            int have = 0;
+            for (int b = first; b < first + 3; ++b) have += (mask >> b) & 1u;
+            for (int b = first; b < first + 3 && have < count; ++b)
+                if (((mask >> b) & 1u) == 0) {
+                    mask |= 1u << b;
+                    ++have;
+                }
+        };
+        need(SlotAnyKick, 3, 1);
+        need(SlotAnyPunch, 0, 1);
+        need(SlotKK, 3, 2);
+        need(SlotPP, 0, 2);
+        need(SlotKKK, 3, 3);
+        need(SlotPPP, 0, 3);
+        if (wantsDown(st.t[SlotChord])) mask |= (1u << SlotLP) | (1u << SlotLK) | (1u << SlotMP);
+        if (wantsDown(st.t[SlotExtraA])) mask |= 1u << SlotExtraA;
+        if (wantsDown(st.t[SlotExtraB])) mask |= 1u << SlotExtraB;
+        const int hold = k == 0 ? 1 : 2;   // every older step lasts two ticks, the final one a single tick (the press edge)
+        for (int t = 0; t < hold; ++t) out.emplace_back(dir, mask);
+    }
+    return true;
+}
+
+int findAssistMove(const foit::Character& ch, const std::string& name) {
+    const auto& m = ch.moves;
+    const int count = static_cast<int>(m.size());
+    if (name.empty()) {
+        for (int i = 0; i < count; ++i)
+            if (m[static_cast<size_t>(i)].name.find("Assist") != std::string::npos) return i;
+        return -1;
+    }
+    for (int i = 0; i < count; ++i)
+        if (m[static_cast<size_t>(i)].name == name) return i;
+    for (int i = 0; i < count; ++i)
+        if (m[static_cast<size_t>(i)].name == name + "_Assist") return i;
+    for (int i = 0; i < count; ++i)
+        if (m[static_cast<size_t>(i)].name.compare(0, name.size(), name) == 0 && m[static_cast<size_t>(i)].name.find("Assist") != std::string::npos) return i;
+    return -1;
+}
+
 bool stepMatches(const Step& st, const Sample& s, bool facingRight, vm::Context& cx) {
     uint8_t d = s.dir < 11 ? s.dir : static_cast<uint8_t>(DirNever);
     if (!facingRight) d = kMirror[d];
@@ -657,8 +717,8 @@ static void refreshSlots(Object& o, World& w) {
         o.slots[20] = (ex - o.x) * o.slots[56];
         o.slots[8] = (o.enemy->fb & fl::B_Attack) ? 1.0f : 0.0f;
     }
-    o.slots[15] = w.leftWall;
-    o.slots[16] = w.rightWall;
+    o.slots[15] = w.camSet ? w.camL : w.leftWall;
+    o.slots[16] = w.camSet ? w.camR : w.rightWall;
     o.slots[17] = 0;
     o.slots[18] = 0;
 }
@@ -851,6 +911,20 @@ static void nodeExec(Object& o, World& w) {
     // SPRITESTATE (1 = in the air, 2 = on the ground) is set by the engine when no script chose it this tick; the transition
     // conditions of the ground and air normals read it, including in the second look below
     if (static_cast<int>(o.slots[62]) == 0) o.slots[62] = (!o.onGround || o.accY > 0) ? 1.0f : 2.0f;
+
+    // PLAYASSISTMOTION (151): a called-in partner asks for its assist move.  The pad input of that move (its entry in the move list, picked
+    // by whoever set the team up) goes into the input history at once, so the transitions of the second look below find it
+    if (o.slots[151] != 0) {
+        o.slots[151] = 0;
+        if (o.ch && o.assist >= 0 && static_cast<size_t>(o.assist) < o.ch->moves.size()) {
+            std::vector<std::pair<uint8_t, uint32_t>> seq;
+            if (synthesizeCommand(o.ch->moves[static_cast<size_t>(o.assist)].cmd, !facingMirrored(o), seq))
+                for (const auto& d : seq) {
+                    const Sample* prev = o.ring.at(0);
+                    o.ring.push(composeSample(prev ? *prev : Sample(), d.first, d.second));
+                }
+        }
+    }
 
     // a script asked for another pass (SKIPPED): look at the transitions again, skip the rest of the tick
     if (o.slots[58] != 0) {
@@ -1578,6 +1652,34 @@ void teamRefresh(World& w) {
     }
 }
 
+// The picture of a team match: centred between the two point characters, wide enough for their distance (the app's camera law, in stage
+// units: 1300 .. 2600 across), never past the stage's end plus the 160 px of margin the picture shows.
+void teamCamera(World& w) {
+    const Object* a = pointOfSide(w, 0);
+    const Object* b = pointOfSide(w, 1);
+    if (!a || !b || a->y < -1000.0f || b->y < -1000.0f) return;   // somebody is tagging: keep the last picture
+    const float half = std::clamp(std::fabs(b->x - a->x) + 900.0f, 1300.0f, 2600.0f) * 0.5f;
+    const float bound = w.rightWall + 160.0f;
+    float cx = (a->x + b->x) * 0.5f;
+    if (half < bound) cx = std::clamp(cx, -bound + half, bound - half);
+    w.camL = cx - half;
+    w.camR = cx + half;
+    w.camSet = true;
+}
+
+// What a team member reads this tick.  The point character and a member waiting offscreen read the side's pad (the call / tag chords are
+// commands of their own states); a member that is on its way in or out, or doing its assist, takes no orders from the pad.
+const Sample* teamInput(World& w, Object& o, const Sample* side) {
+    (void)w;
+    static const Sample idle;
+    if (!side) return side;
+    if (o.slots[kSlotIsPointT] != 0) return side;
+    if (o.def && o.state >= 0 && static_cast<size_t>(o.state) < o.def->states.size() &&
+        o.def->states[static_cast<size_t>(o.state)].name.compare(0, 10, "Offscreen_") == 0)
+        return side;
+    return &idle;
+}
+
 // After the objects ran: a point character that wrote TAGTO = n (1 / 2) swaps places with the member whose TEAMPOS is n (a member that is
 // out of life is skipped for the other one).  The old point becomes a plain member (ISPOINT 0: its states walk it offscreen), the new
 // one goes on point (ISPOINT 1: its offscreen states see it and run the tag-in); TEAMPOS swap, TAGINFO travels with the request.
@@ -1657,9 +1759,12 @@ void resetFighters(World& w) {
         Object& o = *L[i];
         const foit::Character& ch = *o.ch;
         const foit::Object& def = *o.def;
-        const int charId = o.charId, palette = o.palette;
+        const int charId = o.charId, palette = o.palette, assist = o.assist;
         Object* enemy = o.enemy;
-        const float side = o.slots[kSlotPlayerNum], teamPos = o.slots[26], isPoint = o.slots[kSlotIsPoint], meter = o.slots[kSlotSuperBar];
+        // a new round starts every team from the order it began the match in (the tags of the last round do not carry over)
+        const bool known = i < static_cast<size_t>(Match::kMaxFighters);
+        const float side = o.slots[kSlotPlayerNum], teamPos = known ? w.match.startTeamPos[i] : o.slots[26],
+                    isPoint = known ? w.match.startIsPoint[i] : o.slots[kSlotIsPoint], meter = o.slots[kSlotSuperBar];
         const size_t ringCap = o.ring.capacity();
         const float sx = i < static_cast<size_t>(Match::kMaxFighters) ? w.match.startX[i] : o.x;
         const bool right = i < static_cast<size_t>(Match::kMaxFighters) ? w.match.startRight[i] != 0 : o.slots[56] == 1.0f;
@@ -1670,11 +1775,16 @@ void resetFighters(World& w) {
         o.enemy = enemy;
         o.charId = charId;
         o.palette = palette;
+        o.assist = assist;
         o.slots[kSlotPlayerNum] = side;
         o.slots[26] = teamPos;
         o.slots[kSlotIsPoint] = isPoint;
         o.slots[kSlotSuperBar] = meter;
-        const int stand = findState(def, "Stand");
+        int stand = findState(def, "Stand");
+        if (w.teams && isPoint == 0) {   // a partner waits offscreen
+            const int off = findState(def, "Offscreen_Idle");
+            if (off >= 0) stand = off;
+        }
         enterState(o, w, stand < 0 ? 0 : stand);
     }
 }
@@ -1861,6 +1971,8 @@ void startMatch(World& w, const MatchOptions& opt) {
         m.startX[i] = L[static_cast<size_t>(i)]->x;
         m.startRight[i] = L[static_cast<size_t>(i)]->slots[56] == 1.0f ? 1 : 0;
         m.maxLife[i] = L[static_cast<size_t>(i)]->life();
+        m.startTeamPos[i] = L[static_cast<size_t>(i)]->slots[26];
+        m.startIsPoint[i] = L[static_cast<size_t>(i)]->slots[kSlotIsPoint];
     }
     beginRound(w, true);
 }
@@ -1898,7 +2010,10 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
             ++idx;
         }
     }
-    if (w.teams) teamRefresh(w);
+    if (w.teams) {
+        teamRefresh(w);
+        teamCamera(w);
+    }
     const size_t n = w.objects.size();  // helpers spawned this tick start acting on the next one
     for (size_t i = 0; i < n; ++i) {
         Object* o = w.objects[i];
@@ -1906,6 +2021,7 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
         const int slot = w.teams ? sideIndex(*(o->leader ? o->leader : o)) : ci;
         const Sample* in = (o->leader == o && slot < numInputs && inputs) ? &inputs[slot] : nullptr;
         if (o->leader == o) ++ci;
+        if (w.teams && o->leader == o) in = teamInput(w, *o, in);
         tick(*o, w, in);
     }
     resolveHits(w);
@@ -1940,7 +2056,7 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
 namespace {
 
 constexpr uint32_t kSaveMagic = 0x5a52544fu;  // "ORTZ"
-constexpr uint32_t kSaveVersion = 4;   // 4: objects carry their tether bookkeeping; 3: Match gained introRounds / readyTicks / endHold / endless; teams + anchor are part of the stream
+constexpr uint32_t kSaveVersion = 5;   // 5: objects carry the assist move they were set to; 4: objects carry their tether bookkeeping; 3: Match gained introRounds / readyTicks / endHold / endless; teams + anchor are part of the stream
 
 struct Out {
     std::vector<uint8_t>& b;
@@ -2003,6 +2119,9 @@ void saveWorld(const World& w, std::vector<uint8_t>& out) {
     o.bytes(&w.match, sizeof w.match);
     o.put(static_cast<uint8_t>(w.teams ? 1 : 0));
     o.bytes(w.anchor, sizeof w.anchor);
+    o.put(w.camL);
+    o.put(w.camR);
+    o.put(static_cast<uint8_t>(w.camSet ? 1 : 0));
     o.put(w.nextId);
     o.put(w.stats.ticks);
     // the characters: objects that lead themselves, in world order (they come first)
@@ -2048,6 +2167,7 @@ void saveWorld(const World& w, std::vector<uint8_t>& out) {
         o.put(static_cast<int32_t>(x->numRemovedTags));
         o.put(static_cast<int32_t>(x->charId));
         o.put(static_cast<int32_t>(x->palette));
+        o.put(static_cast<int32_t>(x->assist));
         o.put(static_cast<int32_t>(x->comboHits));
         o.put(static_cast<int32_t>(x->strength));
         o.put(x->x);
@@ -2108,6 +2228,9 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
     in.bytes(&nw.match, sizeof nw.match);
     nw.teams = in.get<uint8_t>() != 0;
     in.bytes(nw.anchor, sizeof nw.anchor);
+    nw.camL = in.get<float>();
+    nw.camR = in.get<float>();
+    nw.camSet = in.get<uint8_t>() != 0;
     nw.nextId = in.get<int32_t>();
     nw.stats.ticks = in.get<uint64_t>();
     const int32_t count = in.get<int32_t>();
@@ -2166,6 +2289,7 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
         x->numRemovedTags = in.get<int32_t>();
         x->charId = in.get<int32_t>();
         x->palette = in.get<int32_t>();
+        x->assist = in.get<int32_t>();
         x->comboHits = in.get<int32_t>();
         x->strength = in.get<int32_t>();
         x->x = in.get<float>();
@@ -2238,6 +2362,9 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
     w.match = nw.match;
     w.teams = nw.teams;
     std::memcpy(w.anchor, nw.anchor, sizeof w.anchor);
+    w.camL = nw.camL;
+    w.camR = nw.camR;
+    w.camSet = nw.camSet;
     w.nextId = nw.nextId;
     w.events.clear();
     w.stats = keepStats;

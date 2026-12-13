@@ -547,6 +547,28 @@ size_t Character::countStates() const {
     return n;
 }
 
+// The preamble of a file with header flag 8: u16 count, then per entry  u8 len + name, Command, u8 (0 / 1 / 2), i16 previewX, u16 n, n x u16
+// (frame indices of the preview animation).  A damaged list only costs the entries after the damage.
+static void readMoveList(const uint8_t* data, size_t end, std::vector<MoveRecord>& out) {
+    Rd r(data, end, 13);
+    const uint16_t n = r.u16();
+    if (!r.ok) return;
+    for (uint16_t i = 0; i < n; ++i) {
+        MoveRecord m;
+        const uint8_t len = r.u8();
+        const uint8_t* p = r.take(len);
+        if (!r.ok || !p) return;
+        m.name.assign(reinterpret_cast<const char*>(p), len);
+        if (!readCommand(r, m.cmd)) return;
+        r.u8();
+        m.previewX = static_cast<int16_t>(r.u16());
+        const uint16_t frames = r.u16();
+        if (!r.ok || static_cast<size_t>(frames) * 2 > r.left()) return;
+        r.take(static_cast<size_t>(frames) * 2);
+        out.push_back(std::move(m));
+    }
+}
+
 bool parse(const uint8_t* data, size_t size, Character& out, std::string* err) {
     auto fail = [&](const std::string& m) {
         if (err) *err = m;
@@ -563,6 +585,7 @@ bool parse(const uint8_t* data, size_t size, Character& out, std::string* err) {
     if (out.version != 9) return fail("unsupported .foit version " + std::to_string(out.version));
     if (off >= size || off < 13) return fail("body offset outside the file");
     out.preamble.assign(data + 13, data + off);
+    if ((out.headerFlags & 8) != 0 && off > 15) readMoveList(data, off, out.moves);
     r.o = off;
     const uint8_t len = r.u8();
     Object body;
