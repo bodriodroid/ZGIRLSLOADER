@@ -2028,6 +2028,19 @@ int main(int argc, char** argv) {
             case Screen::Story: {
                 const story::Out so = app.story.frame(ui, ren, dtMs);
                 if (so.kind == story::Out::Kind::Fight) {
+                    for (int sd = 0; sd < 2; ++sd) {   // the script's teams: partners, colours, assists, starting life and meter
+                        const std::vector<FightMember>& tm = sd == 0 ? so.fight.team1 : so.fight.team2;
+                        if (tm.empty()) continue;
+                        play::PlayScreen::TeamSetup ts;
+                        for (size_t k = 0; k < tm.size(); ++k) {
+                            if (k > 0) ts.mates.push_back(tm[k].name);
+                            ts.colors.push_back(tm[k].color);
+                            ts.assists.push_back(tm[k].assist);
+                            ts.life.push_back(tm[k].life);
+                        }
+                        ts.meterBars = tm[0].meterBars;
+                        app.play.setTeam(sd, std::move(ts));
+                    }
                     app.play.enterStory(ren, so.fight.p1, so.fight.p2, so.fight.level, so.fight.rounds, app.menu.rules().difficulty);
                     app.screen = Screen::Play;
                 } else if (so.kind == story::Out::Kind::Back) {

@@ -847,24 +847,43 @@ int PlayScreen::findFighter(const std::string& name) const {
 // Turns what setTeam handed over (and the picks) into the teams of the match that starts now: partners are looked up in the roster
 // (duplicates of a character already on the side are dropped), and the CPU's side - or any side nobody filled - gets random fighters up
 // to the size of the other side.
+std::string PlayScreen::palettePathFor(int rosterIdx, int color) const {
+    if (color <= 1 || rosterIdx < 0 || rosterIdx >= static_cast<int>(roster_.size())) return {};
+    const std::string want = std::to_string(color) + "p";
+    for (const auto& pr : roster_[static_cast<size_t>(rosterIdx)].palettes)
+        if (pr.first == want) return pr.second;
+    return {};
+}
+
 void PlayScreen::resolveTeams(bool cpuSide1) {
     for (int sd = 0; sd < 2; ++sd) {
         teamN_[sd] = 1;
         assistName_[sd].clear();
+        startMeter_[sd] = 0;
+        for (int k = 0; k < 3; ++k) startLife_[sd][k] = 1.0f;
         for (int k = 0; k < 2; ++k) {
             matePick_[sd * 2 + k] = -1;
             matePalPath_[sd * 2 + k].clear();
         }
         if (!teamGiven_[sd]) continue;
         const TeamSetup& t = teamReq_[sd];
-        assistName_[sd] = t.assists;
+        // the lists run parallel to [point, partner 1, partner 2]; a partner that is not in the data drops out and the others move up
+        auto at = [](const auto& v, size_t i, auto def) { return i < v.size() ? v[i] : def; };
+        assistName_[sd].push_back(at(t.assists, 0, std::string()));
+        startLife_[sd][0] = std::clamp(at(t.life, 0, 1.0f), 0.01f, 1.0f);
+        startMeter_[sd] = std::clamp(t.meterBars, 0, 5);
+        if (const int c = at(t.colors, 0, 0); c > 1 && palPath_[sd].empty()) palPath_[sd] = palettePathFor(pick_[sd], c);
         std::vector<int> used{pick_[sd]};
         for (size_t k = 0; k < t.mates.size() && teamN_[sd] < 3; ++k) {
             const int idx = findFighter(t.mates[k]);
             if (idx < 0 || std::find(used.begin(), used.end(), idx) != used.end()) continue;
             used.push_back(idx);
-            matePick_[sd * 2 + teamN_[sd] - 1] = idx;
-            if (k < t.pals.size()) matePalPath_[sd * 2 + teamN_[sd] - 1] = t.pals[k];
+            const int slot = sd * 2 + teamN_[sd] - 1;
+            matePick_[slot] = idx;
+            if (k < t.pals.size() && !t.pals[k].empty()) matePalPath_[slot] = t.pals[k];
+            else if (const int c = at(t.colors, k + 1, 0); c > 1) matePalPath_[slot] = palettePathFor(idx, c);
+            assistName_[sd].push_back(at(t.assists, k + 1, std::string()));
+            startLife_[sd][teamN_[sd]] = std::clamp(at(t.life, k + 1, 1.0f), 0.01f, 1.0f);
             ++teamN_[sd];
         }
     }
@@ -1886,8 +1905,11 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
             c.mate[sd][k - 1] = skin_[mateSlot(sd, k)].moves().characterPtr();
             if (!c.mate[sd][k - 1]) return false;
         }
-    for (int sd = 0; sd < 2; ++sd)
+    for (int sd = 0; sd < 2; ++sd) {
         for (int k = 0; k < 3 && k < static_cast<int>(assistName_[sd].size()); ++k) c.assist[sd][k] = assistName_[sd][static_cast<size_t>(k)];
+        for (int k = 0; k < 3; ++k) c.startLife[sd][k] = startLife_[sd][k];
+        c.startMeterBars[sd] = startMeter_[sd];
+    }
     c.startX[0] = static_cast<float>(lv ? lv->start1 - lv->centre() : -200.0);
     c.startX[1] = static_cast<float>(lv ? lv->start2 - lv->centre() : 200.0);
     c.stageHalf = static_cast<float>(duel_.stageHalf);

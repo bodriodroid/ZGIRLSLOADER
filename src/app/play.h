@@ -321,6 +321,10 @@ public:
     struct TeamSetup {
         std::vector<std::string> mates, pals;
         std::vector<std::string> assists;   // [0] = the point character's own assist move, [1..] = the partners'
+        // Story fights (the script's Color / StartingHealthByPercent / StartingSuper): [0] = the point character, [1..] = the partners'
+        std::vector<int> colors;            // palette number as written (<= 1 = the game's default colours)
+        std::vector<float> life;            // fraction of full life the member starts the match with
+        int meterBars = 0;                  // super bars the side starts with
     };
     void setTeam(int side, TeamSetup t) { teamReq_[side & 1] = std::move(t); teamGiven_[side & 1] = true; }
     int teamSize(int side) const { return teamN_[side & 1]; }
@@ -409,6 +413,9 @@ private:
     TeamSetup teamReq_[2];                 // what setTeam handed over for the next match
     bool teamGiven_[2] = {false, false};
     std::vector<std::string> assistName_[2];   // the assist move picked for each member of a side ("" = the character's first)
+    float startLife_[2][3] = {{1, 1, 1}, {1, 1, 1}};   // story fights: the life each member starts with (1 = full)
+    int startMeter_[2] = {0, 0};               // story fights: super bars each side starts with
+    std::string palettePathFor(int rosterIdx, int color) const;   // palette number -> real path ("" = the default colours)
     // ---- loading: the stage first, then the fighters' data, then their sprites (worker threads decode, this thread uploads a few
     // ms per frame, so the loading screen keeps animating).
     struct WarmResult {
