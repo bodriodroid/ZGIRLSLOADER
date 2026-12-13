@@ -380,9 +380,12 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
     std::string partnerKey[2][2];
     for (int sd = 0; sd < 2; ++sd) {
         const int pt = hudPointMember(sd);
-        int slot = 0;
-        for (int k = 0; k < teamN_[sd] && slot < 2; ++k) {
+        // F2 belongs to the member the first tag / assist button calls (TEAMPOS 1), F3 to the second one: the bar order follows the buttons
+        for (int k = 0; k < teamN_[sd]; ++k) {
             if (k == pt) continue;
+            int slot = foit_ && foitMode_ ? foit_->memberTeamPos(sd, k) - 1 : -1;
+            if (slot < 0 || slot > 1 || partner[sd][slot] >= 0) slot = partner[sd][0] < 0 ? 0 : 1;
+            if (partner[sd][slot] >= 0) continue;
             partner[sd][slot] = k;
             partnerKey[sd][slot] = hudKeyOf(sd, k);
             if (foit_ && foitMode_) {
@@ -390,7 +393,6 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
                 red[sd][slot] = std::clamp(foit_->memberRedLife(sd, k), 0.0f, 1.0f - life[sd][slot]);
                 if (foit_->memberCanAssist(sd, k)) assistReady[sd] = true;
             }
-            ++slot;
         }
     }
     if (hudDemo_) {   // ZDROID_PLAY_HUDDEMO: both sides as a team of three, partners hurt to different degrees

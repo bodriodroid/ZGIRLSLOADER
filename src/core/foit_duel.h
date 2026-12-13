@@ -164,6 +164,7 @@ public:
     bool memberWaiting(int side, int idx) const;
     // The slot of the member's assist light: true when the partner can be called now (CALLED / ASSISTOK of the script).
     bool memberCanAssist(int side, int idx) const;
+    int memberTeamPos(int side, int idx) const;         // 0 = the point, 1 / 2 = the member the first / second tag button (and assist button) calls
     // Presentation events raised by the last step (hit sparks, node effects, phase changes); replaced by every step.
     const std::vector<rt::Event>& events() const { return events_; }
     // Hits the last step connected / blocked (for the hit flash / shake the HUD does).

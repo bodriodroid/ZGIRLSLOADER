@@ -377,6 +377,10 @@ bool FoitDuel::memberCanAssist(int side, int idx) const {
     return o.slots[kSlotAssistOk] != 0;
 }
 
+int FoitDuel::memberTeamPos(int side, int idx) const {
+    return static_cast<int>(mem_[side & 1][idx]->slots[kSlotTeamPos]);
+}
+
 void FoitDuel::lookahead(int side, std::vector<uint16_t>& out, int maxFrames, int member) const {
     out.clear();
     const rt::Object& o = (member >= 0 && member < n_[side & 1]) ? *mem_[side & 1][member] : body(side);

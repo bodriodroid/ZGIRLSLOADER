@@ -1475,6 +1475,14 @@ void PlayScreen::finishLoad() {
     {   // user layout: <pref dir>/touch_layout.txt (Extras -> Touch controls writes it; it can also be written by hand)
         touch::Layout lay = touch::Layout::defaults();
         padedit::loadSaved(lay);   // the layout the "Touch controls" editor saved (or a hand-written one)
+        // team: the two tag buttons (MP+MK calls the first partner in, HP+HK the second); the assist calls are the 3P / 3K macros the pad has
+        auto hasBits = [&](uint16_t bits) {
+            for (const touch::PadButton& b : lay.buttons)
+                if (b.bits == bits) return true;
+            return false;
+        };
+        if (teamN_[0] > 1 && !hasBits(fight::kMP | fight::kMK)) lay.buttons.push_back({524, 160, 46, 44, static_cast<uint16_t>(fight::kMP | fight::kMK), "T2"});
+        if (teamN_[0] > 2 && !hasBits(fight::kHP | fight::kHK)) lay.buttons.push_back({578, 160, 46, 44, static_cast<uint16_t>(fight::kHP | fight::kHK), "T3"});
         baseLayout_ = lay;
         touchPad_.setLayout(touch::Layout::widened(baseLayout_, viewW_ - 640));
     }
@@ -1636,6 +1644,23 @@ uint16_t PlayScreen::aiButtons(int me) {
         return btn;
     }
     if (a.hitstun > 0 || a.blockstun > 0 || isAtk(a.state)) return 0;
+
+    // a team: tag a beaten point out for a partner that is in better shape, and call an assist now and then (the same chords a player presses)
+    if (foitMode_ && foit_ && teamN_[me] > 1 && phase_ == Phase::Fight) {
+        const int pt = foit_->pointIndex(me);
+        const float mine = foit_->memberLife(me, pt);
+        int bestPos = 0, assistPos = 0;
+        float best = mine + 0.25f;
+        for (int k = 0; k < teamN_[me]; ++k) {
+            const int tp = foit_->memberTeamPos(me, k);
+            if (k == pt || tp < 1 || tp > 2) continue;
+            const float lf = foit_->memberLife(me, k);
+            if (lf > best) { best = lf; bestPos = tp; }
+            if (lf > 0.0f && foit_->memberCanAssist(me, k) && !assistPos) assistPos = tp;
+        }
+        if (mine < 0.45f && bestPos && (r % 140) == 0) return bestPos == 1 ? static_cast<uint16_t>(kMP | kMK) : static_cast<uint16_t>(kHP | kHK);
+        if (assistPos && dist < 420 && (r % 220) < 2) return assistPos == 1 ? static_cast<uint16_t>(kLP | kMK) : static_cast<uint16_t>(kMP | kHK);
+    }
 
     if (dist > 96) {
         if (dist > 380 && (r % 240) == 0 && !a.airborne) btn |= kUp;

@@ -2088,6 +2088,13 @@ int main(int argc, char** argv) {
             case Screen::Menu: {
                 const menu::Result mr = app.menu.frame(ui, ren, dtMs);
                 if (mr.kind == menu::Result::Kind::Play) {
+                    for (int sd = 0; sd < 2; ++sd) {   // the extra fighters the selector picked (none: the side plays alone / the CPU draws its own)
+                        if (sd == 1 && mr.p2.empty() && mr.mates2.empty()) continue;   // Arcade: the opponent is drawn at random, partners included
+                        play::PlayScreen::TeamSetup ts;
+                        ts.mates = sd == 0 ? mr.mates1 : mr.mates2;
+                        ts.pals = sd == 0 ? mr.matePals1 : mr.matePals2;
+                        app.play.setTeam(sd, std::move(ts));
+                    }
                     app.play.enterMatch(ren, mr.mode, app.menu.rules(), mr.p1, mr.p2, mr.stage, mr.p1PalPath, mr.p2PalPath);
                     app.screen = Screen::Play;
                 } else if (mr.kind == menu::Result::Kind::Story) {

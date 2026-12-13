@@ -47,6 +47,7 @@ struct Result {
     play::Mode mode = play::Mode::VsCpu;  // for Kind::Play
     std::string storyChar;                  // Kind::Story: character id from the Character Select ("filia"), "" = the story screen's own list
     std::string p1, p2, stage, p1PalPath, p2PalPath;   // Kind::Play: what the Character Select picked ("" p2 = random)
+    std::vector<std::string> mates1, mates2, matePals1, matePals2;   // Kind::Play: the 2nd and 3rd fighter of each team (character ids, colour paths; empty = plays alone)
 };
 
 class MenuScreen {
@@ -103,6 +104,7 @@ public:
     void showAttract(int shot = 0, int tick = 0);
     // The Character Select screen (Charselect.gbs).  Fight actions open it while fight mode is switched off; false = the
     // user's data has no such scene.
+    void resetTeams();
     bool showCharSelect(bool story = false, int firstStep = 0);   // firstStep 0 size / 1 fighter / 2 stage (smoke runs)
     // Same, but waits until the UI scenes are loaded (they are decoded on the first drawn frame): smoke runs / --screen.
     void requestCharSelectP2(const std::string& firstPick) {   // smoke runs: the second pass of the selector, with player 1 already on "firstPick"
@@ -306,6 +308,11 @@ private:
     bool pickingP2_ = false;                     // the second pass of the selector is for P2
     bool twoPicks_ = false;                      // Quick Match / Local Versus / Training: P2 picks too (Arcade: the opponent is random)
     std::string pick1_, pickStage_, pickPal1_;   // P1's choice while P2 is still picking
+    // a team: the fighters each player has picked so far (the first comes with the stage, the others one pass of the selector each), the size
+    // they chose, and whether the selector is on one of the extra picks
+    std::vector<std::string> team_[2], teamPal_[2];
+    int teamWant_[2] = {1, 1};
+    bool partnerPass_ = false;
     std::map<std::string, std::vector<CharSelect::PaletteChoice>> palChoices_;   // what the selector offers per character
     // ---- the player's own colours (hold the character in the selector): favourites live in <prefs>/favcolours, not in the mod folders
     ColourEditor colourEd_;

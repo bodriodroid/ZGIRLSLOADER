@@ -107,7 +107,9 @@ public:
     // Fighter step confirms without a stage step (player 2's pass: the stage was chosen in player 1's).
     void setSkipStage(bool on) { skipStage_ = on; }
     // Team size: only 1 for now (the 2 and 3 character modes are not built yet), so the size step is skipped.
+    // (unlocked: the size step comes first and Out::teamSize carries the choice; the menu then runs one pass per extra fighter, locked)
     void setTeamSizeLocked(bool on) { sizeLocked_ = on; }
+    void showTeamSize(int n) { setSize(n, false); }   // the size chip while the extra fighters are picked
     void enter(int nowMs, bool story = false);
     void enterAt(int nowMs, bool story, Step first);
     Out update(const Input& in, int nowMs);
