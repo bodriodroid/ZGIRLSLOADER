@@ -59,6 +59,7 @@
 #include "ui.h"
 
 namespace zengine {
+class OtterList;   // the game's own option list through the real OtterUI runtime (otter_list.h, ZDROID_OTTERUI builds)
 namespace play {
 
 // Clip slots a fighter animation is picked from.
@@ -657,6 +658,17 @@ private:
     int musicIdx_ = -1;           // the stage theme of this match (MusicLibrary index), -1 = none
     bool musicCutIntro_ = false;  // the .lvl's Music_InterruptIntro: cut the intro when the fight starts
     int menuSel_ = 0, overlayT_ = 0, toastT_ = 0;
+    // The pause menu's option pages (Help & Options, Developer Options) are the game's own list: InGame.gbs "MediumOptions1P" through the
+    // real OtterUI runtime.  `PageRow` is what a page says about a row; otterPage() draws them and reports the keys / taps (false = the
+    // module or the scene is missing: the page draws itself with the app's own .gbs reader).
+    struct PageRow {
+        std::string label, value;
+        bool choice = false, left = false, right = false;
+    };
+    bool otterPage(Ui& ui, SDL_Renderer* r, const std::string& title, const std::vector<PageRow>& rows, const std::string& note, int& sel, int& step, int& act);
+    std::shared_ptr<OtterList> optList_;
+    int overlayEntry_ = 0, optEntry_ = -1, optFailEntry_ = -1;   // which opening of an overlay the list was made for / failed for
+    uint32_t optLastMs_ = 0;
     std::vector<MovelistRow> mlRows_;
     std::string mlTitle_, mlKey_;
     int mlSel_ = 0;

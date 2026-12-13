@@ -24,6 +24,10 @@
 #include "dev_options.h"
 #include "savini.h"
 
+#ifdef ZDROID_OTTERUI
+#include "otter_list.h"
+#endif
+
 namespace zengine {
 namespace play {
 
@@ -54,6 +58,7 @@ std::string PlayScreen::tr(const char* key, const char* fallback) {
 
 void PlayScreen::openOverlay(Overlay o) {
     overlay_ = o;
+    ++overlayEntry_;
     menuSel_ = 0;
     overlayT_ = 0;
     csBound_ = false;
@@ -381,9 +386,142 @@ void PlayScreen::applyOptions() {
     }
 }
 
+// ---- the option pages through the real OtterUI runtime ------------------------------------------------------------------------
+bool PlayScreen::otterPage(Ui& ui, SDL_Renderer* r, const std::string& title, const std::vector<PageRow>& rows, const std::string& note, int& sel, int& step, int& act) {
+#ifdef ZDROID_OTTERUI
+    if (!gd_ || !r || rows.empty() || optFailEntry_ == overlayEntry_ || std::getenv("ZDROID_PLAY_NOOTTER")) return false;
+    if (!optList_ || optEntry_ != overlayEntry_) {   // a page was just opened: the list builds itself and plays the dialog's intro
+        optEntry_ = overlayEntry_;
+        auto l = std::make_shared<OtterList>();
+        OtterList::Spec sp;
+        sp.scene = "InGame.gbs";
+        sp.view = "MediumOptions1P";
+        sp.menu = "P1Menu";
+        sp.title = "P1TitleTxt";
+        if (!l->open(gd_->vfs(), r, "PLAYER 1", title, sp)) {
+            std::fprintf(stderr, "[play] the option list of the pause menu is not available (%s): using the app's own page\n", l->error().c_str());
+            optList_.reset();
+            optFailEntry_ = overlayEntry_;
+            return false;
+        }
+        optList_ = std::move(l);
+        optLastMs_ = SDL_GetTicks();
+    }
+    OtterList& L = *optList_;
+    std::vector<OtterList::Row> lr;
+    lr.reserve(rows.size());
+    for (const PageRow& pr : rows) {
+        OtterList::Row o;
+        o.kind = pr.choice ? OtterList::Row::Kind::Choice : OtterList::Row::Kind::Action;
+        o.label = pr.label;
+        o.value = pr.value;
+        o.left = pr.left;
+        o.right = pr.right;
+        lr.push_back(std::move(o));
+    }
+    const int n = static_cast<int>(lr.size());
+    L.setTitle("PLAYER 1", title);
+    L.setRows(lr);
+    sel = std::clamp(sel, 0, n - 1);
+    step = 0;
+    act = -1;
+    // keys
+    if (ui.in.keyDown) sel = (sel + 1) % n;
+    if (ui.in.keyUp) sel = (sel + n - 1) % n;
+    if (ui.in.left) step = -1;
+    if (ui.in.right) step = +1;
+    if (ui.in.enter) act = sel;
+    // taps: the canvas point is the logical pixel / kCanvas; a value row's left half of the value column lowers, the right half raises
+    const float cx = static_cast<float>(ui.in.mx) / kCanvas, cy = static_cast<float>(ui.in.my) / kCanvas;
+    if (ui.in.pressed)
+        if (const int h = L.rowAt(cx, cy); h >= 0) sel = h;
+    if (ui.in.released && overlayT_ > 8) {
+        const int h0 = L.rowAt(static_cast<float>(ui.in.pmx) / kCanvas, static_cast<float>(ui.in.pmy) / kCanvas);
+        const int h1 = L.rowAt(cx, cy);
+        if (h0 >= 0 && h0 == h1) {
+            sel = h0;
+            if (rows[static_cast<size_t>(h0)].choice) {
+                float x = 0, y = 0, w = 0, hh = 0;
+                if (L.rowRect(h0, x, y, w, hh)) step = (cx - x) < 392.0f ? -1 : +1;
+            } else {
+                act = h0;
+            }
+        }
+    }
+    L.setSelected(sel);
+    if (step != 0 && rows[static_cast<size_t>(sel)].choice) L.flashArrow(step);
+    const uint32_t now = SDL_GetTicks();
+    L.update(static_cast<int>(std::min<uint32_t>(now - optLastMs_, 100)));
+    optLastMs_ = now;
+    ui.fill(Rect{0, 0, std::max(viewW_, 640), 360}, Col{0, 0, 0, 160});   // the dim behind the dialog (the scene's own fade is a flat sprite)
+    L.draw(0, 0, kCanvas);
+    if (!note.empty()) {   // what the row does: short lines under the dialog, in the scene's own font
+        std::vector<std::string> lines;
+        std::string line, word;
+        auto flush = [&] {
+            if (word.empty()) return;
+            if (!line.empty() && line.size() + 1 + word.size() > 96) {
+                lines.push_back(line);
+                line = word;
+            } else {
+                line = line.empty() ? word : line + " " + word;
+            }
+            word.clear();
+        };
+        for (char c : note) {
+            if (c == ' ') flush();
+            else word += c;
+        }
+        flush();
+        if (!line.empty()) lines.push_back(line);
+        const int nl = static_cast<int>(std::min<size_t>(lines.size(), 3));
+        for (int i = 0; i < nl; ++i) L.drawNote(lines[static_cast<size_t>(i)], 640, 642.0f + static_cast<float>(i) * 28.0f, 0xFFFFECA0, 0.62f, true);
+    }
+    return true;
+#else
+    (void)ui; (void)r; (void)title; (void)rows; (void)note; (void)sel; (void)step; (void)act;
+    return false;
+#endif
+}
+
 // "Help & Options" of the pause menu (InGame.gbs "MediumOptions1P"): same dialog as the pause menu, rows with < value >.
 void PlayScreen::drawOptions(Ui& ui, SDL_Renderer* r) {
     hudInit(r);
+    {   // the game's own list (OtterUI); the rest of this function is the page drawn with the app's .gbs reader, for builds / data without it
+        std::vector<PageRow> rows;
+        for (int i = 0; i < kOptCount; ++i) {
+            const OptRow& o = kOptRows[i];
+            PageRow pr;
+            pr.label = o.locKey[0] ? tr(o.locKey, o.en) : (std::string(o.en) == "Back" ? tr("Back", "Back") : std::string(o.en));
+            if (i == kOptCount - 2) pr.label = devopt::text("dev", lang_ == "es");
+            if (o.sav[0]) {
+                const int val = optGet(o);
+                pr.choice = true;
+                pr.value = std::to_string(val) + o.suffix;
+                pr.left = val > o.lo;
+                pr.right = val < o.hi;
+            }
+            rows.push_back(std::move(pr));
+        }
+        int sel = menuSel_, step = 0, act = -1;
+        if (otterPage(ui, r, "OPTIONS", rows, std::string(), sel, step, act)) {
+            menuSel_ = sel;
+            const OptRow& cur = kOptRows[menuSel_];
+            if (step != 0 && cur.sav[0]) {
+                SavIni::shared().setInt("options", cur.sav, std::clamp(optGet(cur) + step * cur.step, cur.lo, cur.hi));
+                applyOptions();
+            }
+            if (act == 0) openOverlay(Overlay::Help);
+            else if (act == kOptCount - 2) {
+                openOverlay(Overlay::Dev);
+                devSel_ = devScroll_ = 0;
+            } else if (act == kOptCount - 1) {
+                openOverlay(Overlay::Pause);
+                menuSel_ = 1;
+            }
+            return;
+        }
+    }
     const GbsSceneView* v = hudOk_ && hud_.scene() ? hud_.scene()->view("MediumOptions1P") : nullptr;
     float rowX = 388, rowY = 176, rowW = 507;   // this dialog is taller than the pause one: its plate / wings / first row sit 82 px higher
     if (v) {
@@ -491,6 +629,50 @@ void PlayScreen::drawOptions(Ui& ui, SDL_Renderer* r) {
 void PlayScreen::drawDev(Ui& ui, SDL_Renderer* r) {
     hudInit(r);
     const bool es = lang_ == "es";
+    {   // the game's own list (OtterUI); below: the same page with the app's .gbs reader
+        std::vector<PageRow> rows;
+        for (int i = 0; i <= devopt::kCount; ++i) {
+            PageRow pr;
+            if (i == devopt::kCount) {
+                pr.label = tr("Back", "Back");
+            } else {
+                const devopt::Def& d = devopt::def(static_cast<devopt::Id>(i));
+                pr.choice = true;
+                pr.label = devopt::text(std::string("dev.") + d.name, es);
+                const int idx = devopt::indexOf(static_cast<devopt::Id>(i), SavIni::shared().get("options", d.key, ""));
+                const char* ct = devopt::text(std::string("c.") + d.choices[idx], es);
+                pr.value = ct ? ct : d.choices[idx];
+                pr.left = idx > 0;
+                pr.right = idx < d.nChoices - 1;
+            }
+            rows.push_back(std::move(pr));
+        }
+        std::string note;
+        if (devSel_ >= 0 && devSel_ < devopt::kCount) note = devopt::text(std::string("dev.") + devopt::def(static_cast<devopt::Id>(devSel_)).name + ".d", es);
+        int sel = devSel_, step = 0, act = -1;
+        if (otterPage(ui, r, es ? "DESARROLLADOR" : "DEVELOPER", rows, note, sel, step, act)) {
+            devSel_ = sel;
+            if (devSel_ < devopt::kCount && step != 0) {
+                const devopt::Def& d = devopt::def(static_cast<devopt::Id>(devSel_));
+                const int idx = devopt::indexOf(static_cast<devopt::Id>(devSel_), SavIni::shared().get("options", d.key, ""));
+                const int ni = std::clamp(idx + step, 0, d.nChoices - 1);
+                if (ni != idx) {
+                    SavIni::shared().set("options", d.key, d.choices[ni]);
+                    pf_.clear();   // no worker may still be decoding with the old level / filter
+                    refreshDev();
+                    applyDevToSkins(ren_);
+                    if (devSel_ == devopt::kBoxes) showBoxes_ = dev_.boxes;
+                    if (devSel_ == devopt::kFps) showFps_ = dev_.fps;
+                    if (bg_.tex) SDL_SetTextureScaleMode(bg_.tex, dev_.smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+                }
+            }
+            if (act == devopt::kCount) {   // Back
+                openOverlay(Overlay::Options);
+                menuSel_ = 6;
+            }
+            return;
+        }
+    }
     const GbsSceneView* v = hudOk_ && hud_.scene() ? hud_.scene()->view("MediumOptions1P") : nullptr;
     float rowX = 388, rowY = 176, rowW = 507;
     if (v) {

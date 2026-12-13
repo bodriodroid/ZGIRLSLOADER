@@ -42,6 +42,12 @@ public:
     // Loads Options.gbs from `vfs` and opens MediumOptions.  `header` is the text of the small plate on the frame's top edge, `title` the big
     // one under it (the game puts the section there).
     bool open(const Vfs& vfs, SDL_Renderer* ren, const std::string& header, const std::string& title);
+    // The same list built from another scene that has the same controls under other names: the pause menu's "Help & Options" is InGame.gbs
+    // "MediumOptions1P" (menu group "P1Menu", big title "P1TitleTxt").
+    struct Spec {
+        std::string scene = "Options.gbs", view = "MediumOptions", menu = "Menu", title = "TitleTxt";
+    };
+    bool open(const Vfs& vfs, SDL_Renderer* ren, const std::string& header, const std::string& title, const Spec& spec);
     void close();
     bool isOpen() const;
     const std::string& error() const;

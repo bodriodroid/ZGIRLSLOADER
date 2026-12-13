@@ -14,8 +14,6 @@ namespace zengine {
 
 namespace {
 
-constexpr const char* kScene = "Options.gbs";
-constexpr const char* kView = "MediumOptions";
 
 // States read from the scene's animations (zdroid_gbs --keys MediumOptions ChoiceDeselect rgb ...):
 constexpr uint32_t kIdleText = 0xFFC0C0C0;      // ChoiceDeselect / AdvDeselect: label and value tint C0C0C0
@@ -43,6 +41,7 @@ struct OtterList::Impl {
     OtterHost host;
     bool open = false;
     std::string error;
+    std::string scene = "Options.gbs", view = "MediumOptions", menuNode = "Menu", titleNode = "TitleTxt";
     Ctl tplChoice, tplAction, titleBig, titleSmall, upGrp, downGrp, menu;
     Ctl slotGrp[kVisible];
     float slotX[kVisible] = {}, slotY[kVisible] = {}, slotW = 507, slotH = 38;
@@ -152,11 +151,11 @@ struct OtterList::Impl {
         const int up = first > 0 ? 1 : 0, down = first + kVisible < n ? 1 : 0;
         if (up != upState) {
             upState = up;
-            host.playAnimation(kView, up ? "P1MenuUpOn" : "P1MenuUpOff");
+            host.playAnimation(view, up ? "P1MenuUpOn" : "P1MenuUpOff");
         }
         if (down != downState) {
             downState = down;
-            host.playAnimation(kView, down ? "P1MenuDownOn" : "P1MenuDownOff");
+            host.playAnimation(view, down ? "P1MenuDownOn" : "P1MenuDownOff");
         }
     }
 
@@ -174,9 +173,19 @@ OtterList::OtterList() : p_(new Impl) {}
 OtterList::~OtterList() { close(); }
 
 bool OtterList::open(const Vfs& vfs, SDL_Renderer* ren, const std::string& header, const std::string& title) {
+    return open(vfs, ren, header, title, Spec{});
+}
+
+bool OtterList::open(const Vfs& vfs, SDL_Renderer* ren, const std::string& header, const std::string& title, const Spec& spec) {
     close();
     Impl& d = *p_;
     d.error.clear();
+    d.scene = spec.scene;
+    d.view = spec.view;
+    d.menuNode = spec.menu;
+    d.titleNode = spec.title;
+    const std::string& kScene = d.scene;
+    const std::string& kView = d.view;
     std::vector<uint8_t> bytes;
     if (!ren || !vfs.read(kScene, bytes)) {
         d.error = std::string(kScene) + " is not in the mounted data";
@@ -201,9 +210,9 @@ bool OtterList::open(const Vfs& vfs, SDL_Renderer* ren, const std::string& heade
     OtterHost& h = d.host;
     d.tplChoice = h.find(kView, "ChoiceGRP");
     d.tplAction = h.find(kView, "AdvanceGRP");
-    d.titleBig = h.find(kView, "TitleTxt");
+    d.titleBig = h.find(kView, d.titleNode);
     d.titleSmall = h.find(kView, "Header_Text");
-    d.menu = h.find(kView, "Menu");
+    d.menu = h.find(kView, d.menuNode);
     d.upGrp = h.find(kView, "UpArrowGrp");
     d.downGrp = h.find(kView, "DownArrowGRP");
     bool ok = d.tplChoice && d.tplAction && d.menu;
@@ -212,7 +221,7 @@ bool OtterList::open(const Vfs& vfs, SDL_Renderer* ren, const std::string& heade
         ok = ok && d.slotGrp[i];
     }
     if (!ok) {
-        d.error = "MediumOptions has not the controls the list needs (ChoiceGRP / AdvanceGRP / P1Slot1..11)";
+        d.error = d.view + " has not the controls the list needs (ChoiceGRP / AdvanceGRP / P1Slot1..11)";
         h.unloadScene();
         return false;
     }
@@ -359,7 +368,7 @@ void OtterList::draw(float originX, float originY, float scale) {
 void OtterList::drawNote(const std::string& utf8, float centreX, float y, uint32_t argb, float scale, bool plate) {
     Impl& d = *p_;
     if (!d.open || utf8.empty()) return;
-    d.gui.loadScene(kScene);
+    d.gui.loadScene(d.scene);
     const GbsFont* f = d.gui.fontNamed("Dialogue Text");
     if (!f) return;
     d.gui.setViewport(d.ox, d.oy, d.scale);
