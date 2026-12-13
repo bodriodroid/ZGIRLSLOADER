@@ -100,6 +100,7 @@ enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Le
 
 struct Options {
     std::vector<std::string> dirs;
+    std::string team1, team2;   // --team1 filia,cerebella: the partners of that side in the --fight match (smoke)
     std::string story, fight, lesson, lessonsList, challenge, csP2, smokePng, screen, character, cat, pal, zoom, exe, steamUser, steamPassEnv, steamCode, smokePhase, lang;
     int frame = 0, bg = -1, smokeFrames = 4, loadDelayMs = 0, smokeScale = 1, fixedDtMs = 0, smokeW = 640;   // smokeW: capture window width in logical units (No Limits Screen)
     bool steamAutostart = false, skipTitle = false, acceptNotice = false, smokeLoading = false, gallery = false, credits = false, contributors = false;
@@ -1189,6 +1190,8 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--challenge") o.challenge = val(i);   // "1" or "1:annie:2": challenge number [:player [:enemy number]] on the Play screen (smoke)
         else if (a == "--lessons") o.lessonsList = val(i);   // "tutorials" / "trials" / "challenges", optionally ":<chapter>": open that list (smoke)
         else if (a == "--lesson") o.lesson = val(i);   // "training/beginner/basicmovement.ini": start that tutorial / trial on the Play screen (smoke)
+        else if (a == "--team1") o.team1 = val(i);
+        else if (a == "--team2") o.team2 = val(i);
         else if (a == "--fight") o.fight = val(i);   // "annie:beowulf:new_meridian": start a match like the Character Select would (smoke)
         else if (a == "--cs-pal") o.csPal = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--cs-pick") o.csPick = val(i);
@@ -1641,6 +1644,18 @@ int main(int argc, char** argv) {
             from = c + 1;
         }
         w.resize(3);
+        for (int sd = 0; sd < 2; ++sd) {   // --team1 / --team2: partners as a comma list
+            const std::string& lst = sd == 0 ? opt.team1 : opt.team2;
+            if (lst.empty()) continue;
+            play::PlayScreen::TeamSetup ts;
+            for (size_t from = 0; from <= lst.size();) {
+                size_t c = lst.find(',', from);
+                if (c == std::string::npos) c = lst.size();
+                if (c > from) ts.mates.push_back(lst.substr(from, c - from));
+                from = c + 1;
+            }
+            app.play.setTeam(sd, std::move(ts));
+        }
         app.play.enterMatch(ren, std::getenv("ZDROID_PLAY_ARCADE") ? play::Mode::Arcade : (std::getenv("ZDROID_PLAY_TRAINING") ? play::Mode::Training : play::Mode::VsCpu), app.menu.rules(), w[0], w[1], w[2], "");
         app.screen = Screen::Play;
     }

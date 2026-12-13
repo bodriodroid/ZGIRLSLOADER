@@ -572,8 +572,8 @@ private:
         SDL_Texture* tex = nullptr;
         int w = 0, h = 0;
         std::string stamp;   // character + palette: rebuilt when it changes
-    } hudPortrait_[2];
-    const HudPortrait* hudPortrait(SDL_Renderer* r, int p);
+    } hudPortrait_[kSkins];   // by skin slot, so a tag does not rebuild the layers
+    const HudPortrait* hudPortrait(SDL_Renderer* r, int slot);
     void hudPortraitsReset();
     float trail_[2] = {1000, 1000};   // the red "recent damage" part of the health bar, in health units
     int trailHold_[2] = {0, 0};       // ticks the trail waits before it drains
@@ -581,6 +581,8 @@ private:
     int heldFrame_[kSkins] = {-1, -1, -1, -1, -1, -1};   // the last body frame of each side that could be drawn (see drawFoitView)
     bool artPtWarned_ = false;      // the missing-.art-pt toast was shown this session
     bool hudHurt_[2] = {false, false};  // the side has lost health since the round began: the game's bar goes from green to yellow for good
+    bool hudHurtM_[2][3] = {};          // the same per team member (the partners' bars change colour too)
+    int hudPoint_[2] = {0, 0};          // which member the HUD showed on the main bar last tick (a tag resets the trail)
     // the HUD view's own animations, played the way the game's HUD handler does: OnActivate sets every node's starting pose, the combo panel
     // comes in with P?_Combo_ShowAnim and leaves with P?_Combo_HideAnim (which first holds the last count for a second), a completed super
     // stock plays P?_SuperBar_Complete and a full meter loops P?_SuperMeter_FullGlow
@@ -729,8 +731,10 @@ private:
     void hudInit(SDL_Renderer* r);
     void hudReset();                           // new round: bars full
     void hudTick();                            // one sim tick: damage trail, combo panel slide
-    std::string hudKey(int i) const;           // "painwheel", "msfortune", ... (texture name part)
-    void hudPortraitFallback(SDL_Renderer* r, int p, float cx, float cy);
+    std::string hudKey(int i) const;           // "painwheel", "msfortune", ... (texture name part) of the side's point character
+    std::string hudKeyOf(int side, int member) const;   // the same for any team member
+    int hudPointMember(int side) const;        // member on the main bar (0 when the side plays alone)
+    void hudPortraitFallback(SDL_Renderer* r, int slot, bool left, float cx, float cy);
     void drawFps(Ui& ui);
     void drawPad(Ui& ui, SDL_Renderer* r);
     void drawDummy(Ui& ui, const fight::Fighter& f, Anim anim, int sx, int sy, double px, int player);

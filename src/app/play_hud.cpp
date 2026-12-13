@@ -23,6 +23,7 @@
 #include "palmod.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 
@@ -55,15 +56,24 @@ void cropBar(NodeState& st, int player, float a, float b) {
 
 }  // namespace
 
-std::string PlayScreen::hudKey(int i) const {
+int PlayScreen::hudPointMember(int side) const {
+    if (side < 0 || side > 1 || !foitMode_ || !foit_ || teamN_[side] <= 1) return 0;
+    return std::clamp(foit_->pointIndex(side), 0, teamN_[side] - 1);
+}
+
+std::string PlayScreen::hudKeyOf(int side, int member) const {
     std::string n;
-    if (i >= 0 && i < 2 && pick_[i] >= 0 && pick_[i] < static_cast<int>(roster_.size())) n = roster_[pick_[i]].name;
-    if (n.empty() && i >= 0 && i < 2) n = skin_[i].name;
+    if (side < 0 || side > 1) return n;
+    const int pick = member <= 0 ? pick_[side] : matePick_[side * 2 + member - 1];
+    if (pick >= 0 && pick < static_cast<int>(roster_.size())) n = roster_[pick].name;
+    if (n.empty()) n = skin_[mateSlot(side, member)].name;
     for (char& c : n) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
     return n;
 }
+
+std::string PlayScreen::hudKey(int i) const { return hudKeyOf(i, hudPointMember(i)); }
 
 void PlayScreen::hudInit(SDL_Renderer* r) {
     if (hudTried_) return;
@@ -98,6 +108,10 @@ void PlayScreen::hudReset() {
         hudComboHits_[i] = 0;
         hudStocks_[i] = std::clamp(st_.p[i].meter, 0, 5000) / 1000;
         hudFlash_[i] = hudSuperOn_[i] = false;
+        hudPoint_[i] = 0;
+        for (int k = 0; k < 3; ++k) {
+            hudHurtM_[i][k] = false;
+        }
     }
     hudAnimView_ = nullptr;   // the animations restart from OnActivate the next time the HUD is ticked / drawn
 }
@@ -110,11 +124,15 @@ void PlayScreen::hudAnimStart() {
     hudAnim_.bind(v);
     if (!v) return;
     hudAnim_.play("OnActivate");
-    hudAnim_.play("P1_OneFighterAnim");
-    hudAnim_.play("P2_OneFighterAnim");
+    // the plate over the unused sub-bar slots: a lone fighter covers both, a pair covers the third, a trio none
+    const char* cover[2][2] = {{"P1_OneFighterAnim", "P1_TwoFighterAnim"}, {"P2_OneFighterAnim", "P2_TwoFighterAnim"}};
+    for (int p = 0; p < 2; ++p) {
+        if (teamN_[p] <= 1) hudAnim_.play(cover[p][0]);
+        else if (teamN_[p] == 2) hudAnim_.play(cover[p][1]);
+    }
     hudAnim_.tick();
     hudAnim_.tick();
-    if (!hudAnim_.finished("P2_OneFighterAnim")) hudAnim_.tick();
+    if (!hudAnim_.finished("P2_OneFighterAnim") || !hudAnim_.finished("P2_TwoFighterAnim")) hudAnim_.tick();
     hudSeekRings();
     for (int p = 0; p < 2; ++p)
         if (hudStocks_[p] >= 5) hudAnim_.play(p == 0 ? "P1_SuperMeter_FullGlow" : "P2_SuperMeter_FullGlow");
@@ -151,6 +169,20 @@ void PlayScreen::hudSeekRings() {
 
 void PlayScreen::hudTick() {
     for (int i = 0; i < 2; ++i) {
+        // team: every member keeps its own "has been hurt" flag, and a tag hands the main bar to someone else - no damage trail follows it
+        if (foitMode_ && foit_ && teamN_[i] > 1) {
+            for (int k = 0; k < teamN_[i] && k < 3; ++k)
+                if (foit_->memberLife(i, k) < 0.999f) hudHurtM_[i][k] = true;
+            const int pt = hudPointMember(i);
+            if (pt != hudPoint_[i]) {
+                hudPoint_[i] = pt;
+                trail_[i] = static_cast<float>(std::clamp(st_.p[i].health, 0, 1000));
+                trailHold_[i] = 0;
+                hudLastHp_[i] = st_.p[i].health;
+                hudHurt_[i] = hudHurtM_[i][pt];
+            }
+            hudHurtM_[i][pt] = hudHurtM_[i][pt] || st_.p[i].health < 1000;
+        }
         const int hp = std::clamp(st_.p[i].health, 0, 1000);
         const float h = static_cast<float>(hp);
         if (hp > hudLastHp_[i]) {
@@ -230,16 +262,18 @@ void PlayScreen::hudPortraitsReset() {
 
 // The game keeps the big portraits as three 8-bit layers (character_<name>_colors|lines|shade.pcx) and paints them with the palette
 // of the colour the fighter was picked in; this does the same with the user's own files.  nullptr = the layers are not mounted.
-const PlayScreen::HudPortrait* PlayScreen::hudPortrait(SDL_Renderer* r, int p) {
-    if (!gd_ || !r || p < 0 || p > 1) return nullptr;
-    const Skin& sk = skin_[p];
+const PlayScreen::HudPortrait* PlayScreen::hudPortrait(SDL_Renderer* r, int slot) {
+    if (!gd_ || !r || slot < 0 || slot >= kSkins) return nullptr;
+    const Skin& sk = skin_[slot];
     const Palette& pal = sk.palette();
-    const std::string key = hudKey(p);
+    const int side = slot < 2 ? slot : (slot - 2) / 2;
+    const int member = slot < 2 ? 0 : (slot - 2) % 2 + 1;
+    const std::string key = hudKeyOf(side, member);
     if (key.empty() || pal.tones <= 0) return nullptr;
     uint32_t h = 2166136261u;
     for (uint8_t b : pal.rgb) h = (h ^ b) * 16777619u;
     const std::string stamp = key + "#" + std::to_string(h);
-    HudPortrait& hp = hudPortrait_[p];
+    HudPortrait& hp = hudPortrait_[slot];
     if (hp.stamp == stamp) return hp.tex ? &hp : nullptr;
     if (hp.tex) SDL_DestroyTexture(hp.tex);
     hp = HudPortrait{};
@@ -272,8 +306,8 @@ const PlayScreen::HudPortrait* PlayScreen::hudPortrait(SDL_Renderer* r, int p) {
 }
 
 // The fighter's own idle sprite, chest-up, where the big portrait goes (used when Textures/HUD is not mounted).
-void PlayScreen::hudPortraitFallback(SDL_Renderer* r, int p, float cx, float cy) {
-    Skin& sk = skin_[p];
+void PlayScreen::hudPortraitFallback(SDL_Renderer* r, int slot, bool left, float cx, float cy) {
+    Skin& sk = skin_[slot];
     if (!sk.hasMoves()) return;
     const fight::MoveSet& m = sk.moves();
     if (m.id.stand < 0) return;
@@ -289,7 +323,7 @@ void PlayScreen::hudPortraitFallback(SDL_Renderer* r, int p, float cx, float cy)
                         static_cast<int>(std::lround(132 * hud_.scale())), static_cast<int>(std::lround(112 * hud_.scale()))};
     SDL_RenderSetClipRect(r, &clip);
     sk.drawFrame(r, fi, static_cast<int>(std::lround(hud_.screenX(cx))), static_cast<int>(std::lround(hud_.screenY(feetCanvasY))),
-                 static_cast<double>(k * hud_.scale()), p == 0);
+                 static_cast<double>(k * hud_.scale()), left);
     SDL_RenderSetClipRect(r, nullptr);
 }
 
@@ -339,6 +373,35 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
         return nullptr;
     };
 
+    // team: who sits on the two sub-bars (the members that are not on the main bar, in team order) and whether the assist light is on
+    int partner[2][2] = {{-1, -1}, {-1, -1}};
+    bool assistReady[2] = {false, false};
+    float life[2][2] = {{0, 0}, {0, 0}}, red[2][2] = {{0, 0}, {0, 0}};
+    std::string partnerKey[2][2];
+    for (int sd = 0; sd < 2; ++sd) {
+        const int pt = hudPointMember(sd);
+        int slot = 0;
+        for (int k = 0; k < teamN_[sd] && slot < 2; ++k) {
+            if (k == pt) continue;
+            partner[sd][slot] = k;
+            partnerKey[sd][slot] = hudKeyOf(sd, k);
+            if (foit_ && foitMode_) {
+                life[sd][slot] = std::clamp(foit_->memberLife(sd, k), 0.0f, 1.0f);
+                red[sd][slot] = std::clamp(foit_->memberRedLife(sd, k), 0.0f, 1.0f - life[sd][slot]);
+                if (foit_->memberCanAssist(sd, k)) assistReady[sd] = true;
+            }
+            ++slot;
+        }
+    }
+    if (hudDemo_) {   // ZDROID_PLAY_HUDDEMO: both sides as a team of three, partners hurt to different degrees
+        for (int sd = 0; sd < 2; ++sd) {
+            partner[sd][0] = 1; partner[sd][1] = 2;
+            life[sd][0] = 0.8f; red[sd][0] = 0.1f; life[sd][1] = 0.35f; red[sd][1] = 0.25f;
+            assistReady[sd] = sd == 0;
+        }
+    }
+    auto teamOf = [&](int sd) { return hudDemo_ ? 3 : teamN_[sd]; };
+
     auto hook = [&](const GbsNode& n, NodeState& st) {
         const std::string& nm = n.name;
         if (nm == "Vingette") {   // the dark vignette of a super flash (both sides share it): in while either filmstrip is out
@@ -384,9 +447,56 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
         const std::string suf = nm.substr(3);
         const std::string pk = key[p];
 
-        if (suf == "Hammer" || startsWith(suf, "F2_") || startsWith(suf, "F3_") || suf == "F1_bloodbar2" || suf == "F1_HealthDivide" ||
-            suf == "Two_Fighters" || suf == "Gauge" || suf == "Stun_Glow" || suf == "Black_Cover") {
+        if (suf == "Hammer" || suf == "F1_bloodbar2" || suf == "F1_HealthDivide" || suf == "Gauge" || suf == "Stun_Glow" || suf == "Black_Cover") {
             st.hide = true;
+            return;
+        }
+        if (startsWith(suf, "F2_") || startsWith(suf, "F3_")) {   // the two sub-bars of the other team members
+            const int sl = suf[1] == '2' ? 0 : 1;
+            const int m = partner[p][sl];
+            if (m < 0) { st.hide = true; return; }
+            const std::string what = suf.substr(3);
+            const float lf = life[p][sl], rd = red[p][sl];
+            const bool down = lf <= 0.0f;
+            if (what == "energybar") {
+                const std::string tn = sl == 0 ? "Textures/HUD/Energy_Bar_Middle_Character01.png" : "Textures/HUD/Energy_Bar_Top_Character01.png";
+                if (hud_.texture(tn)) st.texName = tn;
+                cropBar(st, p, 0.0f, lf);
+                st.fallback = hudDemo_ || hudHurtM_[p][m] ? Col{236, 190, 40, 255} : Col{64, 184, 72, 255};
+            } else if (what == "bloodbar") {   // the recoverable (red) life a partner wins back while it waits
+                cropBar(st, p, lf, lf + rd);
+                st.fallback = Col{210, 60, 40, 255};
+            } else if (what == "blackbar") {
+                cropBar(st, p, lf + rd, 1.0f);
+                st.fallback = Col{6, 6, 9, 255};
+            } else if (what == "eyeportrait") {
+                const std::string tn = "Textures/HUD/eyes_" + partnerKey[p][sl] + "01.png";
+                if (hud_.texture(tn)) {
+                    st.texName = tn;
+                } else {   // no eyes art: the fighter's name in the sub-bar's colour
+                    st.hide = true;
+                    if (hudFont && !partnerKey[p][sl].empty()) {
+                        std::string txt = partnerKey[p][sl];
+                        for (char& c : txt) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                        hud_.drawLine(*hudFont, txt, bx[p] + n.x, by[p] + n.y - 7, down ? Col{140, 120, 120, 255} : Col{222, 218, 200, 255}, 0.5f);
+                    }
+                }
+                if (down) st.tint = Col{110, 110, 110, 255};
+            }
+            return;
+        }
+        if (suf == "Assist") {   // the light under the portrait: a partner can be called in
+            if (teamOf(p) <= 1) { st.hide = true; return; }
+            st.fallback = assistReady[p] ? Col{70, 220, 90, 255} : Col{60, 60, 66, 255};
+            if (!assistReady[p]) st.alpha = 0.35f;
+            return;
+        }
+        if (suf == "Two_Fighters") {   // a pair of fighters: P?_TwoFighterAnim drops this plate over the third sub-bar slot
+            if (teamOf(p) != 2) { st.hide = true; return; }
+            if (const GbsKey* k = restKey(p == 0 ? "P1_TwoFighterAnim" : "P2_TwoFighterAnim", n.id)) {
+                st.forceBox = true;
+                st.forceX = k->x; st.forceY = k->y; st.forceW = k->w; st.forceH = k->h;
+            }
             return;
         }
         if (startsWith(suf, "SuperBar_") && suf.size() == 10) {  // the ring of one stock (SuperBar_0 is the groove, always there)
@@ -426,7 +536,9 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
         if (suf == "name") {
             st.texName = "Textures/HUD/name_" + nameKey[p] + ".png";
             if (!hud_.texture(st.texName) && nameFont) {
-                const std::string txt = playerName(p);
+                std::string txt = key[p];
+                for (char& c : txt) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                if (txt.empty()) txt = playerName(p);
                 const float sc2 = 0.62f;
                 const float w = hud_.textWidth(*nameFont, txt, sc2);
                 hud_.fillRect(bx[p] + n.x + 2, by[p] + n.y + 8, n.w - 4, 22, Col{14, 14, 18, 220});
@@ -447,6 +559,7 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
             return;
         }
         if (suf == "One_Fighter") {  // single fighter per side: the game's own P?_OneFighterAnim drops this plate over the two sub-bar slots
+            if (teamOf(p) > 1) { st.hide = true; return; }
             if (const GbsKey* k = restKey(p == 0 ? "P1_OneFighterAnim" : "P2_OneFighterAnim", n.id)) {
                 st.forceBox = true;
                 st.forceX = k->x; st.forceY = k->y; st.forceW = k->w; st.forceH = k->h;
@@ -457,14 +570,14 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
             const std::string tn = "Textures/HUD/character_" + pk + "01.png";
             if (hud_.texture(tn)) {
                 st.texName = tn;
-            } else if (const HudPortrait* hp = hudPortrait(r, p)) {   // the palettized layers, painted in the picked colour
+            } else if (const HudPortrait* hp = hudPortrait(r, mateSlot(p, hudPointMember(p)))) {   // the palettized layers, painted in the picked colour
                 st.rawTex = hp->tex;
                 st.rawW = hp->w;
                 st.rawH = hp->h;
                 st.rawCover = false;
             } else {
                 st.hide = true;
-                hudPortraitFallback(r, p, bx[p] + (p == 0 ? 96.0f : 466.0f), by[p] + 84.0f);
+                hudPortraitFallback(r, mateSlot(p, hudPointMember(p)), p == 0, bx[p] + (p == 0 ? 96.0f : 466.0f), by[p] + 84.0f);
             }
             return;
         }

@@ -1443,6 +1443,7 @@ void PlayScreen::finishLoad() {
         if (n < teamN_[sd]) std::printf("[play] side %d: team of %d, only %d loaded\n", sd + 1, teamN_[sd], n);
         teamN_[sd] = n;
     }
+    if (teamN_[0] > 1 || teamN_[1] > 1) std::printf("[play] teams: side 1 = %d fighter(s), side 2 = %d\n", teamN_[0], teamN_[1]);
     duel_ = fight::DuelContent{};
     if (duelMode_) {
         duel_.ms[0] = &skin_[0].moves();
