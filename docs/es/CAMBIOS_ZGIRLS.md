@@ -308,6 +308,29 @@ skull02_1/2 (New Meridian) · skull03_1/2 (Medici) · skull_maple_1/2 · skull01
   Los `.pal` generados salen de datos del juego: **no van en el repositorio ni en zips públicos**, solo el generador. Documentado en `docs/MODS.md`.
 - Android: `versionCode 12`, `versionName 0.8-zgirls-Dev_Nov-11`.
 
+## Build 0.0.0.6-Dev - Modo de pelea con equipos de 2 y 3 personajes (relevo, asistencias, medidor compartido)
+
+- **Versión** `0.0.0.6-Dev` (`versionCode 29`).
+- **Equipos en el motor (`.foit`).** Hasta 3 personajes por lado; los que esperan se quedan en `Offscreen_Idle_Loop` y solo leen el mando de su lado cuando el guion del propio personaje lo pide. El **relevo** (`MP+MK` llama al primer compañero, `HP+HK` al segundo) y
+  las **asistencias** (`LP+MK` / `3P` al primero, `MP+HK` / `3K` al segundo) las resuelven los guiones del juego; el motor solo hace lo que el `.exe` deja al motor: intercambiar `ISPOINT` / `TEAMPOS` al pedir `TAGTO`, y en una asistencia
+  **inyectar el mando del movimiento elegido** en el compañero. La lista de movimientos sale del propio `.foit` (cabecera con la bandera 8: nombre de la clave de texto + comando por movimiento; `foit::MoveRecord`, `foit::readMoveList`),
+  así que `Assist <nombre>` de los guiones de historia se resuelve a un movimiento real (`rt::findAssistMove`, `rt::synthesizeCommand`).
+  La cámara de equipos se simula (centro entre los dos puntos, borde de pantalla = `CAMEDGEL/R`) para que la asistencia entre por el borde de la pantalla y no por el del escenario.
+  **El medidor de súper es del equipo**: cada tick lo que cada miembro ganó o gastó va a una bolsa común y todas las barras se igualan (`rt::teamMeter`; el estado de guardado pasa a la versión 6).
+  Verificado con la herramienta `zdroid_foitduel` (Annie + Filia): el relevo cambia el punto, la asistencia hace el movimiento (Annie `CrescentCut`), el medidor pasa de un personaje a otro, `--synctest` y `--rollback` sin divergencias.
+- **Pantalla de combate.** Cada miembro tiene su propia piel (textura / paleta / sombra / precarga); los que esperan no se dibujan. **HUD** (`InGame.gbs`): la barra principal sigue al punto (nombre, moneda, retrato), las barras
+  `F2` / `F3` de los compañeros (vida, vida roja recuperable, ojos `eyes_<nombre>01.png` o su nombre), la **luz de asistencia** (`P?_Assist`, encendida cuando algún compañero puede entrar) y las placas
+  `One_Fighter` / `Two_Fighters` según el tamaño del equipo (las animaciones del propio juego). El orden de las barras sigue a los botones: `F2` es el que llama el primer botón de relevo.
+- **Menú.** Character Select con el paso de tamaño (1 / 2 / 3) de la propia escena: el primer luchador va con el escenario y cada extra es otra pasada del selector (sin repetir personaje; la casilla de dado elige uno libre; Atrás deshace de uno en uno).
+  Jugador 2 elige su propio tamaño. Arcade: el rival trae tantos luchadores como el equipo del jugador. **Botones táctiles `T2` / `T3`** (relevo) aparecen solos cuando el equipo es de 2 / 3 (las asistencias son los botones `3P` / `3K` que ya tenía el mando).
+  La CPU **releva** a un punto vencido (si un compañero está mejor) y **llama asistencias** de vez en cuando con los mismos acordes que un jugador.
+- **Historia.** Los equipos de los guiones de combate (`FightRequest.team1/team2`) ya llegan al combate: compañeros, `Color`, `Assist`, `StartingHealthByPercent` y `StartingSuper`.
+- **Opciones dentro del combate con el OtterUI real.** *Pausa -> Help & Options* y *Developer Options* son la lista del propio juego (`InGame.gbs` `MediumOptions1P` por el runtime de OtterUI, `OtterList` con `Spec`), no un dibujo a mano; si falta el módulo o la escena, queda la página de antes.
+- **Aviso de fotosensibilidad** ya se dibuja desde `FrontCredits.gbs` (`PhotosensativeWarning`).
+- **Probado aquí (sin pantalla ni teléfono):** 37/37 tests (`zdroid_foitassist_tests` nuevo), capturas headless de un 2 vs 2 (Annie + Filia), del HUD de 3 luchadores y de las dos páginas de opciones. **Sin probar:** los botones táctiles `T2` / `T3` en un teléfono,
+  la IA de relevo / asistencia en una partida larga, el selector de equipos con mando / teclado de principio a fin, y los combates de historia con equipos (aquí faltan las imágenes de `story_art`). Del reparto solo tengo a Annie y Filia completos.
+- Pendiente: Survival, Replay Theater, galería de arte, voces, 3D de escenarios, barra de aturdimiento (Stun), roster ampliado.
+
 ## Build 0.0.0.5-Dev - Modo Historia: rivales y retratos correctos, y la música empieza desde el principio
 
 - **Versión** `0.0.0.5-Dev` (`versionCode 28`).
