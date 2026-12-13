@@ -11,7 +11,7 @@ namespace {
 
 // Slots of the engine's object record the adapter reads (see docs/RE_NOTES.md).
 constexpr int kSlotPlayerNum = 25;
-constexpr int kSlotTeamPos = 26, kSlotIsPoint = 27;
+constexpr int kSlotTeamPos = 26, kSlotIsPoint = 27, kSlotAssistOk = 28;
 constexpr int kSlotFacing = 56;
 constexpr int kSlotHitStun = 53;
 constexpr int kSlotLife = 64;
@@ -343,7 +343,16 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
         v.ch = o->ch;
         v.side = sideOfObject(o);
         v.body = o->leader == o;
-        if (teams_ && v.body && o->y < -2000.0f) continue;   // a partner waiting offscreen
+        if (teams_) {
+            const rt::Object* lead = o->leader ? o->leader : o;
+            for (int k = 0; k < n_[v.side]; ++k)
+                if (mem_[v.side][k].get() == lead) {
+                    v.member = k;
+                    v.point = k == pointIndex(v.side);
+                    break;
+                }
+            if (v.body && !v.point && memberWaiting(v.side, v.member)) continue;   // a partner waiting offscreen
+        }
         v.frame = (o->frame > 0 && static_cast<size_t>(o->frame) <= o->ch->frames.size()) ? o->frame - 1 : -1;
         v.x = o->x;
         v.y = o->y;
@@ -356,9 +365,21 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
     }
 }
 
-void FoitDuel::lookahead(int side, std::vector<uint16_t>& out, int maxFrames) const {
+bool FoitDuel::memberWaiting(int side, int idx) const {
+    const rt::Object& o = *mem_[side & 1][idx];
+    if (o.slots[kSlotIsPoint] != 0) return false;
+    if (!o.def || o.state < 0 || static_cast<size_t>(o.state) >= o.def->states.size()) return false;
+    return o.def->states[static_cast<size_t>(o.state)].name.compare(0, 10, "Offscreen_") == 0;
+}
+
+bool FoitDuel::memberCanAssist(int side, int idx) const {
+    const rt::Object& o = *mem_[side & 1][idx];
+    return o.slots[kSlotAssistOk] != 0;
+}
+
+void FoitDuel::lookahead(int side, std::vector<uint16_t>& out, int maxFrames, int member) const {
     out.clear();
-    const rt::Object& o = body(side);
+    const rt::Object& o = (member >= 0 && member < n_[side & 1]) ? *mem_[side & 1][member] : body(side);
     int state = o.state;
     int node = o.nodeIdx;
     for (int hops = 0; hops < 3 && static_cast<int>(out.size()) < maxFrames; ++hops) {

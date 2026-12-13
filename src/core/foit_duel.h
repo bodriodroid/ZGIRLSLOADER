@@ -65,6 +65,8 @@ struct FoitDuelConfig {
 struct FoitView {
     const foit::Character* ch = nullptr;
     int side = 0;          // 0 / 1: the fighter that owns it
+    int member = 0;        // which member of the team owns it (the character order the match was set up with, 0 = the first)
+    bool point = true;     // the owner is the point character (always true without teams)
     bool body = false;     // the fighter's own body (false: a spawned child - projectile, effect, assist ...)
     int frame = -1;        // index into ch->frames; -1 = nothing to draw
     float x = 0, y = 0;    // stage units, y up (0 = floor)
@@ -156,7 +158,12 @@ public:
     // Everything on screen, the two bodies first.  Fills `out` (cleared first).
     void views(std::vector<FoitView>& out) const;
     // Frame indexes the fighter will want soon (rest of its current state, then the state after it): for the texture prefetch.
-    void lookahead(int side, std::vector<uint16_t>& out, int maxFrames) const;
+    // `member` < 0 = the point character, else that team member (a partner that is coming in or doing its assist).
+    void lookahead(int side, std::vector<uint16_t>& out, int maxFrames, int member = -1) const;
+    // True while a team member waits offscreen for a call (nothing of it is drawn).
+    bool memberWaiting(int side, int idx) const;
+    // The slot of the member's assist light: true when the partner can be called now (CALLED / ASSISTOK of the script).
+    bool memberCanAssist(int side, int idx) const;
     // Presentation events raised by the last step (hit sparks, node effects, phase changes); replaced by every step.
     const std::vector<rt::Event>& events() const { return events_; }
     // Hits the last step connected / blocked (for the hit flash / shake the HUD does).

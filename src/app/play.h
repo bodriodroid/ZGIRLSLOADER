@@ -16,6 +16,7 @@
 #include <SDL.h>
 
 
+#include <array>
 #include <future>
 #include <memory>
 #include <string>
@@ -314,6 +315,15 @@ public:
     // p1PalPath: real path of the colours picked for P1 ("" = the player-number default).
     void enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, const std::string& p1, const std::string& p2, const std::string& stage,
                     const std::string& p1PalPath, const std::string& p2PalPath = {});
+    // Teams: the second and third character of a side (character ids, colours = real palette paths, assist move names; the lists run
+    // parallel and may be shorter: missing colours / assists are the defaults).  Call before enterMatch / enterStory, which take it; a side
+    // that is not given any is a team of one - except the CPU's side, which gets as many random fighters as the player's team has.
+    struct TeamSetup {
+        std::vector<std::string> mates, pals;
+        std::vector<std::string> assists;   // [0] = the point character's own assist move, [1..] = the partners'
+    };
+    void setTeam(int side, TeamSetup t) { teamReq_[side & 1] = std::move(t); teamGiven_[side & 1] = true; }
+    int teamSize(int side) const { return teamN_[side & 1]; }
     // True once after the player left a match (Back, or Characters on the result screen): the viewer returns to the menu.
     bool takeExit() {
         const bool e = exitToMenu_;
@@ -389,7 +399,16 @@ private:
     fight::MatchState st_{};
     std::unique_ptr<fight::LocalSession> sess_;
     Phase phase_ = Phase::Select;
-    Skin skin_[2];
+    // The fighters' sprites: 0 / 1 = the first character of each side (the point at the start), 2 + 2 * side + k - 1 = its k-th partner.
+    static constexpr int kSkins = 6;
+    static int mateSlot(int side, int member) { return member <= 0 ? side : 2 + 2 * side + (member - 1); }
+    Skin skin_[kSkins];
+    int matePick_[4] = {-1, -1, -1, -1};   // roster index of each partner (side * 2 + k - 1)
+    std::string matePalPath_[4];
+    int teamN_[2] = {1, 1};                // characters per side in the match being played
+    TeamSetup teamReq_[2];                 // what setTeam handed over for the next match
+    bool teamGiven_[2] = {false, false};
+    std::vector<std::string> assistName_[2];   // the assist move picked for each member of a side ("" = the character's first)
     // ---- loading: the stage first, then the fighters' data, then their sprites (worker threads decode, this thread uploads a few
     // ms per frame, so the loading screen keeps animating).
     struct WarmResult {
@@ -404,7 +423,7 @@ private:
         std::future<bool> bg3;          //    and the stage's 3D scene (meshes + textures), when the stage has one
         Stage3DGfx::Cpu cpu3;
         std::string err3;
-        std::future<bool> skin[2];      // 2. the fighters' .foit / .art / palette, started once the stage is in
+        std::future<bool> skin[kSkins]; // 2. the fighters' .foit / .art / palette, started once the stage is in
         std::future<int> music;         //    the stage theme decoded beside them (MusicPlayer::load)
         DdsImage bgImg;
         std::string key, bgLevel, bgFile;
@@ -500,7 +519,7 @@ private:
     int superDemoTick_ = 0;
     void superFxTick();            // after every tick: reads the world's SUPERFLASH / SUPERSHADOWS and moves the timeline on
     const fx::FxTuning& fxTuning() const { return fxr_.ready() ? fxr_.tuning() : neutralTun_; }
-    bool superGpu() const { return skin_[0].gpuActive() || skin_[1].gpuActive(); }
+    bool superGpu() const { return skin_[0].gpuActive() || skin_[1].gpuActive(); }   // the point characters decide
     void applySuperToSkin(Skin& sk, const fight::FoitView& v);   // screen effect / tint / outline of one object, before it is drawn
     void clearSuperOnSkins();
     void superBackdropPass(SDL_Renderer* r);   // right after the stage: darkens it (and tints it on the GPU route)
@@ -559,7 +578,7 @@ private:
     float trail_[2] = {1000, 1000};   // the red "recent damage" part of the health bar, in health units
     int trailHold_[2] = {0, 0};       // ticks the trail waits before it drains
     int hudLastHp_[2] = {1000, 1000};
-    int heldFrame_[2] = {-1, -1};   // the last body frame of each side that could be drawn (see drawFoitView)
+    int heldFrame_[kSkins] = {-1, -1, -1, -1, -1, -1};   // the last body frame of each side that could be drawn (see drawFoitView)
     bool artPtWarned_ = false;      // the missing-.art-pt toast was shown this session
     bool hudHurt_[2] = {false, false};  // the side has lost health since the round began: the game's bar goes from green to yellow for good
     // the HUD view's own animations, played the way the game's HUD handler does: OnActivate sets every node's starting pose, the combo panel
@@ -616,8 +635,11 @@ private:
     int devSel_ = 0, devScroll_ = 0;
     void drawDev(Ui& ui, SDL_Renderer* r);
     // worker-thread job shared by the loading screen and the fight's look-ahead: every image slot of the listed (player, frame)
-    static std::vector<WarmResult> decodeItems(const Skin* a, const Skin* b, const std::vector<std::pair<int, uint16_t>>& items, bool mirror0 = false,
-                                               bool mirror1 = true);
+    static std::vector<WarmResult> decodeItems(const std::array<const Skin*, kSkins>& skins, const std::vector<std::pair<int, uint16_t>>& items,
+                                               const std::array<bool, kSkins>& mirror);
+    // the skin that draws what a view shows (the sprites of its own character), and its index in skin_
+    void resolveTeams(bool cpuSide1);
+    int skinSlotOf(const fight::FoitView& v) const { return mateSlot(v.side, v.member); }
 
     // ---- overlay menus (play_menu.cpp)
     Overlay overlay_ = Overlay::None;

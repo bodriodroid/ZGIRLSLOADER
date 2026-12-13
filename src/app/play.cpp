@@ -762,7 +762,8 @@ void PlayScreen::applyDevToSkins(SDL_Renderer* r) {
     const double phys = std::max(0.1, static_cast<double>(std::min(sx, sy))) * dev_.renderScale;
     spritePx_ = 0.52 * phys;
     const int level = dev_.spriteLevel(spritePx_);
-    for (Skin& sk : skin_) sk.configure(r, level, dev_.smooth, dev_.spriteCacheBytes);
+    for (int i = 0; i < kSkins; ++i)   // a partner shows up now and then: a third of the budget
+        skin_[i].configure(r, level, dev_.smooth, i < 2 ? dev_.spriteCacheBytes : std::max<size_t>(dev_.spriteCacheBytes / 3, 16u << 20));
     for (Skin& sk : skin_) sk.setLight(r, dev_.lighting ? &fighterLight_ : nullptr);
 }
 
@@ -843,6 +844,49 @@ int PlayScreen::findFighter(const std::string& name) const {
     return -1;
 }
 
+// Turns what setTeam handed over (and the picks) into the teams of the match that starts now: partners are looked up in the roster
+// (duplicates of a character already on the side are dropped), and the CPU's side - or any side nobody filled - gets random fighters up
+// to the size of the other side.
+void PlayScreen::resolveTeams(bool cpuSide1) {
+    for (int sd = 0; sd < 2; ++sd) {
+        teamN_[sd] = 1;
+        assistName_[sd].clear();
+        for (int k = 0; k < 2; ++k) {
+            matePick_[sd * 2 + k] = -1;
+            matePalPath_[sd * 2 + k].clear();
+        }
+        if (!teamGiven_[sd]) continue;
+        const TeamSetup& t = teamReq_[sd];
+        assistName_[sd] = t.assists;
+        std::vector<int> used{pick_[sd]};
+        for (size_t k = 0; k < t.mates.size() && teamN_[sd] < 3; ++k) {
+            const int idx = findFighter(t.mates[k]);
+            if (idx < 0 || std::find(used.begin(), used.end(), idx) != used.end()) continue;
+            used.push_back(idx);
+            matePick_[sd * 2 + teamN_[sd] - 1] = idx;
+            if (k < t.pals.size()) matePalPath_[sd * 2 + teamN_[sd] - 1] = t.pals[k];
+            ++teamN_[sd];
+        }
+    }
+    // the side the CPU plays: as many fighters as the other side has, taken at random from what is left
+    const int cpuSide = cpuSide1 ? 1 : -1;
+    if (cpuSide >= 0 && teamN_[cpuSide] < teamN_[1 - cpuSide] && roster_.size() > 1) {
+        std::vector<int> used{pick_[cpuSide]};
+        for (int k = 0; k < 2; ++k)
+            if (matePick_[cpuSide * 2 + k] >= 0) used.push_back(matePick_[cpuSide * 2 + k]);
+        while (teamN_[cpuSide] < teamN_[1 - cpuSide] && used.size() < roster_.size()) {
+            const int idx = std::rand() % static_cast<int>(roster_.size());
+            if (std::find(used.begin(), used.end(), idx) != used.end()) continue;
+            used.push_back(idx);
+            matePick_[cpuSide * 2 + teamN_[cpuSide] - 1] = idx;
+            matePalPath_[cpuSide * 2 + teamN_[cpuSide] - 1].clear();
+            ++teamN_[cpuSide];
+        }
+    }
+    teamGiven_[0] = teamGiven_[1] = false;
+    teamReq_[0] = teamReq_[1] = TeamSetup{};
+}
+
 void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, const std::string& p1, const std::string& p2,
                             const std::string& stage, const std::string& p1PalPath, const std::string& p2PalPath) {
     if (r) ren_ = r;
@@ -865,6 +909,7 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
     pick_[1] = b;
     palPath_[0] = p1PalPath;
     palPath_[1] = p2PalPath;
+    resolveTeams(cpu_[1]);
     if (arcadeMode_) {   // the ladder picks every opponent and stage from here on
         beginArcade(rules);
         return;
@@ -934,6 +979,7 @@ void PlayScreen::enterStory(SDL_Renderer* r, const std::string& p1, const std::s
     // fighter (a Filia palette on Parasoul came out blue and blonde), so both sides start from their default colours
     palPath_[0].clear();
     palPath_[1].clear();
+    resolveTeams(true);
     if (!p1.empty() && a < 0) std::printf("[play] story: fighter '%s' is not in the mounted data\n", p1.c_str());
     if (!p2.empty() && b < 0) std::printf("[play] story: fighter '%s' is not in the mounted data\n", p2.c_str());
     stageAsked_ = level;
@@ -970,6 +1016,23 @@ void PlayScreen::startArcadeFight() {
     if (b < 0 && !roster_.empty()) b = std::rand() % static_cast<int>(roster_.size());
     if (b >= 0) pick_[1] = b;
     palPath_[1].clear();
+    {   // the opponent brings as many fighters as the player's team has
+        for (int k = 0; k < 2; ++k) {
+            matePick_[2 + k] = -1;
+            matePalPath_[2 + k].clear();
+        }
+        teamN_[1] = 1;
+        std::vector<int> used{pick_[1], pick_[0]};
+        for (int k = 0; k < 2; ++k)
+            if (matePick_[k] >= 0) used.push_back(matePick_[k]);
+        while (teamN_[1] < teamN_[0] && used.size() < roster_.size()) {
+            const int idx = std::rand() % static_cast<int>(roster_.size());
+            if (std::find(used.begin(), used.end(), idx) != used.end()) continue;
+            used.push_back(idx);
+            matePick_[2 + teamN_[1] - 1] = idx;
+            ++teamN_[1];
+        }
+    }
     difficulty_ = std::clamp(f.difficulty, 0, 2);
     roundsToWin_ = std::clamp(((f.rounds > 0 ? f.rounds : arcadeRounds_) + 1) / 2, 1, 4);
     int si = f.stage.empty() ? -1 : levelIndexFor(f.stage);
@@ -1010,7 +1073,10 @@ std::string PlayScreen::loadKey() const {
     // what the Developer Options change about the loaded data (stage picture, sprite level / filter) is part of the key: a rematch
     // reuses the loaded fighters only while those are the same
     const devopt::Settings d = devopt::resolve([](const char* k) { return devGet(k); });
-    return std::to_string(pick_[0]) + "|" + palPath_[0] + "|" + std::to_string(pick_[1]) + "|" + palPath_[1] + "|" +
+    std::string team;
+    for (int sd = 0; sd < 2; ++sd)
+        for (int k = 1; k < teamN_[sd]; ++k) team += "+" + std::to_string(matePick_[sd * 2 + k - 1]) + matePalPath_[sd * 2 + k - 1];
+    return std::to_string(pick_[0]) + "|" + palPath_[0] + "|" + std::to_string(pick_[1]) + "|" + palPath_[1] + "|" + team + "|" +
            std::to_string(stageIdx_) + "|" + std::to_string(static_cast<int>(d.stage)) + std::to_string(static_cast<int>(d.upscale)) +
            std::to_string(d.spriteMinLevel) + (d.spriteFullSize ? "F" : "a") + (d.smooth ? "s" : "p") + std::to_string(static_cast<int>(d.preload)) +
            std::to_string(static_cast<int>(d.renderScale * 100));
@@ -1055,11 +1121,12 @@ double findCenterLine(const DdsImage& img) {
 }
 }  // namespace
 
-std::vector<PlayScreen::WarmResult> PlayScreen::decodeItems(const Skin* a, const Skin* b, const std::vector<std::pair<int, uint16_t>>& items,
-                                                            bool mirror0, bool mirror1) {
+std::vector<PlayScreen::WarmResult> PlayScreen::decodeItems(const std::array<const Skin*, kSkins>& skins, const std::vector<std::pair<int, uint16_t>>& items,
+                                                            const std::array<bool, kSkins>& mirror) {
     std::vector<WarmResult> out;
     for (const auto& it : items) {
-        const Skin* sk = it.first == 0 ? a : b;
+        if (it.first < 0 || it.first >= kSkins || !skins[static_cast<size_t>(it.first)]) continue;
+        const Skin* sk = skins[static_cast<size_t>(it.first)];
         const foit::Frame* fr = sk->moves().frame(it.second);
         if (!fr) continue;
         for (int slot = 0; slot < foit::kSlots; ++slot) {
@@ -1068,7 +1135,7 @@ std::vector<PlayScreen::WarmResult> PlayScreen::decodeItems(const Skin* a, const
             w.player = it.first;
             w.frame = it.second;
             w.slot = slot;
-            w.d = sk->decode(it.second, slot, it.first == 0 ? mirror0 : mirror1);
+            w.d = sk->decode(it.second, slot, mirror[static_cast<size_t>(it.first)]);
             out.push_back(std::move(w));
         }
     }
@@ -1088,7 +1155,7 @@ void PlayScreen::beginLoad(const std::string& key) {
         const LevelInfo* lv0 = (stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size())) ? &levels_[stageIdx_] : nullptr;
         fighterLight_ = lv0 ? FighterLight::fromLevel(*lv0) : FighterLight{};
     }
-    for (int i = 0; i < 2; ++i) skin_[i].reset(ren_);
+    for (Skin& sk : skin_) sk.reset(ren_);
     applyDevToSkins(ren_);
     bg_.reset(ren_);
     stage3d_.reset(ren_);
@@ -1256,15 +1323,18 @@ void PlayScreen::updateLoading(int dtMs) {
             bgCenterU_ = j.bgPano ? 0.5 : findCenterLine(j.bgImg);   // the panorama is the whole stage: its middle is the stage's middle
         }
         j.bgImg = DdsImage{};
-        for (int i = 0; i < 2; ++i) {
-            if (!gd_ || pick_[i] < 0 || pick_[i] >= static_cast<int>(roster_.size())) continue;
+        for (int i = 0; i < kSkins; ++i) {
+            const int side = i < 2 ? i : (i - 2) / 2;
+            const int pk = i < 2 ? pick_[i] : matePick_[i - 2];
+            if (i >= 2 && (i - 2) % 2 + 2 > teamN_[side]) continue;   // not part of this match
+            if (!gd_ || pk < 0 || pk >= static_cast<int>(roster_.size())) continue;
             Skin* sk = &skin_[i];
             const GameData* gd = gd_;
-            const CharacterAssets ca = roster_[pick_[i]];
-            const std::string pal = palPath_[i];
-            j.skin[i] = std::async(std::launch::async, [sk, gd, ca, pal, i]() {
+            const CharacterAssets ca = roster_[pk];
+            const std::string pal = i < 2 ? palPath_[i] : matePalPath_[i - 2];
+            j.skin[i] = std::async(std::launch::async, [sk, gd, ca, pal, side]() {
                 std::string e;
-                const bool ok = sk->loadData(*gd, ca, i, &e, pal);
+                const bool ok = sk->loadData(*gd, ca, side, &e, pal);
                 if (!ok) std::printf("[play] %s: %s\n", ca.name.c_str(), e.c_str());
                 return ok;
             });
@@ -1272,7 +1342,9 @@ void PlayScreen::updateLoading(int dtMs) {
     }
 
     // ---- 2. the fighters' data is in: plan which frames become textures before the first tick
-    if (j.skinsStarted && !j.collected && ready(j.skin[0]) && ready(j.skin[1]) && (!j.music.valid() || j.music.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+    bool skinsReady = true;
+    for (auto& f : j.skin) skinsReady = skinsReady && ready(f);
+    if (j.skinsStarted && !j.collected && skinsReady && (!j.music.valid() || j.music.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
         j.collected = true;
         for (auto& f : j.skin) if (f.valid()) f.get();
         if (j.music.valid()) j.music.get();
@@ -1320,10 +1392,15 @@ void PlayScreen::updateLoading(int dtMs) {
             const size_t n = std::min<size_t>(6, j.warm.size() - j.warmNext);
             std::vector<std::pair<int, uint16_t>> items(j.warm.begin() + static_cast<long>(j.warmNext), j.warm.begin() + static_cast<long>(j.warmNext + n));
             j.warmNext += n;
-            const Skin *s0 = &skin_[0], *s1 = &skin_[1];
+            std::array<const Skin*, kSkins> sk{};
+            std::array<bool, kSkins> mir{};
+            for (int q = 0; q < kSkins; ++q) {
+                sk[static_cast<size_t>(q)] = &skin_[q];
+                mir[static_cast<size_t>(q)] = (q < 2 ? q : (q - 2) / 2) == 1;   // they start facing each other
+            }
             LoadJob::Inflight b;
             b.items = n;
-            b.f = std::async(std::launch::async, [s0, s1, items]() { return decodeItems(s0, s1, items, false, true); });   // they start facing each other
+            b.f = std::async(std::launch::async, [sk, items, mir]() { return decodeItems(sk, items, mir); });
             j.inflight.push_back(std::move(b));
         }
         for (size_t i = 0; i < j.inflight.size();) {
@@ -1360,6 +1437,12 @@ void PlayScreen::finishLoad() {
     }
     const LevelInfo* lv = (stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size())) ? &levels_[stageIdx_] : nullptr;
     duelMode_ = skin_[0].hasMoves() && skin_[1].hasMoves();
+    for (int sd = 0; sd < 2; ++sd) {   // a partner whose data did not load (and every one after it) is not part of the match
+        int n = 1;
+        while (n < teamN_[sd] && skin_[mateSlot(sd, n)].hasMoves() && skin_[mateSlot(sd, n)].moves().characterPtr()) ++n;
+        if (n < teamN_[sd]) std::printf("[play] side %d: team of %d, only %d loaded\n", sd + 1, teamN_[sd], n);
+        teamN_[sd] = n;
+    }
     duel_ = fight::DuelContent{};
     if (duelMode_) {
         duel_.ms[0] = &skin_[0].moves();
@@ -1685,7 +1768,7 @@ void PlayScreen::palFxTick() {
 
 // The wash of a body for the CPU route: the character's palette gives the "PAL n" colours (band n, middle tone).
 void PlayScreen::applyPalFxToSkin(Skin& sk, const fight::FoitView& v) {
-    if (!v.body || palfxLib_.size() == 0 || !palfx_[v.side].any()) {
+    if (!v.body || !v.point || palfxLib_.size() == 0 || !palfx_[v.side].any()) {
         sk.setWash(1, 1, 1, 0);
         return;
     }
@@ -1772,6 +1855,13 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
         c.ch[i] = skin_[i].moves().characterPtr();
         if (!c.ch[i]) return false;
     }
+    for (int sd = 0; sd < 2; ++sd)
+        for (int k = 1; k < teamN_[sd] && k <= 2; ++k) {
+            c.mate[sd][k - 1] = skin_[mateSlot(sd, k)].moves().characterPtr();
+            if (!c.mate[sd][k - 1]) return false;
+        }
+    for (int sd = 0; sd < 2; ++sd)
+        for (int k = 0; k < 3 && k < static_cast<int>(assistName_[sd].size()); ++k) c.assist[sd][k] = assistName_[sd][static_cast<size_t>(k)];
     c.startX[0] = static_cast<float>(lv ? lv->start1 - lv->centre() : -200.0);
     c.startX[1] = static_cast<float>(lv ? lv->start2 - lv->centre() : 200.0);
     c.stageHalf = static_cast<float>(duel_.stageHalf);
@@ -1793,7 +1883,7 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     auto fd = std::make_unique<fight::FoitDuel>();
     if (!fd->init(c)) return false;
     foit_ = std::move(fd);
-    heldFrame_[0] = heldFrame_[1] = -1;
+    for (int& h : heldFrame_) h = -1;
     for (int i = 0; i < 2; ++i) {   // a roster entry without its .art-pt cannot draw about half of its frames: say so instead of failing silently
         if (skin_[i].hasArt() && skin_[i].lacksNeededArtPt()) {
             std::printf("[play] %s has no .art-pt: the frames that live in it (about half of the animations) cannot be drawn\n", skin_[i].name.c_str());
@@ -2080,15 +2170,17 @@ void PlayScreen::prefetchFrames() {
     }
     // 2. what is coming
     int launched = 0;
-    bool mir[2] = {false, true};   // which way each fighter is facing now (a flipped sprite has its own copy when the stage's lights have a rim)
+    bool mir[kSkins] = {false, true, false, false, true, true};   // which way each fighter is facing now (a flipped sprite has its own copy when the stage's lights have a rim)
     if (foitMode_) {
         foit_->views(views_);
-        bool seen[2] = {false, false};
-        for (const fight::FoitView& v : views_)
-            if (v.side >= 0 && v.side < 2 && !seen[v.side]) {
-                seen[v.side] = true;
-                mir[v.side] = !v.faceRight;
+        bool seen[kSkins] = {};
+        for (const fight::FoitView& v : views_) {
+            const int q = skinSlotOf(v);
+            if (v.side >= 0 && v.side < 2 && q >= 0 && q < kSkins && !seen[q]) {
+                seen[q] = true;
+                mir[q] = !v.faceRight;
             }
+        }
     } else {
         for (int p = 0; p < 2; ++p) mir[p] = st_.p[p].facing != fight::Facing::kRight;
     }
@@ -2105,21 +2197,27 @@ void PlayScreen::prefetchFrames() {
         Prefetch q;
         q.player = p;
         q.frame = fi;
-        const Skin *s0 = &skin_[0], *s1 = &skin_[1];
+        std::array<const Skin*, kSkins> sk{};
+        std::array<bool, kSkins> mr{};
+        for (int k = 0; k < kSkins; ++k) {
+            sk[static_cast<size_t>(k)] = &skin_[k];
+            mr[static_cast<size_t>(k)] = mir[k];
+        }
         std::vector<std::pair<int, uint16_t>> items{{p, fi}};
-        const bool m0 = mir[0], m1 = mir[1];
-        q.f = std::async(std::launch::async, [s0, s1, items, m0, m1]() { return decodeItems(s0, s1, items, m0, m1); });
+        q.f = std::async(std::launch::async, [sk, items, mr]() { return decodeItems(sk, items, mr); });
         pf_.push_back(std::move(q));
         ++launched;
     };
     if (foitMode_) {   // the world knows what is on screen and which nodes come next
         for (const fight::FoitView& v : views_)   // spawned objects appear unannounced: their frame is wanted from the first tick
-            if (v.frame >= 0) want(v.side, static_cast<uint16_t>(v.frame));
+            if (v.frame >= 0) want(skinSlotOf(v), static_cast<uint16_t>(v.frame));
         std::vector<uint16_t> ahead;
-        for (int p = 0; p < 2; ++p) {
-            foit_->lookahead(p, ahead, 24);
-            for (uint16_t fi : ahead) want(p, fi);
-        }
+        for (int p = 0; p < 2; ++p)
+            for (int k = 0; k < foit_->teamSize(p); ++k) {   // the point and any partner on its way in or doing its assist
+                if (k != foit_->pointIndex(p) && foit_->memberWaiting(p, k)) continue;
+                foit_->lookahead(p, ahead, k == foit_->pointIndex(p) ? 24 : 12, k);
+                for (uint16_t fi : ahead) want(mateSlot(p, k), fi);
+            }
         return;
     }
     for (int p = 0; p < 2; ++p) {
@@ -2569,12 +2667,15 @@ if (bgBottom < 360) {
 
     // ---- fighters
     if (foitMode_) foit_->views(views_);   // what every object of the data driven fight shows this tick
+    if (foitMode_)   // partners that are not on point (coming in, tagging out, doing their assist) stand behind the point characters
+        for (const fight::FoitView& v : views_)
+            if (v.body && !v.point) drawFoitView(ui, r, v, sx(v.x), sy(v.y), s);
     for (int i = 0; i < 2; ++i) {
         const fight::Fighter& f = st_.p[i];
         const fight::FoitView* bv = nullptr;   // this fighter's own body
         if (foitMode_)
             for (const fight::FoitView& v : views_)
-                if (v.body && v.side == i) bv = &v;
+                if (v.body && v.side == i && v.point) bv = &v;
         const bool hidden = bv && (bv->xscale == 0 || bv->yscale == 0 || bv->alpha <= 0);   // an entrance starts with the fighter not there yet
         const double feetX = sx(fight::fromFixed(f.x));
         const double feetY = sy(fight::fromFixed(f.y));
@@ -2586,12 +2687,12 @@ if (bgBottom < 360) {
         const double shDist = lv && lv->shadowDist > 0 ? lv->shadowDist : 400.0;
         const double air = std::clamp(fight::fromFixed(f.y) / shDist, 0.0, 1.0);
         bool silhouetteDone = false;
-        if ((dev_.shadow == devopt::ShadowMode::High || dev_.shadow == devopt::ShadowMode::Game) && duelMode_ && skin_[i].hasMoves() && !hidden) {
+        if ((dev_.shadow == devopt::ShadowMode::High || dev_.shadow == devopt::ShadowMode::Game) && duelMode_ && skin_[bv ? skinSlotOf(*bv) : i].hasMoves() && !hidden) {
             const uint16_t fi = foitMode_ ? (bv && bv->frame >= 0 ? static_cast<uint16_t>(bv->frame) : fight::kNoFrame)
                                           : skin_[i].moves().frameAt(f.mv, f.mvTick);
             const bool game = dev_.shadow == devopt::ShadowMode::Game;
             if (fi != fight::kNoFrame)
-                silhouetteDone = skin_[i].drawShadow(r, fi, feetX, floorYd + 2, std::max(0.0, static_cast<double>(fight::fromFixed(f.y))), s, f.facing == fight::Facing::kRight,
+                silhouetteDone = skin_[bv ? skinSlotOf(*bv) : i].drawShadow(r, fi, feetX, floorYd + 2, std::max(0.0, static_cast<double>(fight::fromFixed(f.y))), s, f.facing == fight::Facing::kRight,
                                                      0.15, game ? 0.75 : 0.50, game, shDist) > 0;
         }
         if (dev_.shadow != devopt::ShadowMode::Off && !silhouetteDone && !hidden) {
@@ -2704,11 +2805,12 @@ void PlayScreen::makeShadowTexture(SDL_Renderer* r) {
 // One object of the data driven fight at its feet point: the frame its node shows, stretched / faded by its own XSCALE / YSCALE / ALPHA.
 void PlayScreen::drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s) {
     if (v.frame < 0 || v.xscale == 0 || v.yscale == 0 || v.alpha <= 0) return;   // nothing to show (yet)
-    Skin& sk = skin_[v.side];
+    const int slot = skinSlotOf(v);
+    Skin& sk = skin_[slot];
     applySuperToSkin(sk, v);
     applyPalFxToSkin(sk, v);
     if (sk.drawFrame(r, static_cast<uint16_t>(v.frame), fx, fy, s, v.faceRight, v.xscale, v.yscale, v.alpha) > 0) {
-        if (v.body) heldFrame_[v.side] = v.frame;
+        if (v.body) heldFrame_[slot] = v.frame;
         return;
     }
     if (!v.body) return;
@@ -2722,8 +2824,8 @@ void PlayScreen::drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v,
     if (fr)
         for (int k = 0; k < foit::kSlots && !anyImage; ++k) anyImage = !fr->img[k].placeholder();
     if (!anyImage) return;
-    if (heldFrame_[v.side] >= 0 && heldFrame_[v.side] != v.frame)
-        sk.drawFrame(r, static_cast<uint16_t>(heldFrame_[v.side]), fx, fy, s, v.faceRight, v.xscale, v.yscale, v.alpha);
+    if (heldFrame_[slot] >= 0 && heldFrame_[slot] != v.frame)
+        sk.drawFrame(r, static_cast<uint16_t>(heldFrame_[slot]), fx, fy, s, v.faceRight, v.xscale, v.yscale, v.alpha);
 }
 
 void PlayScreen::drawFighter(Ui& ui, SDL_Renderer* r, int player, double feetX, double feetY, double scale) {
