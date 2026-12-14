@@ -16,6 +16,9 @@
 #include "menu.h"
 #include "menu_list_anim.h"
 #include "movelist_dialog.h"
+#ifdef ZDROID_OTTERUI
+#include "otter_scene.h"
+#endif
 
 namespace zengine {
 namespace menu {
@@ -429,6 +432,28 @@ void MenuScreen::playCues(GbsAnimPlayer& p) {
 void MenuScreen::drawWarning(Ui& ui) {
     std::string text = langCode_ == "es" ? own("warn.text") : loc_.trOr("PhotosensitiveSplash", own("warn.text"));
     if (langCode_ != "es" && text.empty()) text = own("warn.text");
+#ifdef ZDROID_OTTERUI
+    // The real OtterUI runtime plays the game's own view (FrontCredits.gbs PhotosensativeWarning: the text fading in and out over 360 ticks).
+    // Japanese keeps the app's reader (its glyph set is chosen there); without the scene the older paths below take over.
+    if (gd_ && langCode_ != "jp" && !warnOtterTried_ && std::getenv("ZDROID_MENU_NOOTTER") == nullptr) {
+        warnOtterTried_ = true;
+        auto sc = std::make_shared<OtterScene>();
+        if (sc->open(gd_->vfs(), ui.r, "FrontCredits.gbs", "PhotosensativeWarning", "PhotosensativeWarning")) {
+            sc->setText("PhotosensativeWarning", text);
+            warnOtter_ = std::move(sc);
+            warnLastMs_ = timeMs_;
+        } else {
+            std::printf("[menu] warning: real OtterUI view not used (%s)\n", sc->error().c_str());
+        }
+    }
+    if (warnOtter_) {
+        ui.fill(Rect{0, 0, 640, 360}, Col{0, 0, 0, 255});
+        warnOtter_->update(std::clamp(timeMs_ - warnLastMs_, 0, 100));
+        warnLastMs_ = timeMs_;
+        warnOtter_->draw(0, 0, 0.5f);
+        return;
+    }
+#endif
     const GbsSceneView* v = nullptr;
     if (sceneOk_ && gfx_.loadScene("FrontCredits.gbs") && gfx_.scene()) v = gfx_.scene()->view("PhotosensativeWarning");
     if (!v) {   // the scene is not in the mounted data: the same words on plain black

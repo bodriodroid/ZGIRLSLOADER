@@ -33,6 +33,7 @@
 #include "modsdir.h"
 #include "play.h"
 #include <future>
+#include <memory>
 #include <utility>
 
 #include "boot_splash.h"
@@ -41,6 +42,7 @@
 #include "ui.h"
 
 namespace zengine {
+class OtterScene;   // otter_scene.h (ZDROID_OTTERUI builds)
 namespace menu {
 
 struct Result {
@@ -346,6 +348,8 @@ private:
     std::string dlgKey_;        //   the page it was started for     // FrontCredits.gbs PhotosensativeWarning
     int warnT0_ = 0, warnHold_ = 0, warnLastMs_ = 0;
     bool warnBound_ = false;
+    std::shared_ptr<OtterScene> warnOtter_;   // the warning through the real OtterUI runtime (otter_scene.h; ZDROID_OTTERUI builds)
+    bool warnOtterTried_ = false;
     GbsAnimPlayer aSplash_;   // Splash_2ND: logo bounce, spinning shield, the PRESS ANY BUTTON blink
     MenuListAnim aMenu_;      // MainMenu_New: intro, list moves, band slide of the sub-pages (core/menu_list_anim.h)
     bool menuLive_ = false;   // aMenu_ was activated for the menu that is on screen (false on the title / in the selector)

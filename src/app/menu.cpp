@@ -934,6 +934,8 @@ void MenuScreen::showWarning() {
     warnT0_ = timeMs_;
     warnHold_ = 0;
     warnBound_ = false;
+    warnOtter_.reset();
+    warnOtterTried_ = false;
     confirmExit_ = false;
 }
 
