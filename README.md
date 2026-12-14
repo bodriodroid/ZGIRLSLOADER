@@ -9,13 +9,15 @@ ZGirlsLoader has now opened its official server for the community.
 
 > Cambios de esta versión: ver `docs/es/CAMBIOS_ZGIRLS.md`.
 
-> Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.6-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
+> Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.0.0.N-Dev` (now `0.0.0.7-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
 
-# PLEASE USE VERSION 0.0.0.6 AND NOT OLDER VERSIONS. 
+# PLEASE USE VERSION 0.0.0.7 AND NOT OLDER VERSIONS. 
 
-**This is not a playable port yet.** It is the foundation: it reads the data of *your own* copy of the game
-(extracted from the `.gfs` packages, or downloaded from your own Steam account) and shows it. It ships no game
-content and does not touch DRM. See `docs/RE_NOTES.md` for what a playable port still needs.
+**This is a half-playable port** (*medio jugable*; up to 0.0.0.6 it said "not playable"). It reads the data of *your own* copy of the game
+(extracted from the `.gfs` packages, or downloaded from your own Steam account) and plays it: one-on-one fights, teams of two and three with tags,
+assists and a shared super meter, Training, Local Versus, CPU matches and a first pass of Story. What is still missing (Survival, online, most
+of the roster's art and move data that only the owner of the game can supply, voices, 3D stages everywhere) is what keeps it at "half". It ships no
+game content and does not touch DRM. See `docs/RE_NOTES.md` for what a fully playable port still needs.
 
 > How was the name "ZGirlsLoader/Mobile" created?
 The letter "Z" is a reference to Z-Engine.
@@ -49,7 +51,7 @@ then `ctest`. `python3 -I tests/real_diff.py <dir> annie <zdroid_probe --records
 
 ## Main menu
 
-`zdroid_viewer <data folder>` starts on the loader's own splash (its logo, `android/branding/boot_logo.png`, and a four-stage loader), then - only the first time - the notice (`docs/DISCLAIMER.md`), then the photosensitivity warning, the loader's own opening slides, the opening montage and the menu.
+`zdroid_viewer <data folder>` starts on the game's own loading screen - the bomb, "LOADING..." and the line drawings of `loading_<lang>.spr.msb` + `.dds`, read straight from your `Sprites` folder before anything is indexed (only when the data has no such files does it fall back to the loader's own splash: its logo, `android/branding/boot_logo.png`, and a four-stage bar) - then - only the first time - the notice (`docs/DISCLAIMER.md`), then the photosensitivity warning, the loader's own opening slides (with the logos' jingle `sg_intrologos.wav`, played once from its first sample), the opening montage and the menu.
 The root list follows the PC edition (Download Content, Achievements, Leaderboards, Extras, Single Player, Versus, Training, Help & Options, Exit; the first three are shown dimmed - they need Lab Zero's online services). Fight entries open the Character Select (fight mode is on by default; `-DZDROID_FIGHT_MODE=OFF` hides it, see `src/app/zd_features.h`). Implemented entries: Arcade Mode / CPU Quick Match (one match vs CPU), Local Versus, Training Room, Controls,
 Settings (language, difficulty, rounds, time limit, saved to `menu_settings.txt`), Exit. Everything else the original
 menu lists (Survival, online) is shown dimmed with a note.

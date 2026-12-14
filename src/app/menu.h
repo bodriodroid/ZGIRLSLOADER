@@ -32,6 +32,9 @@
 #include "menu_data.h"
 #include "modsdir.h"
 #include "play.h"
+#include <future>
+#include <utility>
+
 #include "boot_splash.h"
 #include "opening.h"
 #include "splash.h"
@@ -130,6 +133,9 @@ public:
         }
     }
     void setBootStage(int stage) { bootStage_ = stage; }
+    // The folders the start-up screen may look in for the game's own loading screen (loading_<lang>.spr.msb + .dds, usually in Sprites/): the
+    // data is not indexed yet while that screen is up, so it finds the two files itself.  Without them the loader's own splash is shown.
+    void setBootSplashDirs(std::vector<std::string> dirs) { bootDirs_ = std::move(dirs); }
     bool loading() const { return loading_; }
 
     play::Rules rules() const;
@@ -176,6 +182,12 @@ private:
     bool splashTried_ = false;
     bool loading_ = false;
     BootLogo bootLogo_;
+    LoadingSplash bootSplash_;                                      // the game's loading screen, read from the plain files (no index yet)
+    std::vector<std::string> bootDirs_;
+    std::future<std::pair<std::string, std::string>> bootFind_;     // msb + dds paths, empty when nothing was found
+    int bootArt_ = 0;         // 0 not looked for yet, 1 looking, 2 the game's loading screen is up, 3 none in the data (the loader's own splash)
+    int bootTouchMs_ = -100000;    // last tap on the splash: "Exit" shows for a few seconds after it
+    bool bootExitArmed_ = false;   // that tap came while "Exit" was already showing
     Opening opening_;
     int bootT0_ = 0;          // timeMs_ when the splash started
     float bootProg_ = 0;      // the bar, 0..1 (eases towards what the stages say)
@@ -232,6 +244,7 @@ private:
     // ---- audio (see audio.h): the theme (menu_intro.wav, then menu_loop.wav on repeat) and the game's UISound/*.wav cues
     Audio* audio_ = nullptr;
     int musicTrack_ = -1, selectTrack_ = -1;   // Audio track ids: menu theme / Character Select theme
+    int logosTrack_ = -1;                      // sg_intrologos.wav: the logos' jingle, played once over the opening
     int sfxMove_ = -1, sfxEnter_ = -1, sfxBack_ = -1, sfxNope_ = -1, sfxStart_ = -1;
     void loadAudioAssets();
     void applyAudio();

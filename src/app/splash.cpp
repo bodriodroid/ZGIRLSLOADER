@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 
 #include "dds.h"
 
@@ -31,43 +34,78 @@ void LoadingSplash::reset() {
     name_.clear();
 }
 
-bool LoadingSplash::load(SDL_Renderer* r, const Vfs& vfs, const std::string& lang) {
+bool LoadingSplash::adopt(SDL_Renderer* r, const std::string& stem, const std::vector<uint8_t>& msb, const std::vector<uint8_t>& dds) {
+    SprTiles s;
+    DdsImage img;
+    std::string err;
+    if (!parseSprTiles(msb, s, &err) || !decodeDds(dds, img) || img.empty()) {
+        std::printf("[splash] %s: %s\n", stem.c_str(), err.empty() ? "cannot decode" : err.c_str());
+        return false;
+    }
+    const SprAnim* bomb = nullptr;
+    for (const SprAnim& a : s.anims)
+        if (a.name.rfind("bomb", 0) == 0) bomb = &a;
+    const SprAnim* slides = s.anim("slideshow");
+    if (!bomb) return false;
     reset();
     r_ = r;
+    spr_ = std::move(s);
+    atlas_ = std::move(img.rgba);
+    atlasW_ = img.width;
+    atlasH_ = img.height;
+    bombFirst_ = static_cast<int>(bomb->first);
+    bombCount_ = static_cast<int>(bomb->count);
+    slideFirst_ = slides ? static_cast<int>(slides->first) : 0;
+    slideCount_ = slides ? static_cast<int>(slides->count) : 0;
+    tex_.assign(spr_.frames.size(), nullptr);
+    name_ = stem;
+    ok_ = true;
+    std::printf("[splash] %s: %zu frames (%d bomb, %d slideshow), atlas %dx%d\n", stem.c_str(), spr_.frames.size(), bombCount_, slideCount_,
+                atlasW_, atlasH_);
+    return true;
+}
+
+bool LoadingSplash::load(SDL_Renderer* r, const Vfs& vfs, const std::string& lang) {
+    reset();
     std::vector<std::string> cands;
     if (!lang.empty() && lang != "jp") cands.push_back("loading_" + lang);
     cands.push_back("loading_en");
     for (const std::string& stem : cands) {
         std::vector<uint8_t> msb, dds;
         if (!vfs.read(stem + ".spr.msb", msb) || !vfs.read(stem + ".dds", dds)) continue;
-        SprTiles s;
-        DdsImage img;
-        std::string err;
-        if (!parseSprTiles(msb, s, &err) || !decodeDds(dds, img) || img.empty()) {
-            std::printf("[splash] %s: %s\n", stem.c_str(), err.empty() ? "cannot decode" : err.c_str());
-            continue;
-        }
-        const SprAnim* bomb = nullptr;
-        for (const SprAnim& a : s.anims)
-            if (a.name.rfind("bomb", 0) == 0) bomb = &a;
-        const SprAnim* slides = s.anim("slideshow");
-        if (!bomb) continue;
-        spr_ = std::move(s);
-        atlas_ = std::move(img.rgba);
-        atlasW_ = img.width;
-        atlasH_ = img.height;
-        bombFirst_ = static_cast<int>(bomb->first);
-        bombCount_ = static_cast<int>(bomb->count);
-        slideFirst_ = slides ? static_cast<int>(slides->first) : 0;
-        slideCount_ = slides ? static_cast<int>(slides->count) : 0;
-        tex_.assign(spr_.frames.size(), nullptr);
-        name_ = stem;
-        ok_ = true;
-        std::printf("[splash] %s: %zu frames (%d bomb, %d slideshow), atlas %dx%d\n", stem.c_str(), spr_.frames.size(), bombCount_, slideCount_,
-                    atlasW_, atlasH_);
-        return true;
+        if (adopt(r, stem, msb, dds)) return true;
     }
     return false;
+}
+
+namespace {
+std::string lowerName(const std::string& s) {
+    std::string o = s;
+    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return o;
+}
+bool readWhole(const std::string& path, std::vector<uint8_t>& out) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return false;
+    std::fseek(f, 0, SEEK_END);
+    const long n = std::ftell(f);
+    std::fseek(f, 0, SEEK_SET);
+    bool ok = n > 0;
+    if (ok) {
+        out.resize(static_cast<size_t>(n));
+        ok = std::fread(out.data(), 1, out.size(), f) == out.size();
+    }
+    std::fclose(f);
+    return ok;
+}
+}  // namespace
+
+bool LoadingSplash::loadFiles(SDL_Renderer* r, const std::string& msbPath, const std::string& ddsPath) {
+    std::vector<uint8_t> msb, dds;
+    if (!readWhole(msbPath, msb) || !readWhole(ddsPath, dds)) return false;
+    std::string stem = lowerName(std::filesystem::path(msbPath).filename().string());
+    if (const size_t dot = stem.find('.'); dot != std::string::npos) stem.resize(dot);
+    return adopt(r, stem, msb, dds);
 }
 
 SDL_Texture* LoadingSplash::frameTex(size_t k) const {
@@ -85,9 +123,8 @@ SDL_Texture* LoadingSplash::frameTex(size_t k) const {
     return t;
 }
 
-void LoadingSplash::draw(GameUi& ui, int ms) const {
-    ui.fillRect(0, 0, 1280, 720, Col{0, 0, 0, 255});
-    if (!ok_) return;
+int LoadingSplash::quads(int ms, Quad out[3]) const {
+    int n = 0;
     // slideshow: the frame's own offset places it (it is 688x336 at (320,154): the middle of the screen)
     if (slideCount_ > 0) {
         const int cur = (ms / kSlideMs) % slideCount_;
@@ -101,10 +138,9 @@ void LoadingSplash::draw(GameUi& ui, int ms) const {
             const size_t fi = static_cast<size_t>(slideFirst_ + k);
             if (SDL_Texture* t = frameTex(fi)) {
                 const SprFrame& f = spr_.frames[fi];
-                (void)f;
-                ui.drawTexture(t, kSlideX, kSlideY, static_cast<float>(f.cols * spr_.tileW) * kSlideScale,
-                               static_cast<float>(f.rows * spr_.tileH) * kSlideScale, 0, 0, 0,
-                               false, false, Col{255, 255, 255, 255}, a, true);   // additive: the black of the .dds must not cover what is behind
+                // additive: the black of the .dds must not cover what is behind
+                out[n++] = Quad{t, kSlideX, kSlideY, static_cast<float>(f.cols * spr_.tileW) * kSlideScale,
+                                static_cast<float>(f.rows * spr_.tileH) * kSlideScale, a, true};
             }
         }
     }
@@ -113,9 +149,35 @@ void LoadingSplash::draw(GameUi& ui, int ms) const {
         const size_t fi = static_cast<size_t>(bombFirst_ + (ms / kBombFrameMs) % bombCount_);
         if (SDL_Texture* t = frameTex(fi)) {
             const SprFrame& f = spr_.frames[fi];
-            const float w = static_cast<float>(f.cols * spr_.tileW), h = static_cast<float>(f.rows * spr_.tileH);
-            ui.drawTexture(t, kBombX, kBombY, w, h, 0, 0, 0, false, false, Col{255, 255, 255, 255}, 1.0f, true);
+            out[n++] = Quad{t, kBombX, kBombY, static_cast<float>(f.cols * spr_.tileW), static_cast<float>(f.rows * spr_.tileH), 1.0f, true};
         }
+    }
+    return n;
+}
+
+void LoadingSplash::draw(GameUi& ui, int ms) const {
+    ui.fillRect(0, 0, 1280, 720, Col{0, 0, 0, 255});
+    if (!ok_) return;
+    Quad q[3];
+    const int n = quads(ms, q);
+    for (int i = 0; i < n; ++i)
+        ui.drawTexture(q[i].tex, q[i].x, q[i].y, q[i].w, q[i].h, 0, 0, 0, false, false, Col{255, 255, 255, 255}, q[i].alpha, q[i].additive);
+}
+
+void LoadingSplash::drawRaw(SDL_Renderer* r, int ms, float scale) const {
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    if (!ok_) return;
+    Quad q[3];
+    const int n = quads(ms, q);
+    for (int i = 0; i < n; ++i) {
+        // (on black, "additive" and normal blending give the same picture; ADD is what GameUi does on top of the slideshow)
+        SDL_SetTextureBlendMode(q[i].tex, q[i].additive ? SDL_BLENDMODE_ADD : SDL_BLENDMODE_BLEND);
+        SDL_SetTextureColorMod(q[i].tex, 255, 255, 255);
+        SDL_SetTextureAlphaMod(q[i].tex, static_cast<Uint8>(std::clamp(q[i].alpha, 0.0f, 1.0f) * 255.0f + 0.5f));
+        const SDL_FRect dst{q[i].x * scale, q[i].y * scale, q[i].w * scale, q[i].h * scale};
+        SDL_RenderCopyF(r, q[i].tex, nullptr, &dst);
     }
 }
 

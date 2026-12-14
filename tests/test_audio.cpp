@@ -364,6 +364,9 @@ static void testTracks(const fs::path& dir) {
     writeFile(dir / "a_intro.wav", makeWav(50, 44100, 5000));
     writeFile(dir / "b_loop.wav", makeWav(400, 44100, -3000));
     writeFile(dir / "b_intro.wav", makeWav(60, 44100, -7000));
+    writeFile(dir / "j_once.wav", makeWav(300, 44100, 4000));   // jingles (below): the second one carries loop points that must be ignored
+    const uint32_t jpts[2] = {10, 200};
+    writeFile(dir / "j_smpl.wav", makeWav(300, 44100, 4000, jpts));
     Vfs vfs;
     vfs.mount(dir.string());
     Audio a;
@@ -386,6 +389,26 @@ static void testTracks(const fs::path& dir) {
         CHECK(!c.musicInIntro());
         c.cutIntro();   // nothing to cut: harmless
         CHECK(!c.musicInIntro());
+    }
+
+    {   // a jingle (the logos' sg_intrologos.wav): plays through once, then silence - it never repeats, even when the file has loop points
+        for (const char* name : {"j_once.wav", "j_smpl.wav"}) {
+            Audio j;
+            const int t = j.loadTrack(vfs, name, {}, false, true);
+            CHECK(t == 0);
+            j.playMusic(true, t);
+            std::vector<int16_t> o(2 * 2048);
+            j.mix(o.data(), 2048);   // the whole clip (300 frames) plus a long way past it
+            bool tail = true;
+            for (size_t i = 2 * 1024; i < o.size(); ++i) tail = tail && o[i] == 0;   // nothing after the clip's end
+            bool head = false;
+            for (size_t i = 0; i < 2 * 200; ++i) head = head || o[i] != 0;            // it did sound
+            CHECK(head && tail);
+            j.mix(o.data(), 2048);
+            bool still = true;
+            for (int16_t v : o) still = still && v == 0;   // and a second block is silent too (no wrap-around)
+            CHECK(still);
+        }
     }
 
     std::vector<int16_t> out(2 * 44100);

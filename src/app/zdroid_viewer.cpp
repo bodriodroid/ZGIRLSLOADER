@@ -1587,6 +1587,13 @@ int main(int argc, char** argv) {
     // Normal start: show the splash at once and index the data on a worker thread.  The scripted
     // screenshot runs (and any --screen shortcut that needs the data up front) load synchronously.
     const bool asyncLoad = smoke ? opt.smokeLoading : opt.screen.empty();
+    {   // where the start-up screen may find the game's own loading screen (Sprites/loading_<lang>.*) before the data is indexed
+        std::vector<std::string> dirs{app.dataRoot};
+        const std::string imported = apppaths::importedDataDir();
+        if (!imported.empty()) dirs.push_back(imported);
+        for (const std::string& d : app.extraDirs()) dirs.push_back(d);
+        app.menu.setBootSplashDirs(std::move(dirs));
+    }
     if (asyncLoad) {
         app.menu.setLoading(true);
         app.startAsyncLoad();

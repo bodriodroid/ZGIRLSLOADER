@@ -5,6 +5,8 @@
 #include "zd_features.h"
 
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +20,7 @@
 #include "dds.h"
 #include "image_any.h"
 #include "hud_art.h"
+#include "loading_find.h"
 #include "palmod.h"
 #include "vfs.h"
 #include "dev_options.h"
@@ -575,11 +578,13 @@ void MenuScreen::setGameData(const GameData* gd, const Inventory* inv) {
 
 void MenuScreen::loadAudioAssets() {
     sfxMove_ = sfxEnter_ = sfxBack_ = sfxNope_ = sfxStart_ = -1;
+    logosTrack_ = -1;
     if (!audio_ || !gd_) return;
     // The cues are picked by the file names the game ships in UISound/; which one the original plays where is not decoded.
     musicTrack_ = audio_->loadTrack(gd_->vfs(), "menu_loop.wav", "menu_intro.wav", true);
     selectTrack_ = audio_->loadTrack(gd_->vfs(), "select_loop.wav", "select_intro.wav", true);   // Character Select theme
     if (selectTrack_ < 0) selectTrack_ = musicTrack_;                                    // not in the data: keep the menu theme
+    logosTrack_ = audio_->loadTrack(gd_->vfs(), "sg_intrologos.wav", {}, true, true);    // the logos' jingle: once, no loop
     sfxMove_ = audio_->loadSfx(gd_->vfs(), "menu.select.wav");
     sfxEnter_ = audio_->loadSfx(gd_->vfs(), "submenu.select.wav");
     sfxBack_ = audio_->loadSfx(gd_->vfs(), "stageselect.whoosh.cancel.wav");
@@ -1121,7 +1126,14 @@ Result MenuScreen::handleInput(Ui& ui) {
         const float step = static_cast<float>(frameDt_) * 0.0011f;
         bootProg_ = bootProg_ < target ? std::min(target, bootProg_ + step) : bootProg_;
         const Rect quit{552, 338, 80, 16};
-        if (in.released && quit.contains(in.mx, in.my) && quit.contains(in.pmx, in.pmy)) res.kind = Result::Kind::Quit;
+        // The game's own loading screen has no buttons: "Exit" shows for a few seconds after a tap, and only a tap that finds it there counts.
+        const bool exitShown = timeMs_ - bootTouchMs_ < 4000;
+        if (in.pressed) {
+            bootExitArmed_ = exitShown;
+            bootTouchMs_ = timeMs_;
+        }
+        const bool exitLive = bootArt_ != 2 || bootExitArmed_;
+        if (in.released && exitLive && quit.contains(in.mx, in.my) && quit.contains(in.pmx, in.pmy)) res.kind = Result::Kind::Quit;
         if (!loading_ && bootPrep_ >= 2 && bootProg_ >= 0.999f && age >= kBootMinMs) leaveBoot();
         return res;
     }
@@ -1512,6 +1524,7 @@ void MenuScreen::rememberNotice() const {
 
 // The splash is over: the notice (only until it has been accepted once), then the photosensitivity warning.
 void MenuScreen::leaveBoot() {
+    bootSplash_.reset();   // (the textures of the start-up screen: the loading screen proper is read again from the data when a fight loads)
     if (bootAutoAccept_ && bootAutoSkipWarn_) {
         state_ = State::Menu;
     } else if (noticeAccepted() || bootAutoAccept_) {
@@ -1525,6 +1538,33 @@ void MenuScreen::leaveBoot() {
 // The loader's own splash: the logo on the wine backdrop and, under it, a bar of four stages (what the loader is really doing).
 void MenuScreen::drawBoot(Ui& ui) {
     const int age = timeMs_ - bootT0_;
+    // The game's own loading screen (bomb, "LOADING...", the line drawings) from the user's Sprites files, found without waiting for the index.
+    if (bootArt_ == 0) {
+        bootArt_ = 1;
+        bootFind_ = std::async(std::launch::async, [dirs = bootDirs_, lang = langCode_] {
+            std::pair<std::string, std::string> p;
+            if (!dirs.empty()) findLoadingFiles(dirs, lang, p.first, p.second);
+            return p;
+        });
+    }
+    if (bootArt_ == 1 && bootFind_.valid() && bootFind_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        const std::pair<std::string, std::string> p = bootFind_.get();
+        bootArt_ = !p.first.empty() && bootSplash_.loadFiles(ui.r, p.first, p.second) ? 2 : 3;
+    }
+    if (bootArt_ == 1) {   // still looking (a moment): black, like the game's own first frame
+        ui.fill(Rect{0, 0, kW, kH}, Col{0, 0, 0, 255});
+        return;
+    }
+    if (bootArt_ == 2) {
+        bootSplash_.drawRaw(ui.r, age, 0.5f);
+        if (timeMs_ - bootTouchMs_ < 4000) {   // not part of the game: a tap shows how to leave
+            const Rect quit{552, 338, 80, 16};
+            ui.outline(quit, Col{255, 255, 255, 90});
+            const std::string lab = own("dis.exit");
+            ui.text(quit.x + (quit.w - Ui::textW(lab)) / 2, quit.y + 4, lab, Col{255, 255, 255, 170});
+        }
+        return;
+    }
     wineBackdrop(ui, timeMs_);
     const Col hot{255, 52, 52, 255}, warm{255, 150, 126, 255}, red{255, 84, 84, 255};
     // a soft red glow behind the drawing
@@ -1877,11 +1917,13 @@ Result MenuScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
             else if (stack_.size() < depth0) sfx(sfxBack_);
             else if (stack_.back().sel != sel0) sfx(sfxMove_);
         }
-        // notice and loading screen are silent; the montage plays its own tune when the data has it (else silence); title and menu share the theme
+        // notice and loading screen are silent; the logos play sg_intrologos.wav (once, from its first sample, with the first slide); the montage
+        // plays its own tune when the data has it (else silence); title and menu share the theme
+        const bool logosTune = state_ == State::Opening && logosTrack_ >= 0 && opening_.ok();
         const bool attractTune = state_ == State::Attract && attractTrack_ >= 0;
-        const int theme = attractTune ? attractTrack_ : state_ == State::CharSelect ? selectTrack_ : musicTrack_;
+        const int theme = logosTune ? logosTrack_ : attractTune ? attractTrack_ : state_ == State::CharSelect ? selectTrack_ : musicTrack_;
         // (no theme of its own in the data = silence, not the last fight's music still playing)
-        audio_->playMusic((attractTune || state_ == State::Title || state_ == State::Menu || state_ == State::CharSelect) && theme >= 0, theme);
+        audio_->playMusic((logosTune || attractTune || state_ == State::Title || state_ == State::Menu || state_ == State::CharSelect) && theme >= 0, theme);
         applyAudio();
     }
     draw(ui, r);

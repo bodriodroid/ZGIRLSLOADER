@@ -199,7 +199,7 @@ void Audio::close() {
     dev_ = 0;
 }
 
-int Audio::loadTrack(const Vfs& vfs, std::string_view loopName, std::string_view introName, bool keep) {
+int Audio::loadTrack(const Vfs& vfs, std::string_view loopName, std::string_view introName, bool keep, bool once) {
     auto load = [&](std::string_view name, AudioClip& clip) {
         std::vector<uint8_t> bytes;
         if (name.empty() || !vfs.read(name, bytes)) {
@@ -217,7 +217,11 @@ int Audio::loadTrack(const Vfs& vfs, std::string_view loopName, std::string_view
         std::printf("[audio] %.*s: that theme stays silent\n", static_cast<int>(loopName.size()), loopName.data());
         return -1;
     }
-    if (!loop.looped) {  // a theme's loop repeats even when the file carries no loop points: the whole clip
+    if (once) {  // a jingle: it plays through one time (its mixer position stays at the end afterwards = silence)
+        loop.looped = false;
+        loop.loopStart = 0;
+        loop.loopEnd = loop.frames;
+    } else if (!loop.looped) {  // a theme's loop repeats even when the file carries no loop points: the whole clip
         loop.looped = true;
         loop.loopStart = 0;
         loop.loopEnd = loop.frames;
@@ -259,7 +263,7 @@ int Audio::loadTrack(const Vfs& vfs, std::string_view loopName, std::string_view
     std::printf("[audio] track %d (%.*s): intro %u frames (%.1f s) once, then loop %u frames (%.1f s) from %u to %u%s\n", id,
                 static_cast<int>(loopName.size()), loopName.data(), t.intro.frames, static_cast<double>(t.intro.frames) / rate_,
                 t.loop.frames, static_cast<double>(t.loop.frames) / rate_, t.loop.loopStart, t.loop.loopEnd,
-                t.loop.looped ? " (file's smpl chunk)" : " (whole clip)");
+                once ? " (plays once)" : t.loop.looped ? " (file's smpl chunk)" : " (whole clip)");
     return id;
 }
 

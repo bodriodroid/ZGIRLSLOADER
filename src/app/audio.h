@@ -51,7 +51,9 @@ public:
     // loaded (nothing changes then).  Loading a loop name that is already there replaces that track.
     // keep = the theme stays decoded for good (menu, character select); the others are cached (the last few) and the oldest
     // one that is not playing is dropped when more than kMaxCached are loaded, so a long run of fights does not fill the memory.
-    int loadTrack(const Vfs& vfs, std::string_view loopName, std::string_view introName = {}, bool keep = false);
+    // once = true: the "loop" file plays one time and then the music is silent (a jingle such as the logos' sg_intrologos.wav): it never repeats,
+    // whatever its smpl chunk says.
+    int loadTrack(const Vfs& vfs, std::string_view loopName, std::string_view introName = {}, bool keep = false, bool once = false);
     // The id of a theme that is loaded now (by its loop file name), -1 when it is not (or was dropped).
     // The cache key of a theme: its loop file, plus its intro file when it has one (two themes may share a loop and differ in the intro).
     static std::string trackKey(std::string_view loopName, std::string_view introName = {});
