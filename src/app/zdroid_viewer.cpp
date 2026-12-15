@@ -36,6 +36,8 @@
 #endif
 
 #include "app_paths.h"
+#include "dev_options.h"
+#include "launcher_icon.h"
 #include "app_version.h"
 #include "audio.h"
 #include "music_lib.h"
@@ -122,6 +124,7 @@ struct Options {
     int attractShot = 0, attractTick = 0;   // --screen attract: which shot (1-based on the command line) and tick to start from
     std::vector<std::pair<int, int>> clicks;
     std::vector<int> clickHold;   // frames the pointer stays down on each scripted click (--hold x,y: a long press)
+    int restartAt = 0;    // --restart-at N: smoke only - the app restarts (as after the Logo option's question) on frame N
     int clickAfter = 1;   // first frame the scripted clicks may happen on (a match needs a while to load)
 };
 
@@ -244,7 +247,10 @@ std::shared_ptr<const vault::Vault> openCoreVault() {
 // The stage the loader's worker is in (the splash shows it): 1 opening the data, 2 mods and resource packs, 3 indexing.
 std::atomic<int> g_loadStage{0};
 
-std::unique_ptr<LoadResult> buildData(const std::string& dataRoot, const std::vector<std::string>& extraDirs, int delayMs, bool jpVoices = false) {
+// `original` = Original Mode (developer option Logo): the game as it ships - no SKGLoader/mods, none of <data>/mods (resource packs, custom stages, custom
+// palettes, voices).  Nothing is read from or created in those folders.
+std::unique_ptr<LoadResult> buildData(const std::string& dataRoot, const std::vector<std::string>& extraDirs, int delayMs, bool jpVoices = false,
+                                      bool original = false) {
     auto r = std::make_unique<LoadResult>();
     g_loadStage = 1;
     if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
@@ -264,14 +270,18 @@ std::unique_ptr<LoadResult> buildData(const std::string& dataRoot, const std::ve
     // SKGLoader/mods/* override the base game: mounted last, higher priority last.
     g_loadStage = 2;
     if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
-    r->modCount = r->gd.mountMods(dataRoot, &r->modLog);
-    // <gameDir>/mods/{pal,modscustom,stages,sdvoice_japanese,resourcepacks}: created if missing, then mounted (modsdir.h)
-    const modsdir::Report mrep = r->gd.mountModsDir(dataRoot, jpVoices);
-    r->modCount += mrep.packs + mrep.mods + mrep.stages;
-    r->modsRep = mrep;
-    for (const std::string& l : mrep.log) r->modLog.push_back(l);
-    for (const std::string& w : mrep.warnings) std::printf("mods: %s\n", w.c_str());
-    if (!mrep.pal.entries.empty()) std::printf("mods: %zu custom palette(s)\n", mrep.pal.entries.size());
+    if (original) {
+        std::printf("ORIGINAL MODE: mods, resource packs, custom stages and custom palettes are off\n");
+    } else {
+        r->modCount = r->gd.mountMods(dataRoot, &r->modLog);
+        // <gameDir>/mods/{pal,modscustom,stages,sdvoice_japanese,resourcepacks}: created if missing, then mounted (modsdir.h)
+        const modsdir::Report mrep = r->gd.mountModsDir(dataRoot, jpVoices);
+        r->modCount += mrep.packs + mrep.mods + mrep.stages;
+        r->modsRep = mrep;
+        for (const std::string& l : mrep.log) r->modLog.push_back(l);
+        for (const std::string& w : mrep.warnings) std::printf("mods: %s\n", w.c_str());
+        if (!mrep.pal.entries.empty()) std::printf("mods: %zu custom palette(s)\n", mrep.pal.entries.size());
+    }
     g_loadStage = 3;
     if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
     r->inv = r->gd.scan();
@@ -503,14 +513,14 @@ struct App {
     }
 
     // Blocking (Home screen buttons, tests).
-    void rescan() { applyData(std::move(*buildData(dataRoot, extraDirs(), 0, opt.lang == "jp"))); }
+    void rescan() { applyData(std::move(*buildData(dataRoot, extraDirs(), 0, opt.lang == "jp", devopt::originalMode()))); }
 
     // Non-blocking start-up load: the splash animates while a worker thread indexes the folders.
     void startAsyncLoad() {
         loading = true;
         loadDone = false;
-        loader = std::thread([this, root = dataRoot, extra = extraDirs(), delay = opt.loadDelayMs, jp = opt.lang == "jp"] {
-            loaded = buildData(root, extra, delay, jp);
+        loader = std::thread([this, root = dataRoot, extra = extraDirs(), delay = opt.loadDelayMs, jp = opt.lang == "jp", original = devopt::originalMode()] {
+            loaded = buildData(root, extra, delay, jp, original);
             loadDone = true;
         });
     }
@@ -1220,6 +1230,7 @@ Options parseArgs(int argc, char** argv) {
         else if (a == "--logos-every") o.logosEvery = std::max(1, std::atoi(val(i).c_str()));
         else if (a == "--logos-clip") o.logosClip = std::max(0, std::atoi(val(i).c_str()));
         else if (a == "--load-delay-ms") o.loadDelayMs = std::atoi(val(i).c_str());  // artificial delay (tests)
+        else if (a == "--restart-at") o.restartAt = std::atoi(val(i).c_str());
         else if (a == "--click-after") o.clickAfter = std::max(1, std::atoi(val(i).c_str()));
         else if (a == "--click") {
             int x = 0, y = 0;
@@ -1594,6 +1605,7 @@ int main(int argc, char** argv) {
         for (const std::string& d : app.extraDirs()) dirs.push_back(d);
         app.menu.setBootSplashDirs(std::move(dirs));
     }
+    launcher::setOriginalIcon(devopt::originalMode());   // Android: the home-screen icon matches the Logo option (a no-op when it already does)
     if (asyncLoad) {
         app.menu.setLoading(true);
         app.startAsyncLoad();
@@ -1612,6 +1624,7 @@ int main(int argc, char** argv) {
     }
     if (opt.screen == "attract") app.menu.showAttract(opt.attractShot, opt.attractTick);   // the opening montage (smoke / screenshots)
     if (opt.screen == "warning") { app.menu.acceptNotice(); app.menu.showWarning(); }   // the photosensitivity warning (smoke / screenshots)
+    if (opt.screen == "logos") app.menu.showLogos(false);   // the game's own logo reel (smoke / screenshots; ZDROID_DEV_LOGOS picks it after the warning)
     if (opt.screen == "opening") app.menu.showOpening(opt.openingMs);   // the loader's opening slides (smoke / screenshots)
     if (opt.screen == "title") app.menu.showTitle();   // the title screen (smoke / screenshots)
     if (opt.screen == "splash") app.menu.showSplash();   // the game's own loading screen (smoke / screenshots)
@@ -2106,7 +2119,8 @@ int main(int argc, char** argv) {
                 break;
             }
             case Screen::Menu: {
-                const menu::Result mr = app.menu.frame(ui, ren, dtMs);
+                menu::Result mr = app.menu.frame(ui, ren, dtMs);
+                if (smoke && opt.restartAt > 0 && frameNo == opt.restartAt) mr.kind = menu::Result::Kind::Restart;   // --restart-at N: the Original Mode restart without clicking through the dialog
                 if (mr.kind == menu::Result::Kind::Play) {
                     for (int sd = 0; sd < 2; ++sd) {   // the extra fighters the selector picked (none: the side plays alone / the CPU draws its own)
                         if (sd == 1 && mr.p2.empty() && mr.mates2.empty()) continue;   // Arcade: the opponent is drawn at random, partners included
@@ -2148,6 +2162,14 @@ int main(int argc, char** argv) {
                     app.screen = Screen::Home;
                 } else if (mr.kind == menu::Result::Kind::Quit) {
                     running = false;
+                } else if (mr.kind == menu::Result::Kind::Restart) {
+                    // The Logo option switched Original Mode: the app starts again - the splash, the data indexed from scratch (the mode decides
+                    // whether the mods are mounted), then the warning, the logos and the opening, exactly as at start-up.
+                    if (!app.loading) {
+                        launcher::setOriginalIcon(devopt::originalMode());   // Android: the home-screen icon follows (the app stays open)
+                        app.menu.beginRestart();
+                        app.startAsyncLoad();
+                    }
                 }
                 break;
             }

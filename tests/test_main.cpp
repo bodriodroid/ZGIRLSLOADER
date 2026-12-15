@@ -3707,6 +3707,27 @@ static void testDevOptions() {
     CHECK(d1.spriteCacheBytes > d0.spriteCacheBytes);
     save["ZD_DEV_TEXQ"] = "Low";
     CHECK_EQ(resolve([&](const char* k) { auto it = save.find(k); return it == save.end() ? std::string() : it->second; }).spriteMinLevel, 2);
+    // start-up logos, loading screen, Original Mode: defaults keep the loader as it was; the stored texts and the environment switch them
+    CHECK(d0.logos == Logos::DN && d0.loading == LoadingScreen::Skullgirls && d0.logo == Logo::Altered);
+    {
+        std::map<std::string, std::string> sv = {{"ZD_DEV_LOGOS", "ag"}, {"ZD_DEV_LOADING", "ZGirlsLoader"}, {"ZD_DEV_LOGO", "Original"}};
+        const Settings d2 = resolve([&](const char* k) { auto it = sv.find(k); return it == sv.end() ? std::string() : it->second; });
+        CHECK(d2.logos == Logos::AG && d2.loading == LoadingScreen::ZGirlsLoader && d2.logo == Logo::Original);
+        sv["ZD_DEV_LOGOS"] = "Both";
+        CHECK(resolve([&](const char* k) { auto it = sv.find(k); return it == sv.end() ? std::string() : it->second; }).logos == Logos::Both);
+        CHECK_EQ(indexOf(kLogos, "D&N"), 0);
+        CHECK_EQ(indexOf(kLogos, "nonsense"), 0);
+    }
+    {
+        ::unsetenv("ZDROID_DEV_LOGO");
+        CHECK(!originalMode());   // (no save open in the tests: the default is the altered loader)
+        ::setenv("ZDROID_DEV_LOGO", "Original", 1);
+        CHECK(originalMode());
+        CHECK_EQ(stored("ZD_DEV_LOGO"), std::string("Original"));
+        ::setenv("ZDROID_DEV_LOGO", "Altered", 1);
+        CHECK(!originalMode());
+        ::unsetenv("ZDROID_DEV_LOGO");
+    }
     CHECK_EQ(indexOf(kShadows, "game"), 4);
     CHECK_EQ(indexOf(kShadows, ""), def(kShadows).def);
 

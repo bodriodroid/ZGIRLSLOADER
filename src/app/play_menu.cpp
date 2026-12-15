@@ -652,6 +652,7 @@ void PlayScreen::drawDev(Ui& ui, SDL_Renderer* r) {
         int sel = devSel_, step = 0, act = -1;
         if (otterPage(ui, r, es ? "DESARROLLADOR" : "DEVELOPER", rows, note, sel, step, act)) {
             devSel_ = sel;
+            if (devSel_ == devopt::kLogo) step = 0;   // Original Mode restarts the app: only the main menu's page changes it
             if (devSel_ < devopt::kCount && step != 0) {
                 const devopt::Def& d = devopt::def(static_cast<devopt::Id>(devSel_));
                 const int idx = devopt::indexOf(static_cast<devopt::Id>(devSel_), SavIni::shared().get("options", d.key, ""));
@@ -733,6 +734,7 @@ void PlayScreen::drawDev(Ui& ui, SDL_Renderer* r) {
         }
     }
     // the mouse wheel / a drag is not wired in this overlay: the arrows and Up / Down reach every row
+    if (devSel_ == devopt::kLogo) step = 0;   // (see the OtterUI page above)
     if (devSel_ < devopt::kCount && step != 0) {
         const devopt::Def& d = devopt::def(static_cast<devopt::Id>(devSel_));
         const std::string cur = SavIni::shared().get("options", d.key, "");

@@ -28,14 +28,39 @@
             android:label="@string/app_name"
             android:launchMode="singleTask"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="true" />
+
+        <!-- The launcher entry is one of two aliases of CoreSetupActivity, one enabled at a time: the Developer option "Logo" switches them (the
+             icon on the home screen / app drawer changes; the app does not close - launcher_icon.cpp).  Altered = this loader's own icon, Original =
+             only the game's heart, which also means ORIGINAL MODE (no mods, no extra content).  "Change Core folder" is on both. -->
+        <activity-alias
+            android:name="org.bodriodroid.zgirlsmobile.LauncherAltered"
+            android:targetActivity=".CoreSetupActivity"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- long-press the app icon: "Change Core folder" -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name="org.bodriodroid.zgirlsmobile.LauncherOriginal"
+            android:targetActivity=".CoreSetupActivity"
+            android:icon="@mipmap/ic_launcher_original"
+            android:roundIcon="@mipmap/ic_launcher_original_round"
+            android:label="@string/app_name"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <activity
             android:name=".ZGirlsActivity"

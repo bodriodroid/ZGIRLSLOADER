@@ -7,6 +7,7 @@
 #include "zg_progress.h"
 
 #include "app_paths.h"
+#include "boot_splash.h"
 #include "fx_store.h"
 #include "dds.h"
 #include "image_any.h"
@@ -2474,12 +2475,16 @@ void PlayScreen::drawLoading(Ui& ui, SDL_Renderer* r) {
     const int ms = job_ ? job_->ms : 0;
     // The game's own loading screen - "LOADING..." with the little bomb over the slow slideshow of line drawings - is the one the whole game
     // uses between screens, so it is the one here too (the same as the first start).  Nothing else is drawn on top of it.
-    if (!splashTried_ && gd_) {
+    if (dev_.loading == devopt::LoadingScreen::ZGirlsLoader) {   // developer option "Loading screen": the loader's own, not the game's
+        drawLoaderLoading(ui, loaderLogo_, devopt::originalMode() ? &loaderHeart_ : nullptr, ms, "LOADING");
+    } else if (!splashTried_ && gd_) {
         splashTried_ = true;
         hud_.attach(r, &gd_->vfs());
         splash_.load(r, gd_->vfs(), lang_);
     }
-    if (splash_.ok()) {
+    if (dev_.loading == devopt::LoadingScreen::ZGirlsLoader) {
+        // (drawn above)
+    } else if (splash_.ok()) {
         hud_.setViewport(0, 0, 0.5f);
         splash_.draw(hud_, ms);
     } else if (!drawLoadingScene(r, ms, false)) {   // no loading_<lang> in the data: LoadingScreen.gbs, else a plain text

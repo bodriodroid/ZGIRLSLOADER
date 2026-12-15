@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cstring>
 
+#include <cstdlib>
+
 #include "imgscale.h"
+#include "savini.h"
 
 namespace zengine {
 namespace devopt {
@@ -27,6 +30,9 @@ const Def kDefs[kCount] = {
     {"ZD_DEV_NOLIMITS", "nolimits", 2, {"Off", "On"}, 0, "No Limits Screen"},
     {"ZD_DEV_STAGE3D", "stage3d", 3, {"Off", "Auto", "On"}, 1, "3D stages"},
     {"ZD_DEV_LIGHT", "light", 2, {"Off", "On"}, 1, "Stage lighting"},
+    {"ZD_DEV_LOGOS", "logos", 3, {"D&N", "AG", "Both"}, 0, "Start-up logos"},
+    {"ZD_DEV_LOADING", "loading", 2, {"Skullgirls", "ZGirlsLoader"}, 0, "Loading screen"},
+    {"ZD_DEV_LOGO", "logo", 2, {"Altered", "Original"}, 0, "Logo"},
 };
 
 bool eqi(const std::string& a, const char* b) {
@@ -98,6 +104,22 @@ const Str kText[] = {
      "Las luces del propio escenario colorean a los luchadores como en el juego de PC: el color ambiente del escenario, el tinte cálido o frío de su luz principal y un borde de luz en los contornos que la miran. No: los luchadores se dibujan solo con los colores de su paleta."},
     {"dev.back", "Back", "Atrás"},
     // choice names
+    {"dev.logos", "Start-up logos", "Logos de inicio"},
+    {"dev.logos.d", "Which logos play after the photosensitivity warning. D&N: the loader's own (Destroyer And Nitro). AG: the game's original reel (Autumn Games, Hidden Variable, GGPO, OtterUI ...) read from your own data. Both: the original reel first, then D&N. The logos' jingle plays with either.",
+     "Qué logos salen tras el aviso de fotosensibilidad. D&N: los del cargador (Destroyer And Nitro). AG: el reel original del juego (Autumn Games, Hidden Variable, GGPO, OtterUI ...) leído de tus propios datos. Ambos: primero el original y luego D&N. La música de los logos suena con cualquiera."},
+    {"dev.loading", "Loading screen", "Pantalla de carga"},
+    {"dev.loading.d", "Skullgirls: the game's own loading screen (the bomb, LOADING... and the line drawings, from your Sprites folder). ZGirlsLoader: the loader's own (its logo on the wine backdrop with a bar). Applies at start-up and when a fight loads.",
+     "Skullgirls: la pantalla de carga del propio juego (la bomba, LOADING... y los dibujos de línea, de tu carpeta Sprites). ZGirlsLoader: la del cargador (su logo sobre el fondo vino con una barra). Vale al arrancar y al cargar una pelea."},
+    {"dev.logo", "Logo (Original Mode)", "Logo (Modo Original)"},
+    {"dev.logo.d", "Altered: the loader as it is (its own icon, mods and extra content). Original: the game's heart as the app icon and ORIGINAL MODE - the app restarts with mods, resource packs, custom stages and custom palettes switched off, as the game ships. Change it from the main menu (the home-screen icon only changes on Android).",
+     "Alterado: el cargador tal cual (su ícono, mods y contenido extra). Original: el corazón del juego como ícono de la app y MODO ORIGINAL - la app se reinicia con mods, paquetes de recursos, niveles y paletas custom desactivados, como viene el juego. Se cambia desde el menú principal (el ícono de la pantalla de inicio solo cambia en Android)."},
+    {"c.Altered", "Altered", "Alterado"},
+    {"c.Original", "Original", "Original"},
+    {"c.D&N", "D&N", "D&N"},
+    {"c.AG", "AG", "AG"},
+    {"c.Both", "Both", "Ambos"},
+    {"c.Skullgirls", "Skullgirls", "Skullgirls"},
+    {"c.ZGirlsLoader", "ZGirlsLoader", "ZGirlsLoader"},
     {"c.Low", "Low", "Baja"},
     {"c.Medium", "Medium", "Media"},
     {"c.High", "High", "Alta"},
@@ -158,7 +180,22 @@ Settings resolve(const std::function<std::string(const char* key)>& get) {
     s.noLimits = idx(kNoLimits) == 1;
     s.stage3d = static_cast<Stage3d>(idx(kStage3d));
     s.lighting = idx(kLighting) == 1;
+    s.logos = static_cast<Logos>(idx(kLogos));
+    s.loading = static_cast<LoadingScreen>(idx(kLoadingScreen));
+    s.logo = static_cast<Logo>(idx(kLogo));
     return s;
+}
+
+std::string stored(const char* key) {
+    if (!key) return {};
+    std::string env = "ZDROID_";   // ZD_DEV_RES -> ZDROID_DEV_RES
+    env += key + 3;
+    if (const char* e = std::getenv(env.c_str())) return e;
+    return SavIni::shared().get("options", key, "");
+}
+
+bool originalMode() {
+    return indexOf(kLogo, stored(def(kLogo).key)) == static_cast<int>(Logo::Original);
 }
 
 std::string menuIni() {

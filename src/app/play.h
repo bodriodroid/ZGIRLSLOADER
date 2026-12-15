@@ -28,6 +28,7 @@
 #include "arcade.h"
 #include "art.h"
 #include "audio.h"
+#include "boot_splash.h"
 #include "music_player.h"
 #include "dds.h"
 #include "duel.h"
@@ -467,6 +468,8 @@ private:
     std::vector<Prefetch> pf_;
     std::string loadedKey_;          // fighters + colours + stage of the data currently loaded
     LoadingSplash splash_;
+    EmblemLogo loaderHeart_;         // ... and the game's heart in Original Mode
+    BootLogo loaderLogo_;            // the loader's own loading screen (developer option "Loading screen")
     bool splashTried_ = false;
     std::string loadLabel_;
     // Why the match is not on the stage the menu asked for (shown on the loading screen and for the first seconds of the fight, whatever

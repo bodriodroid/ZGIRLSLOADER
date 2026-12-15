@@ -41,6 +41,9 @@ enum Id : int {
     kNoLimits,
     kStage3d,
     kLighting,
+    kLogos,
+    kLoadingScreen,
+    kLogo,
     kCount
 };
 
@@ -64,6 +67,9 @@ enum class Upscale { Off, Smooth, Enhanced };
 enum class ShadowMode { Off, Low, Medium, High, Game };
 enum class Preload { Minimal, Standard, Full };
 enum class Stage3d { Off, Auto, On };
+enum class Logos { DN, AG, Both };                    // start-up logos: the loader's own (D&N), the game's original reel (Autumn Games ...), or both
+enum class LoadingScreen { Skullgirls, ZGirlsLoader };
+enum class Logo { Altered, Original };   // Original = "Original Mode": the game's own logo, and no mods or extra content (needs a restart)  // which loading screen is shown: the game's own (bomb) or the loader's (its logo and bar)
 
 // Everything the Play screen reads, resolved from the save.
 struct Settings {
@@ -84,6 +90,9 @@ struct Settings {
     Stage3d stage3d = Stage3d::Auto; // the stage's 3D scene (stage3d.h) behind the fighters: Off = the 2D picture, Auto = 3D unless the device is too slow for it, On = always
     bool gpuFx = false;              // sprites and shadows through the PAFX effect programs (needs an OpenGL ES 2 renderer)
     bool lighting = true;            // the stage's lights on the fighters (fighter_light.h); the GPU route does not have them yet
+    Logos logos = Logos::DN;         // the logos after the photosensitivity warning (the original reel needs FrontCredits.gbs in the data)
+    LoadingScreen loading = LoadingScreen::Skullgirls;   // start-up and fight loading screens
+    Logo logo = Logo::Altered;       // Original Mode (see originalMode())
 
     // level (0 full, 1 half, 2 quarter, 3 eighth) for a sprite shown at `pxPerArtPx` screen pixels per art pixel
     int spriteLevel(double pxPerArtPx) const;
@@ -91,6 +100,14 @@ struct Settings {
 
 // `get(key)` returns the stored text of a [options] key ("" = not set).  The app wraps the save and the ZDROID_DEV_* environment.
 Settings resolve(const std::function<std::string(const char* key)>& get);
+// The stored text of a key as the app sees it: the ZDROID_DEV_* environment first (overrides, smoke runs), then [options] of the save.  The start-up
+// screens use it before any Settings object exists.
+std::string stored(const char* key);
+// "Original Mode": the option Logo = Original.  The app starts with the game as it ships: the game's heart as the launcher icon (Android) and on the
+// start-up screens, and NOTHING
+// the loader adds - no mods, resource packs, custom stages or custom palettes are mounted.  Read from the environment / save at start-up,
+// so changing the option restarts the app.
+bool originalMode();
 
 // Text of the page: a menu .ini (see menu_data.h) whose labels are "@own:" keys, so the language follows the app's.
 std::string menuIni();

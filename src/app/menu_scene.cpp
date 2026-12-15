@@ -966,6 +966,11 @@ void MenuScreen::scenePage(Page& p) {
     }
 }
 
+// What the restart question says: it names the mode the app is about to enter.
+std::string MenuScreen::confirmText() const {
+    return own(devopt::originalMode() ? "restart.orig" : "restart.alt");
+}
+
 // The exit question is the game's own window when the data has it: opens it the first time it is asked.
 bool MenuScreen::useDialog() {
     if (!sceneOk_) return false;
@@ -975,7 +980,7 @@ bool MenuScreen::useDialog() {
         ConfirmDialog::Text t;
         t.plate = L("Player 1");
         t.title = L("Warningtitle");
-        t.message = L("Confirmation");
+        t.message = confirmKind_ == 1 ? confirmText() : L("Confirmation");
         t.yes = L("Yes");
         t.no = L("No");
         dlg_.open(t, true);
@@ -988,10 +993,11 @@ void MenuScreen::sceneModals(Ui& ui) {
         finishColourEdit(colourEd_.frame(ui, timeMs_));
         return;
     }
-    static bool forced = false;   // smoke captures: ZDROID_MENU_MODAL=exit opens the exit question without a click
+    static bool forced = false;   // smoke captures: ZDROID_MENU_MODAL=exit opens the exit question without a click ("restart": the Original Mode one)
     if (!forced && std::getenv("ZDROID_MENU_MODAL")) {
         forced = true;
         confirmExit_ = true;
+        confirmKind_ = std::string(std::getenv("ZDROID_MENU_MODAL")) == "restart" ? 1 : 0;
         modalSel_ = 1;
     }
     if (!confirmExit_ && dlg_.isOpen()) dlg_.close();   // dismissed by the back key
@@ -1008,7 +1014,7 @@ void MenuScreen::sceneModals(Ui& ui) {
     SDL_Texture* bar = gfx_.texture("Textures/MainMenu/SubOptionChoice.png");
     panel(300, 220, 680, 300);
     gfx_.drawLabelText(*fTitle, L("Warningtitle"), 300, 236, 680, 40, 1, true, kWhite, 1.0f);
-    gfx_.drawLabelText(*fTxt, L("Confirmation"), 330, 300, 620, 100, 1, false, kWhite, 1.0f);
+    gfx_.drawLabelText(*fTxt, confirmKind_ == 1 ? confirmText() : L("Confirmation"), 330, 300, 620, 100, 1, false, kWhite, 1.0f);
     for (int i = 0; i < 2; ++i) {
         const float bx = i == 0 ? 392 : 668;
         const bool on = modalSel_ == i;

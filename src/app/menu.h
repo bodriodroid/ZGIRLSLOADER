@@ -37,6 +37,7 @@
 #include <utility>
 
 #include "boot_splash.h"
+#include "logo_reel.h"
 #include "opening.h"
 #include "splash.h"
 #include "ui.h"
@@ -46,7 +47,7 @@ class OtterScene;   // otter_scene.h (ZDROID_OTTERUI builds)
 namespace menu {
 
 struct Result {
-    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls } kind = Kind::None;   // Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
+    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls, Restart } kind = Kind::None;   // Restart: the Logo option was switched (Original Mode on / off): the app starts again; Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
     bool contributors = false;              // Kind::Credits: the backers' list instead of the credits
     int controlsTab = 0;                    // Kind::Controls (desktop): 0 = player 1's keys and buttons, 2 = the gamepads page
     play::Mode mode = play::Mode::VsCpu;  // for Kind::Play
@@ -102,6 +103,10 @@ public:
     // The opening (opening.h: the loader's slides on white, in the place of the original logo cards): after the photosensitivity warning,
     // before the opening montage.  Any tap / key skips it.  `atMs` jumps into its timeline (smoke runs / --screen opening).
     void showOpening(int atMs = 0);
+    // The game's own maker-logo reel (FrontCredits.gbs, played through the engine at 60 ticks/s): the developer option "Start-up logos" = AG or Both.
+    // `thenOpening` (Both) follows it with the loader's slides, else the opening montage comes next.  When the data has no such scene the loader's
+    // slides play instead.  Any tap / key skips it after a moment.
+    void showLogos(bool thenOpening);
     // The game's own loading screen (loading_<lang>.dds): shown after the legal notice, then the title follows.
     void showSplash();
     // The opening montage (AttractMode.gbs): shot `shot` from tick `tick` (smoke runs / --screen attract).  It plays by itself after
@@ -135,6 +140,8 @@ public:
         }
     }
     void setBootStage(int stage) { bootStage_ = stage; }
+    // The Logo option (Original Mode) was confirmed: back to the loader's splash, as at start-up; the caller indexes the data again (setLoading is on).
+    void beginRestart();
     // The folders the start-up screen may look in for the game's own loading screen (loading_<lang>.spr.msb + .dds, usually in Sprites/): the
     // data is not indexed yet while that screen is up, so it finds the two files itself.  Without them the loader's own splash is shown.
     void setBootSplashDirs(std::vector<std::string> dirs) { bootDirs_ = std::move(dirs); }
@@ -154,7 +161,7 @@ public:
 
 private:
     // Boot: logo + loader.  Disclaimer: the unofficial-project / own-your-copy notice, shown once (the first launch).
-    enum class State { Boot, Disclaimer, Opening, Warning, Splash, Attract, Title, Menu, CharSelect };
+    enum class State { Boot, Disclaimer, Opening, Logos, Warning, Splash, Attract, Title, Menu, CharSelect };
     struct Page {
         MenuDef def;
         std::vector<int> vis;  // indices into def.options that are shown on this platform
@@ -184,6 +191,8 @@ private:
     bool splashTried_ = false;
     bool loading_ = false;
     BootLogo bootLogo_;
+    EmblemLogo heart_;                  // Original Mode's logo (the game's heart), found next to the data
+    int origMode_ = -1;                 // Original Mode on the splash: -1 not asked yet, 0 / 1
     LoadingSplash bootSplash_;                                      // the game's loading screen, read from the plain files (no index yet)
     std::vector<std::string> bootDirs_;
     std::future<std::pair<std::string, std::string>> bootFind_;     // msb + dds paths, empty when nothing was found
@@ -191,6 +200,15 @@ private:
     int bootTouchMs_ = -100000;    // last tap on the splash: "Exit" shows for a few seconds after it
     bool bootExitArmed_ = false;   // that tap came while "Exit" was already showing
     Opening opening_;
+    // ---- the original logo reel (State::Logos); the pieces live only while it plays
+    std::unique_ptr<GameUi> reelUi_;
+    std::unique_ptr<LogoReel> reel_;
+    bool logosThenOpening_ = false;
+    bool logosCarry_ = false;     // the jingle started over the reel and goes on over the loader's slides (Both)
+    int logosT0_ = 0;             // timeMs_ when the reel started
+    int reelAcc_ = 0;             // frame time not yet turned into ticks (ms * 60, a tick is 1000)
+    bool startLogoReel(SDL_Renderer* r);
+    void leaveLogos();
     int bootT0_ = 0;          // timeMs_ when the splash started
     float bootProg_ = 0;      // the bar, 0..1 (eases towards what the stages say)
     int bootStage_ = 0;       // the worker's stage
@@ -202,6 +220,10 @@ private:
     void rememberNotice() const;
     std::vector<Page> stack_;
     bool confirmExit_ = false;
+    int confirmKind_ = 0;               // what the confirm window asks: 0 leave the app, 1 restart for Original Mode (No puts the option back)
+    std::string restartPrev_;           // the Logo option's value before the question
+    void answerConfirm(bool yes, Result& res);
+    std::string confirmText() const;   // the restart question (confirmKind_ == 1)
     int modalSel_ = 1;  // confirm dialog: 0 yes, 1 no (the plain fallback panel; the game's own window keeps its own)
     ConfirmDialog dlg_;     // the game's "WARNING / Are you sure?" window (InGame.gbs DialogBox) for the exit question
     int dlgOk_ = -1;        // -1 not asked yet, 0 the data has no such window (plain panel), 1 usable

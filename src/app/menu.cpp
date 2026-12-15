@@ -23,6 +23,7 @@
 #include "loading_find.h"
 #include "palmod.h"
 #include "vfs.h"
+#include "boot_splash.h"
 #include "dev_options.h"
 #include "pc_input.h"
 #include "savini.h"
@@ -213,6 +214,12 @@ std::string MenuScreen::own(const std::string& key) const {
         {"boot.s3", "Indexing fighters, stages and menus", "Indexando personajes, escenarios y menús"},
         {"boot.s4", "Preparing the interface and audio", "Preparando la interfaz y el audio"},
         {"boot.done", "Ready", "Listo"},
+        {"restart.orig", "Switch to ORIGINAL MODE? The app restarts with the game's logo and NO mods, resource packs, custom stages or custom palettes.",
+         "¿Pasar al MODO ORIGINAL? La app se reinicia con el logo del juego y SIN mods, paquetes de recursos, niveles ni paletas custom."},
+        {"restart.alt", "Switch back to the ALTERED loader? The app restarts with the loader's logo, your mods and the extra content.",
+         "¿Volver al cargador ALTERADO? La app se reinicia con el logo del cargador, tus mods y el contenido extra."},
+        {"orig.nomods", "ORIGINAL MODE: mods are off. Switch the Logo option back to Altered to use them.",
+         "MODO ORIGINAL: los mods están desactivados. Vuelve a poner la opción Logo en Alterado para usarlos."},
         {"mods", "Mods", "Mods"},
         {"padedit", "Touch Controls", "Controles táctiles"},
         {"padedit.desc", "Move, resize, add and remove the on-screen buttons, move the stick, or swap hands.", "Mueve, cambia de tamaño, añade y quita los botones en pantalla, mueve el stick o cambia de mano."},
@@ -686,7 +693,7 @@ bool MenuScreen::actionImplemented(const std::string& k) const {
 }
 
 const char* MenuScreen::stateName() const {
-    return state_ == State::Boot ? "boot" : state_ == State::Disclaimer ? "notice" : state_ == State::Opening ? "opening" : state_ == State::Warning ? "warning" : state_ == State::Splash ? "splash" : state_ == State::Attract ? "attract" : state_ == State::Title ? "title" : state_ == State::CharSelect ? "charselect" : "menu";
+    return state_ == State::Boot ? "boot" : state_ == State::Disclaimer ? "notice" : state_ == State::Opening ? "opening" : state_ == State::Logos ? "logos" : state_ == State::Warning ? "warning" : state_ == State::Splash ? "splash" : state_ == State::Attract ? "attract" : state_ == State::Title ? "title" : state_ == State::CharSelect ? "charselect" : "menu";
 }
 
 std::map<std::string, std::vector<CharSelect::PaletteChoice>> MenuScreen::buildPaletteChoices() {
@@ -926,7 +933,53 @@ void MenuScreen::showTitleImpl() {   // the game's title (logo, shield, "press a
 void MenuScreen::showOpening(int atMs) {
     state_ = State::Opening;
     opening_.begin(atMs);
+    logosCarry_ = false;
     confirmExit_ = false;
+}
+
+void MenuScreen::showLogos(bool thenOpening) {
+    state_ = State::Logos;
+    logosThenOpening_ = thenOpening;
+    logosCarry_ = false;
+    logosT0_ = timeMs_;
+    reelAcc_ = 0;
+    reel_.reset();
+    reelUi_.reset();
+    confirmExit_ = false;
+}
+
+// FrontCredits.gbs: the view that carries the whole publisher sequence (Autumn Games, Hidden Variable, Future Club, GGPO, OtterUI) is
+// "Credits_MAQL"; older / shorter variants are the fallback.  The rating cards (ESRB, CERO) are not part of it.
+bool MenuScreen::startLogoReel(SDL_Renderer* r) {
+    if (!gd_ || !r) return false;
+    auto ui = std::make_unique<GameUi>();
+    ui->attach(r, &gd_->vfs());
+    auto reel = std::make_unique<LogoReel>();
+    if (!reel->load(*ui)) return false;
+    const std::vector<LogoReel::Clip>& cl = reel->clips();
+    size_t pick = cl.size();
+    for (const char* want : {"Credits_MAQL", "Credits"})
+        for (size_t i = 0; i < cl.size() && pick == cl.size(); ++i)
+            if (cl[i].view == want) pick = i;
+    for (size_t i = 0; i < cl.size() && pick == cl.size(); ++i)
+        if (cl[i].view.rfind("Credits", 0) == 0) pick = i;
+    if (pick == cl.size() || !reel->start(pick)) return false;
+    reelUi_ = std::move(ui);
+    reel_ = std::move(reel);
+    reelAcc_ = 0;
+    return true;
+}
+
+void MenuScreen::leaveLogos() {
+    reel_.reset();
+    reelUi_.reset();
+    reelAcc_ = 0;
+    if (logosThenOpening_) {
+        showOpening();
+        logosCarry_ = true;   // the jingle goes on over the slides
+    } else {
+        beginAttract();
+    }
 }
 
 void MenuScreen::showWarning() {
@@ -939,7 +992,14 @@ void MenuScreen::showWarning() {
     confirmExit_ = false;
 }
 
-void MenuScreen::endWarning() {   // after the warning come the loader's opening slides, then the opening montage (no title screen); the menu follows
+// After the warning come the start-up logos (developer option "Start-up logos": D&N = the loader's slides, AG = the game's own reel, Both = the reel and
+// then the slides), then the opening montage (no title screen); the menu follows.
+void MenuScreen::endWarning() {
+    const auto want = static_cast<devopt::Logos>(devopt::indexOf(devopt::kLogos, devopt::stored("ZD_DEV_LOGOS")));
+    if (want != devopt::Logos::DN && gd_) {
+        showLogos(want == devopt::Logos::Both);
+        return;
+    }
     showOpening();
 }
 
@@ -954,9 +1014,17 @@ void MenuScreen::stepSetting(const MenuOption& o, int dir) {
     const int n = static_cast<int>(o.choices.size());
     if (n > 30) idx = std::clamp(idx + dir * 5, 0, n - 1);   // 0..100 volume lists: 5 per press, no wrap-around
     else idx = ((idx + dir) % n + n) % n;
+    const std::string before = cur;
     settings_[o.keyword] = o.choices[static_cast<size_t>(idx)];
     saveSettings();
     sfx(sfxMove_);
+    if (o.keyword == "ZD_DEV_LOGO" && o.choices[static_cast<size_t>(idx)] != before) {   // Original Mode needs a restart: ask first (No puts it back)
+        restartPrev_ = before.empty() ? o.choices.front() : before;
+        confirmKind_ = 1;
+        confirmExit_ = true;
+        modalSel_ = 1;
+        if (dlg_.isOpen()) dlg_.close();
+    }
     if (o.keyword == "OPT_STR_GAME_LANGUAGE") {
         loadLocalization();
         rebuildStack();
@@ -972,7 +1040,8 @@ Result MenuScreen::runAction(const MenuOption& o) {
     } else if (k == "ACT_ZD_FIGHTERS") {
         res.kind = Result::Kind::Fighters;
     } else if (k == "ACT_ZD_MODS") {
-        res.kind = Result::Kind::Mods;
+        if (devopt::originalMode()) say(own("orig.nomods"));   // Original Mode: nothing is mounted, so there is nothing to switch
+        else res.kind = Result::Kind::Mods;
     } else if (k == "ACT_ZD_PADEDIT") {
         res.kind = Result::Kind::PadEditor;
     } else if (k == "ACT_ZD_CONTROLLERS") {
@@ -1058,8 +1127,9 @@ bool MenuScreen::onBack() {
         colourEd_.cancel();
         return true;
     }
-    if (confirmExit_) {
-        confirmExit_ = false;
+    if (confirmExit_) {   // back = No
+        Result none;
+        answerConfirm(false, none);
         return true;
     }
     if (state_ == State::CharSelect) {
@@ -1069,6 +1139,10 @@ bool MenuScreen::onBack() {
     }
     if (state_ == State::Opening) {   // back skips the opening
         opening_.skip();
+        return true;
+    }
+    if (state_ == State::Logos) {   // back skips the logo reel
+        leaveLogos();
         return true;
     }
     if (state_ == State::Attract) {   // back skips the montage
@@ -1085,6 +1159,39 @@ bool MenuScreen::onBack() {
     return true;
 }
 
+// The confirm window was answered.  Kind 0 asks to leave the app; kind 1 is the Logo option (Original Mode): Yes restarts the app, No puts the option back.
+void MenuScreen::answerConfirm(bool yes, Result& res) {
+    const int kind = confirmKind_;
+    confirmExit_ = false;
+    confirmKind_ = 0;
+    if (kind == 1) {
+        if (yes) {
+            res.kind = Result::Kind::Restart;
+        } else {
+            settings_["ZD_DEV_LOGO"] = restartPrev_;
+            saveSettings();
+        }
+    } else if (yes) {
+        res.kind = Result::Kind::Quit;
+    }
+}
+
+void MenuScreen::beginRestart() {
+    confirmExit_ = false;
+    confirmKind_ = 0;
+    reel_.reset();
+    reelUi_.reset();
+    heart_.reset();
+    origMode_ = -1;
+    bootArt_ = 0;
+    bootSplash_.reset();
+    bootFind_ = {};
+    bootTouchMs_ = -100000;
+    bootExitArmed_ = false;
+    state_ = State::Disclaimer;   // (setLoading turns this into the splash)
+    setLoading(true);
+}
+
 Result MenuScreen::handleInput(Ui& ui) {
     Result res;
     Input& in = ui.in;
@@ -1094,9 +1201,12 @@ Result MenuScreen::handleInput(Ui& ui) {
     // ---- modals
     if (confirmExit_ && useDialog()) {
         switch (dlg_.input(in)) {
-            case ConfirmDialog::Answer::Yes: res.kind = Result::Kind::Quit; [[fallthrough]];
+            case ConfirmDialog::Answer::Yes:
+                answerConfirm(true, res);
+                dlg_.close();
+                break;
             case ConfirmDialog::Answer::No:
-                confirmExit_ = false;
+                answerConfirm(false, res);
                 dlg_.close();
                 break;
             case ConfirmDialog::Answer::Pending: break;
@@ -1106,14 +1216,10 @@ Result MenuScreen::handleInput(Ui& ui) {
     if (confirmExit_) {
         const Rect yes{196, 214, 110, 28}, no{334, 214, 110, 28};
         if (in.left || in.right || in.keyUp || in.keyDown) modalSel_ = 1 - modalSel_;
-        if (in.enter) {
-            if (modalSel_ == 0) res.kind = Result::Kind::Quit;
-            confirmExit_ = false;
-        }
+        if (in.enter) answerConfirm(modalSel_ == 0, res);
         if (in.released) {
-            if (yes.contains(in.mx, in.my) && yes.contains(in.pmx, in.pmy)) res.kind = Result::Kind::Quit;
-            if ((yes.contains(in.mx, in.my) && yes.contains(in.pmx, in.pmy)) || (no.contains(in.mx, in.my) && no.contains(in.pmx, in.pmy)))
-                confirmExit_ = false;
+            if (yes.contains(in.mx, in.my) && yes.contains(in.pmx, in.pmy)) answerConfirm(true, res);
+            else if (no.contains(in.mx, in.my) && no.contains(in.pmx, in.pmy)) answerConfirm(false, res);
         }
         return res;
     }
@@ -1175,6 +1281,37 @@ Result MenuScreen::handleInput(Ui& ui) {
             if (it->second >= 0) audio_->playSfx(it->second, 0.8f);
         }
         if (opening_.finished()) beginAttract();
+        return res;
+    }
+
+    // ---- the game's own logo reel (developer option "Start-up logos"): 60 ticks a second of FrontCredits.gbs, any tap / key skips it after a moment
+    if (state_ == State::Logos) {
+        if (!reel_ && !startLogoReel(ui.r)) {   // the data has no such scene: the loader's slides stand in
+            showOpening();
+            return res;
+        }
+        if (timeMs_ - logosT0_ >= 400 && (in.pressed || anyKey)) {
+            leaveLogos();
+            return res;
+        }
+        reelAcc_ += std::clamp(frameDt_, 0, 100) * 60;
+        bool more = true;
+        while (reelAcc_ >= 1000 && more) {
+            reelAcc_ -= 1000;
+            more = reel_->step();
+        }
+        if (audio_ && gd_) {
+            for (const LogoReel::Cue& c : reel_->takeCues(*reelUi_)) {   // the booms between the cards
+                if (c.sound.empty()) continue;
+                auto it = sfxByName_.find(c.sound);
+                if (it == sfxByName_.end()) {
+                    const int id = audio_->loadSfx(gd_->vfs(), c.sound);
+                    it = sfxByName_.emplace(c.sound, id >= 0 ? id : -2).first;
+                }
+                if (it->second >= 0) audio_->playSfx(it->second, c.volume);
+            }
+        }
+        if (!more) leaveLogos();
         return res;
     }
 
@@ -1503,18 +1640,7 @@ void MenuScreen::drawShowcase(Ui& ui, SDL_Renderer* r) {
     showcase_.drawFrame(r, fi, 500, 292, s, true);
 }
 
-// black -> wine-red gradient with a slow moving glow (the loader's own look: splash and notice).  Drawn from the very first frame, before
-// any game data is loaded, so it only uses what is built in.
-static void wineBackdrop(Ui& ui, int timeMs) {
-    for (int y = 0; y < kH; y += 2) {
-        const double t = y / static_cast<double>(kH);
-        const double glow = 0.5 + 0.5 * std::sin(timeMs / 1400.0 - t * 4.0);
-        const int r = static_cast<int>(10 + 70 * t * t + 14 * glow * t);
-        const int g = static_cast<int>(2 + 6 * t);
-        const int b = static_cast<int>(8 + 16 * t);
-        ui.fill(Rect{0, y, kW, 2}, Col{static_cast<uint8_t>(r), static_cast<uint8_t>(g), static_cast<uint8_t>(b), 255});
-    }
-}
+static void wineBackdrop(Ui& ui, int timeMs) { drawWineBackdrop(ui, timeMs); }   // (boot_splash.h)
 
 bool MenuScreen::noticeAccepted() const {
     return prefsFile_.empty() ? false : SavIni::shared().getInt("loader", "notice", 0) >= kNoticeVersion;
@@ -1541,6 +1667,10 @@ void MenuScreen::leaveBoot() {
 void MenuScreen::drawBoot(Ui& ui) {
     const int age = timeMs_ - bootT0_;
     // The game's own loading screen (bomb, "LOADING...", the line drawings) from the user's Sprites files, found without waiting for the index.
+    if (bootArt_ == 0 && devopt::indexOf(devopt::kLoadingScreen, devopt::stored("ZD_DEV_LOADING")) ==
+                             static_cast<int>(devopt::LoadingScreen::ZGirlsLoader)) {
+        bootArt_ = 3;   // developer option "Loading screen: ZGirlsLoader": the loader's own splash, no search for the game's
+    }
     if (bootArt_ == 0) {
         bootArt_ = 1;
         bootFind_ = std::async(std::launch::async, [dirs = bootDirs_, lang = langCode_] {
@@ -1567,17 +1697,31 @@ void MenuScreen::drawBoot(Ui& ui) {
         }
         return;
     }
-    wineBackdrop(ui, timeMs_);
     const Col hot{255, 52, 52, 255}, warm{255, 150, 126, 255}, red{255, 84, 84, 255};
-    // a soft red glow behind the drawing
-    for (int i = 0; i < 7; ++i)
-        ui.disc(320, 160, 250 - i * 22, 118 - i * 10, Col{200, 30, 40, 12});
+    if (origMode_ < 0) {   // Original Mode (developer option Logo): the game's heart instead of the loader's logo, found next to the data
+        origMode_ = devopt::originalMode() ? 1 : 0;
+        if (origMode_) heart_.load(ui.r);
+    }
     if (!bootLogo_.ok()) bootLogo_.load(ui.r);
     const Uint8 fade = static_cast<Uint8>(255 * std::clamp(static_cast<float>(age) / 700.0f, 0.0f, 1.0f));
-    if (bootLogo_.ok()) {
-        bootLogo_.draw(ui.r, 0, 0, kW, kH, fade);
+    if (origMode_ == 1) {
+        drawOriginalBackdrop(ui, timeMs_);
+        if (heart_.ok()) {
+            heart_.draw(ui.r, 320, 150, 210, timeMs_, fade);
+        } else if (bootLogo_.ok()) {   // (the renderer refused the heart's texture)
+            bootLogo_.draw(ui.r, 0, 0, kW, kH, fade);
+        }
+        ui.text(8, 8, "ORIGINAL MODE", Col{200, 200, 204, 200});
     } else {
-        shadowText(ui, 120, 120, "ZGIRLS LOADER", red, 4);   // (the renderer refused the texture: the name, at least)
+        wineBackdrop(ui, timeMs_);
+        // a soft red glow behind the drawing
+        for (int i = 0; i < 7; ++i)
+            ui.disc(320, 160, 250 - i * 22, 118 - i * 10, Col{200, 30, 40, 12});
+        if (bootLogo_.ok()) {
+            bootLogo_.draw(ui.r, 0, 0, kW, kH, fade);
+        } else {
+            shadowText(ui, 120, 120, "ZGIRLS LOADER", red, 4);   // (the renderer refused the texture: the name, at least)
+        }
     }
     // ---- the four stages
     const int running = loading_ ? std::clamp(bootStage_, 1, kBootStages - 1) : (bootPrep_ < 2 ? kBootStages : kBootStages + 1);
@@ -1779,7 +1923,7 @@ void MenuScreen::drawModals(Ui& ui) {
     const std::string title = L("Warningtitle");
     shadowText(ui, box.x + (box.w - Ui::textW(title, 2)) / 2, box.y + 12, title, kAccent, 2);
     int y = box.y + 40;
-    for (const std::string& l : wrap(L("Confirmation"), 40)) {
+    for (const std::string& l : wrap(confirmKind_ == 1 ? confirmText() : L("Confirmation"), 40)) {
         ui.text(box.x + (box.w - Ui::textW(l)) / 2, y, l, kText);
         y += 11;
     }
@@ -1830,6 +1974,11 @@ void MenuScreen::draw(Ui& ui, SDL_Renderer* r) {
             return;
         }
         opening_.draw(r);
+        return;
+    }
+    if (state_ == State::Logos) {
+        ui.fill(Rect{0, 0, kW, kH}, Col{0, 0, 0, 255});
+        if (reel_ && reelUi_) reel_->draw(*reelUi_);
         return;
     }
     if (state_ == State::Warning) {
@@ -1921,7 +2070,7 @@ Result MenuScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
         }
         // notice and loading screen are silent; the logos play sg_intrologos.wav (once, from its first sample, with the first slide); the montage
         // plays its own tune when the data has it (else silence); title and menu share the theme
-        const bool logosTune = state_ == State::Opening && logosTrack_ >= 0 && opening_.ok();
+        const bool logosTune = logosTrack_ >= 0 && ((state_ == State::Opening && (opening_.ok() || logosCarry_)) || (state_ == State::Logos && reel_));
         const bool attractTune = state_ == State::Attract && attractTrack_ >= 0;
         const int theme = logosTune ? logosTrack_ : attractTune ? attractTrack_ : state_ == State::CharSelect ? selectTrack_ : musicTrack_;
         // (no theme of its own in the data = silence, not the last fight's music still playing)
