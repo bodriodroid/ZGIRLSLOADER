@@ -1,8 +1,8 @@
 records 5
 palette 16 8 alpha 128
-frame 0 sprites art tag=58 w=32 h=32 n=3 foit=29 A=100 B=200 p1=ffdf97d4689acfa0 p2=ea62ad3e72f4808c pf=7b47a59005f99d67
-frame 1 siluetas art tag=186 w=16 h=16 n=1 foit=69 A=101 B=201 p1=fef7a6370decd4ef p2=23b2f7cac57142bf pf=939df98a57bbbebf
-frame 2 extras art-pt tag=58 w=32 h=16 n=2 foit=131 A=102 B=202 p1=6be3a8effcb23b05 p2=7735e6da3ebdff33 pf=43c4165e36fa7b78
-frame 3 sprites art tag=122 w=16 h=16 n=1 foit=171 A=103 B=203 p1=f48d878e47c7ef65 p2=b07f8311d31486a7 pf=ea3e5f90bce25a44
-frame 4 extras art-pt tag=250 w=16 h=16 n=1 foit=211 A=104 B=204 p1=042c14f8fd19b76d p2=d75b0538be004dfa pf=a935ace55874fc91
+frame 0 sprites art tag=58 w=32 h=32 n=3 foit=29 A=100 B=200 p1=9b84f9d53cb372de p2=10908ee74ced96ee pf=54af9b03071070dd
+frame 1 siluetas art tag=186 w=16 h=16 n=1 foit=69 A=101 B=201 p1=590da23b0f14f515 p2=603e53047521cec1 pf=d16ab0eee067f3c9
+frame 2 extras art-pt tag=58 w=32 h=16 n=2 foit=131 A=102 B=202 p1=51d7ebedd66c502f p2=e90de2e6f6c7190d pf=168e475f5879b2f2
+frame 3 sprites art tag=122 w=16 h=16 n=1 foit=171 A=103 B=203 p1=3009ccfea6e78c97 p2=966fb0ab153eb2b9 pf=680de7a7a1041b0e
+frame 4 extras art-pt tag=250 w=16 h=16 n=1 foit=211 A=104 B=204 p1=7b3c66c801817d4b p2=3c6ba0108a2ffcb8 pf=a2837c48d9ca8e37
 coverage art 0.9986 pt 0.9980
