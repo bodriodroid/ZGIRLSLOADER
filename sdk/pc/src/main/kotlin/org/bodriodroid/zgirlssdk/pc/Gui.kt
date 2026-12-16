@@ -46,18 +46,18 @@ object Gui {
 
     /** A text field with a "Browse..." button. */
     private class PathField(private val dirsOnly: Boolean, private val filesAndDirs: Boolean = false) : JPanel(BorderLayout(4, 0)) {
-        val field = JTextField(36)
+        val box = JTextField(36)
         init {
-            add(field, BorderLayout.CENTER)
+            add(box, BorderLayout.CENTER)
             val b = JButton(t("Browse...", "Elegir..."))
             b.addActionListener {
-                val fc = JFileChooser(field.text.takeIf { it.isNotBlank() }?.let { File(it).let { f -> if (f.isDirectory) f else f.parentFile } })
+                val fc = JFileChooser(box.text.takeIf { it.isNotBlank() }?.let { File(it).let { f -> if (f.isDirectory) f else f.parentFile } })
                 fc.fileSelectionMode = if (filesAndDirs) JFileChooser.FILES_AND_DIRECTORIES else if (dirsOnly) JFileChooser.DIRECTORIES_ONLY else JFileChooser.FILES_ONLY
-                if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) field.text = fc.selectedFile.path
+                if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) box.text = fc.selectedFile.path
             }
             add(b, BorderLayout.EAST)
         }
-        val text: String get() = field.text.trim()
+        val text: String get() = box.text.trim()
         val file: File? get() = text.takeIf { it.isNotEmpty() }?.let { File(it) }
     }
 

@@ -20,7 +20,10 @@ application {
     applicationName = "zgirls-sdk"
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    testLogging { events("passed", "failed", "skipped"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
 
 // zgirls-sdk.jar: everything in one file, `java -jar zgirls-sdk.jar` (window) or `java -jar zgirls-sdk.jar dds picture.png`
 tasks.jar {
