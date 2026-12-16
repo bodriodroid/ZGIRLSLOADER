@@ -33,7 +33,7 @@ java -jar zgirls-sdk.jar inspect my_arena.zip menu_bg.dds my_arena.lvl
 ```
 
 Build: `cd sdk && ./gradlew :core:test :pc:test :pc:jar` -> `pc/build/libs/zgirls-sdk.jar`.
-The Android app is only part of the build with `-PwithApp` (or when `ANDROID_HOME` is set): `./gradlew :app:assembleDebug -PwithApp`.
+The Android app is only part of the build with `-PwithApp` (it needs the Android SDK): `./gradlew :app:assembleDebug -PwithApp`.
 
 ## Art extractor: which section is each frame?
 
