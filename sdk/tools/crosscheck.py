@@ -91,13 +91,13 @@ def main():
     check("convert folder (51x37, dxt5)", src, os.path.join(work, "tree_out", "sub", "odd.dds"), 32.0)
 
     # a stage: the backdrop of the stage folder must be readable by the game's decoder
-    bg = picture(320, 180, False)
+    bg = picture(640, 360, False)
     bg_png = os.path.join(work, "bg.png")
     bg.save(bg_png)
     stages = os.path.join(work, "stages")
-    # the backdrop is stage size / divisor: a 320x180 stage with divisor 1 keeps the picture's own size, so the pixels can be compared
+    # the backdrop is stage size / divisor: a 640x360 stage (the smallest the SDK makes) with divisor 1 keeps the picture's own size, so the pixels can be compared
     run("java", "-jar", jar, "stage", "ci_arena", "--background", bg_png, "--name", "CI Arena", "--out", stages,
-        "--width", "320", "--height", "180", "--divisor", "1", "--start1", "100", "--start2", "220", "--fit", "stretch")
+        "--width", "640", "--height", "360", "--divisor", "1", "--start1", "200", "--start2", "440", "--fit", "stretch")
     lvl = open(os.path.join(stages, "ci_arena", "ci_arena.lvl"), encoding="utf-8").read()
     if "2D stages/textures/2D/ci_arena_bg.dds" not in lvl:
         sys.exit("the .lvl does not point at the backdrop:\n" + lvl)
