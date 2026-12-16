@@ -64,7 +64,12 @@ def main():
         nonlocal bad
         out = dds + ".png"
         run(dds_tool, dds, out)
-        value = psnr(src, Image.open(out), opaque_only)
+        back = Image.open(out)
+        if back.size != src.size:
+            print("%-34s decoded %dx%d, expected %dx%d  FAIL" % (name, back.size[0], back.size[1], src.size[0], src.size[1]))
+            bad += 1
+            return
+        value = psnr(src, back, opaque_only)
         ok = value >= minimum
         print("%-34s PSNR %5.1f dB  (>= %.0f)  %s" % (name, value, minimum, "ok" if ok else "FAIL"))
         bad += 0 if ok else 1
@@ -90,7 +95,9 @@ def main():
     bg_png = os.path.join(work, "bg.png")
     bg.save(bg_png)
     stages = os.path.join(work, "stages")
-    run("java", "-jar", jar, "stage", "ci_arena", "--background", bg_png, "--name", "CI Arena", "--out", stages)
+    # the backdrop is stage size / divisor: a 320x180 stage with divisor 1 keeps the picture's own size, so the pixels can be compared
+    run("java", "-jar", jar, "stage", "ci_arena", "--background", bg_png, "--name", "CI Arena", "--out", stages,
+        "--width", "320", "--height", "180", "--divisor", "1", "--start1", "100", "--start2", "220", "--fit", "stretch")
     lvl = open(os.path.join(stages, "ci_arena", "ci_arena.lvl"), encoding="utf-8").read()
     if "2D stages/textures/2D/ci_arena_bg.dds" not in lvl:
         sys.exit("the .lvl does not point at the backdrop:\n" + lvl)
