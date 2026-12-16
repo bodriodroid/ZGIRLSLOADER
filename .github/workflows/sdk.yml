@@ -1,0 +1,131 @@
+# ZGirlsSDK (sdk/): the Kotlin tools to make content for ZGirlsMobile / ZGirlsLoader (stages, pictures <-> .dds, .art / .art-pt extractor).
+# Separate from android.yml on purpose: the game's APK is not rebuilt when only the SDK changes, and the SDK is not published as a game release.
+#   jvm      - Kotlin tests of :core and :pc, the fat jar, and a cross-check against the game's own C++ .dds decoder
+#   portable - the PC SDK as a self-contained folder (no Java needed): Windows and Linux, zipped
+#   android  - the Android SDK app (:app), debug-signed apk
+# A tag named sdk-v* also publishes a prerelease with the jar, the portable zips and the apk.
+name: sdk
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['sdk-v*']
+    paths: ['sdk/**', '.github/workflows/sdk.yml', 'src/core/dds.cpp', 'src/core/dds.h']
+  pull_request:
+    paths: ['sdk/**', '.github/workflows/sdk.yml']
+permissions:
+  contents: write
+defaults:
+  run:
+    working-directory: sdk
+jobs:
+  jvm:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Tests and jar
+        run: ./gradlew --no-daemon --stacktrace :core:test :pc:test :pc:jar
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-test-reports
+          path: |
+            sdk/core/build/reports/tests
+            sdk/pc/build/reports/tests
+          if-no-files-found: ignore
+      - name: Upload the jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: zgirls-sdk-jar
+          path: sdk/pc/build/libs/zgirls-sdk.jar
+      - name: Smoke test of the jar
+        run: |
+          java -jar pc/build/libs/zgirls-sdk.jar help
+          java -jar pc/build/libs/zgirls-sdk.jar art fixture --dir core/src/test/resources/art --list
+      # What the Kotlin writer produces is decoded by the game's own reader (src/core/dds.cpp), synthetic pictures only.
+      - name: Build the game's .dds decoder
+        working-directory: ${{ github.workspace }}
+        run: |
+          cmake -S . -B build-dds -DCMAKE_BUILD_TYPE=Release -DZDROID_BUILD_VIEWER=OFF -DZDROID_BUILD_TESTS=OFF
+          cmake --build build-dds --target zdroid_dds -j
+      - name: Kotlin-written .dds against the C++ decoder
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m pip install --user pillow
+          python3 sdk/tools/crosscheck.py sdk/pc/build/libs/zgirls-sdk.jar build-dds/zdroid_dds build-dds/sdk-crosscheck
+
+  portable:
+    needs: jvm
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    # Packaging only: a failure here does not mean the tools are broken (the jar from the jvm job is the reference build).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Jar
+        run: ./gradlew --no-daemon :pc:jar
+      - name: Self-contained app folder (jpackage)
+        shell: bash
+        run: |
+          jpackage --type app-image --name ZGirlsSDK --app-version 0.1.0 \
+            --input pc/build/libs --main-jar zgirls-sdk.jar --main-class org.bodriodroid.zgirlssdk.pc.MainKt \
+            --dest portable
+          ls portable
+      - name: Zip
+        shell: bash
+        run: |
+          cd portable
+          if [ "$RUNNER_OS" = "Windows" ]; then 7z a -tzip ../ZGirlsSDK-windows.zip ZGirlsSDK; else zip -qr ../ZGirlsSDK-linux.zip ZGirlsSDK; fi
+          ls -la ..
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZGirlsSDK-portable-${{ runner.os }}
+          path: sdk/ZGirlsSDK-*.zip
+
+  android:
+    needs: jvm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Debug apk
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug -PwithApp
+      - name: Rename
+        run: cp app/build/outputs/apk/debug/app-debug.apk ZGirlsSDK-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZGirlsSDK-android
+          path: sdk/ZGirlsSDK-android.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/sdk-v')
+    needs: [jvm, portable, android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist }
+      - name: Prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          find dist -type f
+          gh release create "$GITHUB_REF_NAME" --prerelease --title "ZGirlsSDK ${GITHUB_REF_NAME#sdk-v}" \
+            --notes "Kotlin tools for ZGirlsMobile / ZGirlsLoader: stage maker, pictures <-> .dds, .art/.art-pt extractor. Jar (any PC with Java 17), portable folders (no Java) and the Android app." \
+            $(find dist -type f \( -name '*.jar' -o -name '*.zip' -o -name '*.apk' \))

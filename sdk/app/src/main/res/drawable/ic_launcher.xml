@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a dark rounded tile with "</>" -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#23232B"
+        android:pathData="M18,0h72a18,18 0 0 1 18,18v72a18,18 0 0 1 -18,18h-72a18,18 0 0 1 -18,-18v-72a18,18 0 0 1 18,-18z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8483B"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M42,34 L24,54 L42,74" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E8483B"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M66,34 L84,54 L66,74" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F2F2F2"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M60,30 L48,78" />
+</vector>

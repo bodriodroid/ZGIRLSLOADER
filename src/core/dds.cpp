@@ -75,7 +75,7 @@ void decodeBlock(const uint8_t* src, DdsFormat fmt, uint8_t* dst, int dstW, int 
     if (!alphaBlocks && c0 <= c1) {
         // 3-colour DXT1 block: the 4th entry is *transparent black*, not a blend.
         for (int i = 0; i < 3; ++i)
-            pal[2][i] = static_cast<uint8_t>((static_cast<int>(pal[0][i]) * 2 + pal[1][i]) / 3);
+            pal[2][i] = static_cast<uint8_t>((static_cast<int>(pal[0][i]) + pal[1][i]) / 2);   // S3TC: the midpoint (the 2:1 blend is the 4-colour mode's)
         pal[2][3] = 255;
         pal[3][0] = pal[3][1] = pal[3][2] = pal[3][3] = 0;
     } else {

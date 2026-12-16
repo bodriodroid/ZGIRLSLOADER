@@ -118,6 +118,7 @@ src/tools    zdroid_probe, zdroid_foit (character body inspector), zdroid_dds, z
 tests        unit tests, oracle generator, real-data diff
 tools/reference/sg_extract.py   the original extractor this code is checked against
 android      Gradle project (builds an arm64 apk; see android/README.md)   docs/RE_NOTES.md   reverse-engineering notes
+sdk          ZGirlsSDK in Kotlin: stage maker, pictures <-> .dds converter, .art/.art-pt extractor (PC jar + Android app; see sdk/README.md)
 
 ## The `mods/` folder
 

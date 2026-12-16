@@ -1,0 +1,8 @@
+records 5
+palette 16 8 alpha 128
+frame 0 sprites art tag=58 w=32 h=32 n=3 foit=29 A=100 B=200 p1=ffdf97d4689acfa0 p2=ea62ad3e72f4808c pf=7b47a59005f99d67
+frame 1 siluetas art tag=186 w=16 h=16 n=1 foit=69 A=101 B=201 p1=fef7a6370decd4ef p2=23b2f7cac57142bf pf=939df98a57bbbebf
+frame 2 extras art-pt tag=58 w=32 h=16 n=2 foit=131 A=102 B=202 p1=6be3a8effcb23b05 p2=7735e6da3ebdff33 pf=43c4165e36fa7b78
+frame 3 sprites art tag=122 w=16 h=16 n=1 foit=171 A=103 B=203 p1=f48d878e47c7ef65 p2=b07f8311d31486a7 pf=ea3e5f90bce25a44
+frame 4 extras art-pt tag=250 w=16 h=16 n=1 foit=211 A=104 B=204 p1=042c14f8fd19b76d p2=d75b0538be004dfa pf=a935ace55874fc91
+coverage art 0.9986 pt 0.9980

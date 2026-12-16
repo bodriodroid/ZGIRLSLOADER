@@ -1,0 +1,12 @@
+# My Arena - made with ZGirlsSDK
+StageSize: 3750 2000
+BottomClearance: 64
+Start1: 1675
+Start2: 2075
+ShadowDist: 400
+2D stages/textures/2D/my_arena_bg.dds
+Light: Amb 85 96 122
+CAMERA 66
+Music_Intro skull04_1
+Music_Loop skull04_2
+Music_InterruptIntro 1
