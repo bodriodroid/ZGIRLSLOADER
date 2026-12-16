@@ -10,6 +10,7 @@ import javax.imageio.ImageIO
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CliTest {
@@ -98,11 +99,16 @@ class CliTest {
         val bg = File(tmp, "bg.png"); picture(bg, 320, 180)
         val r = run("stage", "test_arena", "--background", bg.path, "--name", "Test Arena", "--out", File(tmp, "mods/stages").path, "--divisor", "4", "--zip")
         assertEquals(0, r.first, r.second + r.third)
-        val root = File(tmp, "mods/stages/test_arena")
-        assertTrue(File(root, "test_arena.lvl").isFile)
         val zipPath = File(tmp, "mods/stages/test_arena.zip")
         assertTrue(zipPath.isFile)
         assertTrue(Inspect.describe(zipPath.name, zipPath.readBytes()).contains("stage 'test_arena': OK"))
+        assertFalse(File(tmp, "mods/stages/test_arena").exists(), "--zip writes only the zip")
+        // without --zip: the folder
+        val folder = run("stage", "test_arena", "--background", bg.path, "--out", File(tmp, "folder_out").path, "--divisor", "4")
+        assertEquals(0, folder.first, folder.second + folder.third)
+        val root = File(tmp, "folder_out/test_arena")
+        assertTrue(File(root, "test_arena.lvl").isFile)
+        assertTrue(File(root, "stages/textures/2D/test_arena_bg.dds").isFile)
         assertEquals(1, run("stage", "Bad Id", "--background", bg.path, "--out", tmp.path).first)
     }
 
