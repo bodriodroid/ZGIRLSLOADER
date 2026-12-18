@@ -13,7 +13,9 @@ Las cadenas `Marie`, `Umbrella`, `BlackDahlia` y el hash `BossMarie` aparecen ú
 | `0x603bc0` | lista de personajes "especiales" |
 | `0x63bec0`, `0x63c4b0` | barras de Hungern de Umbrella (HUD) |
 | `0x63d640`, `0x63d990` | munición de Dahlia (HUD) |
-| `0x58a150`, `0x587290`, `0x589eb0`, `0x5a9fe0`, `0x5331c0` | lógica de combate y dificultad de Boss Marie (Survival rojo/dorado, Challenge) |
+| `0x58a190` (18 779 B; IDA no la tenía como función), `0x587290`, `0x589eb0`, `0x5a9fe0` | leen el hash global de BossMarie: lógica de partida (Survival jefe rojo/dorado, Challenge). Verificado por las referencias al dato, no por haber leído cada línea |
+| `0x5331c0` | dificultad (`OPT_STR_SPDIFFICULTY`, `TRAINING_CPU_DIFFICULTY`); no referencia el hash de BossMarie |
+| `0x58a150` | **no** es lógica: comparador de 64 bytes (campo +0x2f0). Una versión anterior de esta nota lo confundía con `0x58a190` |
 
 El dibujo de sprites es genérico:
 
