@@ -1352,9 +1352,23 @@ void PlayScreen::updateLoading(int dtMs) {
             const GameData* gd = gd_;
             const CharacterAssets ca = roster_[pk];
             const std::string pal = i < 2 ? palPath_[i] : matePalPath_[i - 2];
-            j.skin[i] = std::async(std::launch::async, [sk, gd, ca, pal, side]() {
+            // The game starts every fighter on its colour 1 whichever side it stands on.  Only when the other side brings the same fighter on the
+            // same (default) colour does the match change one of them, to a random other colour of that fighter (the exe's match set-up,
+            // 0x5878f0 -> 0x451300).  Loading the player 2 side from the second palette instead turned Annie pink and Marie into another look.
+            int palIdx = 0;
+            if (pal.empty() && side == 1) {
+                const int member = i < 2 ? 0 : (i - 2) % 2 + 1;
+                const int os = mateSlot(0, member);
+                const int opk = member == 0 ? pick_[0] : matePick_[os - 2];
+                const std::string& opal = member == 0 ? palPath_[0] : matePalPath_[os - 2];
+                int own = 0;
+                for (const auto& pp : ca.palettes)
+                    if (pp.first.rfind("mod:", 0) != 0) ++own;
+                if (opk == pk && opal.empty() && own > 1) palIdx = 1 + std::rand() % (own - 1);
+            }
+            j.skin[i] = std::async(std::launch::async, [sk, gd, ca, pal, palIdx]() {
                 std::string e;
-                const bool ok = sk->loadData(*gd, ca, side, &e, pal);
+                const bool ok = sk->loadData(*gd, ca, palIdx, &e, pal);
                 if (!ok) std::printf("[play] %s: %s\n", ca.name.c_str(), e.c_str());
                 return ok;
             });
