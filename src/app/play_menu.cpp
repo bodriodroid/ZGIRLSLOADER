@@ -869,7 +869,10 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
     std::vector<std::string> rows;
     std::vector<int> ids;   // 0 again, 1 characters, 2 stage, 3 main menu, 10 continue, 11 retry, 12 give up
     const bool ladderStyle = storyMode_ || arcadeMode_ || (lessonMode_ && !training_);   // a challenge ends like a story fight: continue / retry / give up
-    if (ladderStyle) {
+    if (replay_) {
+        rows = {lang_ == "es" ? "Ver de nuevo" : "Watch Again", lang_ == "es" ? "Volver a los replays" : "Back to Replays"};
+        ids = {20, 21};
+    } else if (ladderStyle) {
         if (lastWinner_ == 0) { rows = {tr("continue_btn", "Continue")}; ids = {10}; }
         else { rows = {tr("Retry", lang_ == "es" ? "Reintentar" : "Retry"), tr("GiveUp", "Give Up")}; ids = {11, 12}; }
     } else {
@@ -946,6 +949,8 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
             startMatch();
             break;
         case 12: askConfirm(ConfirmAct::GiveUp); break;
+        case 20: overlay_ = Overlay::None; startMatch(); break;   // the replay again from its first tick
+        case 21: overlay_ = Overlay::None; leaveMatch(); break;
         default: break;
     }
 }

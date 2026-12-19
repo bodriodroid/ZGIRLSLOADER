@@ -47,6 +47,7 @@
 #include "lesson_hud.h"
 #include "level.h"
 #include "menu_data.h"
+#include "replay.h"
 #include "spark_fx.h"
 #include "super_fx.h"
 #include "moveset.h"
@@ -337,6 +338,18 @@ public:
         exitToMenu_ = false;
         return e;
     }
+    // ---- Replays (play_replay.cpp): every non-ladder match is recorded (the set-up + both pads on every tick) and saved when it ends
+    // (core/replay_store.h); enterReplay plays one back through the same engine.  False = a fighter of the replay is not in the mounted data.
+    bool enterReplay(SDL_Renderer* r, const replay::Header& head, std::vector<replay::Frame> frames);
+    bool inReplay() const { return replay_; }
+    // True once after a replay was left (the viewer goes back to the list, not to the main menu).
+    bool takeReplayExit() {
+        const bool e = leftReplay_;
+        leftReplay_ = false;
+        return e;
+    }
+    bool knowsFighter(const std::string& name) const { return findFighter(name) >= 0; }   // the replay list greys out what the data lacks
+    static std::string replaysDir();   // <app folder>/Replays ("" = the platform gave no folder: nothing is saved)
 
     // ---- Story Mode hand-off (story_mode.cpp): one fight of a character's story, no character select
     enum class StoryOutcome { None, Won, Lost, Quit };
@@ -410,6 +423,8 @@ private:
     static constexpr int kSkins = 6;
     static int mateSlot(int side, int member) { return member <= 0 ? side : 2 + 2 * side + (member - 1); }
     Skin skin_[kSkins];
+    int palIdxUsed_[kSkins] = {0, 0, 0, 0, 0, 0};          // the colour number each skin was loaded with (a mirror match moves side 2 to a random one)
+    int palIdxForce_[kSkins] = {-1, -1, -1, -1, -1, -1};   // a replay says which colour a skin without a palette file takes (-1 = decide as usual)
     int matePick_[4] = {-1, -1, -1, -1};   // roster index of each partner (side * 2 + k - 1)
     std::string matePalPath_[4];
     int teamN_[2] = {1, 1};                // characters per side in the match being played
@@ -664,6 +679,19 @@ private:
     void trainingTick(uint16_t p1);
     void drawTrainingInputs(Ui& ui);
     void drawTrainingOpts(Ui& ui, SDL_Renderer* r);
+    // ---- Replays (play_replay.cpp)
+    bool replay_ = false;                  // a replay is playing: the pads come from the file
+    bool recording_ = false;               // this match is being recorded
+    bool leftReplay_ = false;
+    replay::Header recHead_, playHead_;
+    std::vector<replay::Frame> recFrames_, playFrames_;
+    size_t playPos_ = 0;
+    int replayVerdict_ = 0;                // playback: 0 running, 1 ended on the recorded engine hash, 2 did not
+    uint32_t dizzySum_ = 0;                // sum of the stun table file the fight was built with
+    void replayBegin(const fight::FoitDuelConfig& cfg);   // the fight was just built: start recording / rewind the file
+    void replayTick(uint16_t& p1, uint16_t& p2);          // every tick, before the engine steps
+    void replayOver();                                    // the match is over: save / check
+    void drawReplayTag(Ui& ui, SDL_Renderer* r);
     // worker-thread job shared by the loading screen and the fight's look-ahead: every image slot of the listed (player, frame)
     static std::vector<WarmResult> decodeItems(const std::array<const Skin*, kSkins>& skins, const std::vector<std::pair<int, uint16_t>>& items,
                                                const std::array<bool, kSkins>& mirror);

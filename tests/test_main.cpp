@@ -28,6 +28,9 @@
 #include "fight_script.h"
 #include "palfx.h"
 #include "survival.h"
+#include "replay.h"
+#include "replay_store.h"
+#include <filesystem>
 #include "art.h"
 #include "dds.h"
 #include "errcode.h"
@@ -3286,6 +3289,136 @@ static void testStoryReal(const std::vector<std::string>& dirs) {
     CHECK(legacyOk * 8 >= legacy * 7);   // 14 of 16 match exactly, the other two are off by one
 }
 
+// Local replays: the set-up text, the packed inputs and the file names (core/replay.h)
+static void testReplayFormat() {
+    std::printf("[replay]\n");
+    namespace rp = zengine::replay;
+    rp::Header h;
+    h.loader = "ZGirlsLoader test";
+    h.stamp = "2026-12-19 14:03";
+    h.stage = "Falling_Wreckage";
+    h.roundsToWin = 3;
+    h.timeLimitSec = 0;
+    h.intro = false;
+    h.entrances = true;
+    h.ticks = 5231;
+    h.winner = 1;
+    h.endHash = 0x0123456789abcdefull;
+    h.dizzy = 0xdeadbeefu;
+    h.side[0].n = 2;
+    h.side[0].fighter[0] = "annie";
+    h.side[0].fighter[1] = "marie";
+    h.side[0].palette[1] = "C:/data/chars/marie_3p.dds";   // a colon inside a value must survive
+    h.side[0].assist[0] = "Annie_CrescentCut_AssistL";
+    h.side[0].life[1] = 0.4f;
+    h.side[0].meterBars = 2;
+    h.side[1].fighter[0] = "bossmarie";
+    h.side[1].life[0] = 1.5f;
+    h.side[1].meterBars = 5;
+    rp::Header back;
+    CHECK(rp::readIni(rp::writeIni(h), back));
+    CHECK_EQ(back.stage, h.stage);
+    CHECK_EQ(back.roundsToWin, 3);
+    CHECK_EQ(back.timeLimitSec, 0);
+    CHECK(!back.intro);
+    CHECK(back.entrances);
+    CHECK_EQ(back.ticks, 5231u);
+    CHECK_EQ(back.winner, 1);
+    CHECK(back.endHash == h.endHash);
+    CHECK_EQ(back.dizzy, 0xdeadbeefu);
+    CHECK_EQ(back.side[0].n, 2);
+    CHECK_EQ(back.side[0].fighter[1], std::string("marie"));
+    CHECK_EQ(back.side[0].palette[1], std::string("C:/data/chars/marie_3p.dds"));
+    CHECK_EQ(back.side[0].assist[0], std::string("Annie_CrescentCut_AssistL"));
+    CHECK(std::abs(back.side[0].life[1] - 0.4f) < 1e-5f);
+    CHECK_EQ(back.side[0].meterBars, 2);
+    CHECK(std::abs(back.side[1].life[0] - 1.5f) < 1e-5f);
+    CHECK_EQ(back.side[1].meterBars, 5);
+    // refused: a side without its fighter, a newer version, plain text; a match with no stage (no .lvl in the data) reads
+    rp::Header junk;
+    CHECK(!rp::readIni("hello\nworld\n", junk));
+    CHECK(!rp::readIni("Version: 1\nP1.Count: 1\nP2.Count: 1\n", junk));
+    CHECK(!rp::readIni("Version: 99\nStage: x\nP1.0.Fighter: a\nP2.0.Fighter: b\n", junk));
+    CHECK(rp::readIni("Version: 1\nStage: \nP1.0.Fighter: a\nP2.0.Fighter: b\n", junk));
+    CHECK(junk.stage.empty());
+    CHECK(rp::readIni("Version: 1\nStage: x\nP1.0.Fighter: a\nP2.0.Fighter: b\n", junk));
+
+    // the inputs: runs are packed, the sum catches damage
+    std::vector<rp::Frame> fr;
+    for (int i = 0; i < 300; ++i) fr.push_back({0, 0});
+    for (int i = 0; i < 70000; ++i) fr.push_back({4, 16});   // longer than one 16-bit run
+    for (int i = 0; i < 5; ++i) fr.push_back({static_cast<uint16_t>(i), static_cast<uint16_t>(i * 3)});
+    const std::vector<uint8_t> bytes = rp::packInputs(fr);
+    CHECK(bytes.size() < 100);
+    std::vector<rp::Frame> un;
+    CHECK(rp::unpackInputs(bytes, un));
+    CHECK_EQ(un.size(), fr.size());
+    CHECK(un == fr);
+    std::vector<uint8_t> bad = bytes;
+    bad[bad.size() / 2] ^= 0x10;
+    CHECK(!rp::unpackInputs(bad, un));
+    bad = bytes;
+    bad.resize(bad.size() - 3);
+    CHECK(!rp::unpackInputs(bad, un));
+    bad = bytes;
+    bad[0] = 'X';
+    CHECK(!rp::unpackInputs(bad, un));
+    std::vector<rp::Frame> none;
+    CHECK(rp::unpackInputs(rp::packInputs({}), none));
+    CHECK(none.empty());
+
+    // names
+    CHECK_EQ(rp::baseName(7), std::string("round_0007"));
+    CHECK_EQ(rp::numberOf("round_0007.rnd"), 7);
+    CHECK_EQ(rp::numberOf("Replays/round_0123.ini"), 123);
+    CHECK_EQ(rp::numberOf("round_0007"), 7);
+    CHECK_EQ(rp::numberOf("round_.rnd"), -1);
+    CHECK_EQ(rp::numberOf("round_0007.txt"), -1);
+    CHECK_EQ(rp::numberOf("other.rnd"), -1);
+    CHECK_EQ(rp::nextNumber({}), 1);
+    CHECK_EQ(rp::nextNumber({3, 9, 4}), 10);
+    CHECK((rp::toPrune({5, 1, 3, 2, 4}, 3) == std::vector<int>{1, 2}));
+    CHECK(rp::toPrune({1, 2}, 5).empty());
+    CHECK(rp::describe(h, false).find("annie+marie vs bossmarie - Falling_Wreckage - 1:27 - P2 wins") == 0);
+    CHECK(rp::describe(h, true).find("contra") != std::string::npos);
+
+    // the folder: numbered pairs, newest first, the oldest dropped past the limit, half pairs and strangers ignored
+    {
+        namespace fsx = std::filesystem;
+        const fsx::path dir = fsx::temp_directory_path() / ("zg_replay_test_" + std::to_string(static_cast<long>(std::rand())));
+        std::error_code ec;
+        fsx::remove_all(dir, ec);
+        CHECK(rp::list(dir.string()).empty());
+        rp::Header a = h;
+        std::vector<rp::Frame> f1(120, rp::Frame{1, 2});
+        CHECK_EQ(rp::save(dir.string(), a, f1, 3), 1);
+        a.winner = 0;
+        CHECK_EQ(rp::save(dir.string(), a, f1, 3), 2);
+        { std::ofstream(dir / "round_0009.rnd") << "half pair"; std::ofstream(dir / "notes.txt") << "x"; }   // no .ini: not listed
+        const std::vector<rp::Entry> l = rp::list(dir.string());
+        CHECK_EQ(l.size(), size_t(2));
+        CHECK_EQ(l[0].number, 2);   // newest first
+        CHECK_EQ(l[0].head.winner, 0);
+        CHECK_EQ(l[0].head.ticks, 120u);
+        CHECK_EQ(l[1].number, 1);
+        rp::Header lh;
+        std::vector<rp::Frame> lf;
+        CHECK(rp::load(dir.string(), 2, lh, lf));
+        CHECK(lf == f1);
+        CHECK_EQ(lh.stage, h.stage);
+        CHECK(!rp::load(dir.string(), 77, lh, lf));
+        CHECK_EQ(rp::save(dir.string(), a, f1, 3), 10);   // 9 is taken by the half pair
+        CHECK_EQ(rp::save(dir.string(), a, f1, 3), 11);   // keeps three: 1 and 2 are gone
+        CHECK_EQ(rp::numbers(dir.string()).size(), size_t(3));
+        CHECK(!rp::load(dir.string(), 1, lh, lf));
+        CHECK(rp::remove(dir.string(), 10));
+        CHECK_EQ(rp::numbers(dir.string()).size(), size_t(2));
+        { std::ofstream(dir / "round_0011.rnd", std::ios::trunc) << "garbage"; }   // damaged inputs: no load
+        CHECK(!rp::load(dir.string(), 11, lh, lf));
+        fsx::remove_all(dir, ec);
+    }
+}
+
 // Survival Mode: the run the data describes (core/survival.h)
 static void testSurvivalPlan() {
     std::printf("[survival]\n");
@@ -5427,6 +5560,7 @@ int main() {
     else { std::printf("[custom palettes: real Filia .pal]\n"); skip("set ZDROID_TEST_PAL=<folder with FiliaInaccurateAfterSamson.pal + filia_1p.dds>"); }
     testArcadeLadder();
     testSurvivalPlan();
+    testReplayFormat();
     testSavIni();
     testOddToneRows();
     testLevelParser();

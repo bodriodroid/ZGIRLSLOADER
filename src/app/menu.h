@@ -47,7 +47,7 @@ class OtterScene;   // otter_scene.h (ZDROID_OTTERUI builds)
 namespace menu {
 
 struct Result {
-    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls, Restart } kind = Kind::None;   // Restart: the Logo option was switched (Original Mode on / off): the app starts again; Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
+    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Replays, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls, Restart } kind = Kind::None;   // Restart: the Logo option was switched (Original Mode on / off): the app starts again; Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
     bool contributors = false;              // Kind::Credits: the backers' list instead of the credits
     int controlsTab = 0;                    // Kind::Controls (desktop): 0 = player 1's keys and buttons, 2 = the gamepads page
     play::Mode mode = play::Mode::VsCpu;  // for Kind::Play

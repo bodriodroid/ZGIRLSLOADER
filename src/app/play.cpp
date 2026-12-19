@@ -811,6 +811,9 @@ bool PlayScreen::onBack() {
 }
 
 void PlayScreen::leaveMatch() {
+    leftReplay_ = replay_;
+    replay_ = false;
+    recording_ = false;
     sparks_.reset();
     pf_.clear();
     job_.reset();
@@ -912,6 +915,8 @@ void PlayScreen::resolveTeams(bool cpuSide1) {
 void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, const std::string& p1, const std::string& p2,
                             const std::string& stage, const std::string& p1PalPath, const std::string& p2PalPath) {
     if (r) ren_ = r;
+    replay_ = false;
+    recording_ = false;
     storyMode_ = false;
     arcadeMode_ = mode == Mode::Arcade || mode == Mode::Survival;
     arcadeCredits_ = false;
@@ -985,6 +990,8 @@ int PlayScreen::randomLevelIndex() const {
 
 void PlayScreen::enterStory(SDL_Renderer* r, const std::string& p1, const std::string& p2, const std::string& level, int rounds, int difficulty) {
     if (r) ren_ = r;
+    replay_ = false;
+    recording_ = false;
     storyMode_ = true;
     arcadeMode_ = false;
     storyOutcome_ = StoryOutcome::None;
@@ -1405,6 +1412,8 @@ void PlayScreen::updateLoading(int dtMs) {
                     if (pp.first.rfind("mod:", 0) != 0) ++own;
                 if (opk == pk && opal.empty() && own > 1) palIdx = 1 + std::rand() % (own - 1);
             }
+            if (replay_ && pal.empty() && palIdxForce_[i] >= 0) palIdx = palIdxForce_[i];   // the colour the recorded match had
+            palIdxUsed_[i] = palIdx;
             j.skin[i] = std::async(std::launch::async, [sk, gd, ca, pal, palIdx]() {
                 std::string e;
                 const bool ok = sk->loadData(*gd, ca, palIdx, &e, pal);
@@ -1981,6 +1990,10 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     c.readyTicks = intro ? kTakeTicks : 0;   // the "Take N" card
     c.endHold = 300;   // K.O. text (<= 90 ticks) + the 208 ticks of the "Round Win" animation                         // the K.O. / TIME UP banner
     c.tieBreak = true;
+    if (replay_) {   // the recorded match's own rules: the dev options of today do not change what happened
+        c.readyTicks = playHead_.intro ? kTakeTicks : 0;
+        c.introPoses = playHead_.entrances;
+    }
     // the player's own stun table, next to the character files (read at runtime, never shipped)
     if (pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) {
         const std::string& fp = roster_[static_cast<size_t>(pick_[0])].foitPath;
@@ -1991,6 +2004,8 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     auto fd = std::make_unique<fight::FoitDuel>();
     if (!fd->init(c)) return false;
     foit_ = std::move(fd);
+    dizzySum_ = c.dizzyText.empty() ? 0u : replay::sum32(c.dizzyText.data(), c.dizzyText.size());
+    replayBegin(c);
     for (int& h : heldFrame_) h = -1;
     for (int i = 0; i < 2; ++i) {   // a roster entry without its .art-pt cannot draw about half of its frames: say so instead of failing silently
         if (skin_[i].hasArt() && skin_[i].lacksNeededArtPt()) {
@@ -2068,6 +2083,7 @@ void PlayScreen::syncFoitFlow() {
                 lastWinner_ = w;
                 endText_ = playerName(w) + " WINS";
                 introStage_ = 0;
+                replayOver();
                 phase_ = Phase::MatchEnd;
                 openOverlay(Overlay::End);
                 break;
@@ -2100,6 +2116,7 @@ void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
         if (t >= 0 && t < 9) p1 = motion[t];
         else if (t >= 9) p1 = 0;
     }
+    replayTick(p1, p2);
     int simulated = 0;
     sess_->addLocalInput(p1, p2, &simulated);
     ++stage3dTicks_;
@@ -2379,6 +2396,7 @@ void PlayScreen::render(Ui& ui, SDL_Renderer* r) {
     bool inSafe = wide && beginOverlay(r, ui);
     drawHud(ui, r);
     drawTrainingInputs(ui);
+    if (replay_ && overlay_ == Overlay::None && (phase_ == Phase::Fight || phase_ == Phase::RoundEnd)) drawReplayTag(ui, r);
     if (arcadeMode_ && overlay_ == Overlay::None && (phase_ == Phase::Fight || phase_ == Phase::RoundEnd)) drawArcadeTag(ui, r);
     if (lessonMode_ && overlay_ == Overlay::None && phase_ != Phase::Loading) drawLessonHud(ui);
     if (inSafe) endOverlay(r, ui);

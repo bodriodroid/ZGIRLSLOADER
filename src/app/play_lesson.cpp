@@ -12,6 +12,8 @@ namespace play {
 
 void PlayScreen::enterLesson(SDL_Renderer* r, const LessonRun& run) {
     if (r) ren_ = r;
+    replay_ = false;
+    recording_ = false;
     lesson_.reset();
     lessonHud_.reset();
     lessonMode_ = true;

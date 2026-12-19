@@ -222,6 +222,8 @@ std::string MenuScreen::own(const std::string& key) const {
         {"orig.nomods", "ORIGINAL MODE: mods are off. Switch the Logo option back to Altered to use them.",
          "MODO ORIGINAL: los mods están desactivados. Vuelve a poner la opción Logo en Alterado para usarlos."},
         {"mods", "Mods", "Mods"},
+        {"replays", "Replays", "Replays"},
+        {"replays.desc", "Watch the matches you played again, tick for tick.", "Mira de nuevo los combates que jugaste, tick por tick."},
         {"padedit", "Touch Controls", "Controles táctiles"},
         {"padedit.desc", "Move, resize, add and remove the on-screen buttons, move the stick, or swap hands.", "Mueve, cambia de tamaño, añade y quita los botones en pantalla, mueve el stick o cambia de mano."},
         {"fighters", "Custom Fight", "Combate libre"},
@@ -339,6 +341,16 @@ MenuScreen::Page MenuScreen::makePage(const std::string& file) {
     p.def = def(file);
     adoptGameEntries(p);
     if (file == "extras.ini") {   // ZDroid's own entry: the mods folder, in the style of the game's Options
+        bool hasReplays = false;   // the game's own list may carry its Load Replay entry already
+        for (const MenuOption& x : p.def.options) hasReplays = hasReplays || x.keyword == "ACT_LOAD_REPLAY";
+        if (!hasReplays) {
+            MenuOption ro;   // the exe's ACT_LOAD_REPLAY: the matches saved in the Replays folder (replays_screen.cpp)
+            ro.type = MenuOptType::Advance;
+            ro.text = "@own:replays";
+            ro.description = "@own:replays.desc";
+            ro.keyword = "ACT_LOAD_REPLAY";
+            p.def.options.push_back(ro);
+        }
         MenuOption mo;
         mo.type = MenuOptType::Advance;
         mo.text = "@own:mods";
@@ -683,6 +695,7 @@ bool MenuScreen::actionImplemented(const std::string& k) const {
     if (k == "ACT_EXTRAS_GALLERY") return true;   // Extras -> Art Gallery (gallery.cpp)
     if (k == "ACT_ZD_FIGHTERS") return true;      // Extras -> Custom Fight (fighter_pick.cpp)
     if (k == "ACT_ZD_MODS") return true;           // Extras -> Mods (mods_screen.cpp)
+    if (k == "ACT_LOAD_REPLAY") return true;       // Extras -> Replays (replays_screen.cpp)
     if (k == "ACT_ZD_PADEDIT") return true;       // Extras -> Touch Controls (pad_editor.cpp)
     if (k == "ACT_ZD_CONTROLLERS") return true;   // Help & Options -> Choose Controllers (controls_screen.cpp, desktop)
     if (k == "ACT_CREDITSNORMAL" || k == "ACT_CREDITSCONT") return true;   // Extras -> Credits / Contributors (credits.cpp)
@@ -1040,6 +1053,8 @@ Result MenuScreen::runAction(const MenuOption& o) {
         res.kind = Result::Kind::Gallery;
     } else if (k == "ACT_ZD_FIGHTERS") {
         res.kind = Result::Kind::Fighters;
+    } else if (k == "ACT_LOAD_REPLAY") {
+        res.kind = Result::Kind::Replays;
     } else if (k == "ACT_ZD_MODS") {
         if (devopt::originalMode()) say(own("orig.nomods"));   // Original Mode: nothing is mounted, so there is nothing to switch
         else res.kind = Result::Kind::Mods;

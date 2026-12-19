@@ -63,6 +63,7 @@
 #include "pad_editor.h"
 #include "pc_host.h"
 #include "mods_screen.h"
+#include "replays_screen.h"
 #include "lesson_data.h"
 #include "lessons_screen.h"
 #include "story_mode.h"
@@ -98,11 +99,12 @@ std::string lower(std::string s) {
 
 
 // ---------------------------------------------------------------------------------------- application state
-enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Lessons, Fighters, PadEditor, Mods, Controls };   // Story after Menu: the top bar maps tabs 0..3
+enum class Screen { Home, Browse, Steam, Play, Menu, Story, Gallery, Credits, Lessons, Fighters, PadEditor, Mods, Controls, Replays };   // Story after Menu: the top bar maps tabs 0..3
 
 struct Options {
     std::vector<std::string> dirs;
     std::string team1, team2;   // --team1 filia,cerebella: the partners of that side in the --fight match (smoke)
+    int replayNo = 0;   // --replay N: play round_N from the Replays folder (smoke)
     std::string story, fight, lesson, lessonsList, challenge, csP2, smokePng, screen, character, cat, pal, zoom, exe, steamUser, steamPassEnv, steamCode, smokePhase, lang;
     int frame = 0, bg = -1, smokeFrames = 4, loadDelayMs = 0, smokeScale = 1, fixedDtMs = 0, smokeW = 640, smokeSecs = 20;   // smokeW: capture window width in logical units (No Limits Screen)
     bool steamAutostart = false, skipTitle = false, acceptNotice = false, smokeLoading = false, gallery = false, credits = false, contributors = false;
@@ -340,6 +342,7 @@ struct App {
     controls::ControlsScreen controls;   // Help & Options -> Controls (PC / Linux / R36H): rebind keys and pad buttons, choose the pads
     padedit::PadEditor padEditor;     // Extras -> Touch Controls: the on-screen pad's layout
     modsui::ModsScreen modsScreen;    // Extras -> Mods: the mods folder with a switch per folder
+    replayui::ReplaysScreen replays;  // Extras -> Replays: the saved matches
     credits::CreditsScreen credits;   // Extras -> Credits / Contributors
     lessons::LessonsScreen lessons;   // Training -> Tutorials / Trials / Challenges
     story::StoryScreen story;   // Story Mode (Visual Novel): cutscenes + fights, front door is the menu
@@ -1167,6 +1170,7 @@ Options parseArgs(int argc, char** argv) {
         const std::string a = argv[i];
         if (a == "--smoke") o.smokePng = val(i);
         else if (a == "--smoke-frames") o.smokeFrames = std::atoi(val(i).c_str());
+        else if (a == "--replay") o.replayNo = std::max(1, std::atoi(val(i).c_str()));   // plays round_N of the Replays folder
         else if (a == "--smoke-secs") o.smokeSecs = std::max(1, std::atoi(val(i).c_str()));   // wall-clock limit of a capture run (default 20 s)
         else if (a == "--dt") o.fixedDtMs = std::clamp(std::atoi(val(i).c_str()), 0, 100);  // fixed frame time (captures: 1 frame = N ms)
         else if (a == "--smoke-scale") o.smokeScale = std::clamp(std::atoi(val(i).c_str()), 1, 4);  // capture at N x 640x360
@@ -1637,6 +1641,18 @@ int main(int argc, char** argv) {
         app.controls.begin(opt.lang.empty() ? std::string("en") : opt.lang, opt.screen == "controls" ? 0 : 2, &app.gd.vfs());
         app.screen = Screen::Controls;
     }
+    if (opt.screen == "replays") {   // Extras -> Replays (smoke / screenshots)
+        app.replays.setDir(play::PlayScreen::replaysDir());
+        app.replays.setHasFighter([&app](const std::string& n) { return app.play.knowsFighter(n); });
+        app.replays.begin(opt.lang.empty() ? std::string("en") : opt.lang);
+        app.screen = Screen::Replays;
+    }
+    if (opt.replayNo > 0 && kFightEnabled) {   // --replay N: straight into that replay (smoke)
+        replay::Header rh;
+        std::vector<replay::Frame> rf;
+        if (replay::load(play::PlayScreen::replaysDir(), opt.replayNo, rh, rf) && app.play.enterReplay(ren, rh, std::move(rf))) app.screen = Screen::Play;
+        else std::printf("[replay] round_%04d could not be loaded\n", opt.replayNo);
+    }
     if (opt.screen == "mods") {   // Extras -> Mods (smoke / screenshots)
         app.modsScreen.begin(opt.lang.empty() ? std::string("en") : opt.lang);
         app.screen = Screen::Mods;
@@ -1677,7 +1693,10 @@ int main(int argc, char** argv) {
             }
             app.play.setTeam(sd, std::move(ts));
         }
-        app.play.enterMatch(ren, std::getenv("ZDROID_PLAY_SURVIVAL") ? play::Mode::Survival : std::getenv("ZDROID_PLAY_ARCADE") ? play::Mode::Arcade : (std::getenv("ZDROID_PLAY_TRAINING") ? play::Mode::Training : play::Mode::VsCpu), app.menu.rules(), w[0], w[1], w[2], "");
+        play::Rules smokeRules = app.menu.rules();   // ZDROID_PLAY_ROUNDS=1 / ZDROID_PLAY_TIME=20: a short match for a capture
+        if (const char* e = std::getenv("ZDROID_PLAY_ROUNDS")) smokeRules.rounds = std::max(1, std::atoi(e));
+        if (const char* e = std::getenv("ZDROID_PLAY_TIME")) smokeRules.timeLimitSec = std::max(0, std::atoi(e));
+        app.play.enterMatch(ren, std::getenv("ZDROID_PLAY_SURVIVAL") ? play::Mode::Survival : std::getenv("ZDROID_PLAY_ARCADE") ? play::Mode::Arcade : (std::getenv("ZDROID_PLAY_TRAINING") ? play::Mode::Training : play::Mode::VsCpu), smokeRules, w[0], w[1], w[2], "");
         app.screen = Screen::Play;
     }
     if (!opt.lesson.empty() && kFightEnabled) {
@@ -1930,6 +1949,7 @@ int main(int argc, char** argv) {
             else if (app.screen == Screen::Lessons && app.lessons.onBack()) { /* back from a chapter to the chapter list */ }
             else if (app.screen == Screen::Browse && app.modsView) app.modsView = false;
             else if (app.screen == Screen::Mods && app.modsScreen.onBack()) { /* switches not applied yet: it asked once more */ }
+            else if (app.screen == Screen::Replays && app.replays.onBack()) { /* cancelled the "delete?" question */ }
             else if (app.screen == Screen::Controls && app.controls.onBack()) { /* cancelled a "press the new key" */ }
             else if (app.screen == Screen::Menu) {
                 if (!app.menu.onBack()) running = false;  // back on the title screen leaves the app
@@ -2043,7 +2063,14 @@ int main(int argc, char** argv) {
                     app.screen = Screen::Credits;
                 } else if (app.play.takeExit()) {
                     app.menu.reloadSettings();
-                    app.screen = Screen::Menu;   // match over: back to the menu
+                    if (app.play.takeReplayExit()) {   // a replay was left: back to the list, on the same row
+                        const int keep = app.replays.selected();
+                        app.replays.begin(app.menu.language());
+                        app.replays.select(keep);
+                        app.screen = Screen::Replays;
+                    } else {
+                        app.screen = Screen::Menu;   // match over: back to the menu
+                    }
                 }
                 break;
             case Screen::Story: {
@@ -2106,6 +2133,17 @@ int main(int argc, char** argv) {
                 }
                 break;
             }
+            case Screen::Replays: {
+                const replayui::Out ro = app.replays.frame(ui, ren, dtMs);
+                if (ro.kind == replayui::Out::Kind::Play) {
+                    replay::Header rh = ro.head;
+                    if (app.play.enterReplay(ren, rh, ro.frames)) app.screen = Screen::Play;
+                    else app.replays.say(app.menu.language() == "es" ? "No se pudo preparar este replay" : "This replay could not be set up");
+                } else if (ro.kind == replayui::Out::Kind::Back) {
+                    app.screen = Screen::Menu;
+                }
+                break;
+            }
             case Screen::Credits:
                 if (!app.credits.frame(ui, ren, dtMs)) app.screen = Screen::Menu;
                 break;
@@ -2159,6 +2197,11 @@ int main(int argc, char** argv) {
                 } else if (mr.kind == menu::Result::Kind::Mods) {
                     app.modsScreen.begin(app.menu.language());
                     app.screen = Screen::Mods;
+                } else if (mr.kind == menu::Result::Kind::Replays) {
+                    app.replays.setDir(play::PlayScreen::replaysDir());
+                    app.replays.setHasFighter([&app](const std::string& n) { return app.play.knowsFighter(n); });
+                    app.replays.begin(app.menu.language());
+                    app.screen = Screen::Replays;
                 } else if (mr.kind == menu::Result::Kind::Home) {
                     app.screen = Screen::Home;
                 } else if (mr.kind == menu::Result::Kind::Quit) {
@@ -2177,7 +2220,7 @@ int main(int argc, char** argv) {
         }
         // last, so it sits above scrolled content; the menu and a running match are full-screen (the HUD needs the top)
         const bool inMatch = app.screen == Screen::Play && app.play.phase() != play::Phase::Select;
-        if (app.screen != Screen::Menu && app.screen != Screen::Story && app.screen != Screen::Gallery && app.screen != Screen::Credits && app.screen != Screen::Lessons && app.screen != Screen::Fighters && app.screen != Screen::PadEditor && app.screen != Screen::Controls && app.screen != Screen::Mods && !inMatch) drawTopBar(ui, app);
+        if (app.screen != Screen::Menu && app.screen != Screen::Story && app.screen != Screen::Gallery && app.screen != Screen::Credits && app.screen != Screen::Lessons && app.screen != Screen::Fighters && app.screen != Screen::PadEditor && app.screen != Screen::Controls && app.screen != Screen::Mods && app.screen != Screen::Replays && !inMatch) drawTopBar(ui, app);
         ui.endFrame();
         if (barFill) bars.end(ren);
         if (!smoke) {
