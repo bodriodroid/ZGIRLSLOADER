@@ -1114,8 +1114,17 @@ void PlayScreen::arcadeNext() {
     if (ladder_.survival()) captureSurvivalCarry();   // before the next match replaces the duel
     if (ladder_.won()) {   // the boss fell: the run is complete
         ZgProgress prog;
-        if (ladder_.survival()) prog.setFlag("SurvivalDone");
-        else if (pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) prog.setArcadeDone(roster_[static_cast<size_t>(pick_[0])].name);
+        endCardOnly_ = false;
+        if (ladder_.survival()) {
+            prog.setFlag("SurvivalDone");
+            const survival::ReadText rd = [this](const std::string& path) {
+                std::string text;
+                if (gd_ && gd_->vfs().readText(path, text)) return text;
+                return std::string();
+            };
+            endCardOnly_ = survival::closesWithThanksOnly(survival::closingScenes(rd));   // survivalclose.ini -> SurvivalEnd.stm
+        }
+        if (!ladder_.survival() && pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) prog.setArcadeDone(roster_[static_cast<size_t>(pick_[0])].name);
         arcadeMode_ = false;
         arcadeCredits_ = true;
         leaveMatch();
@@ -1603,7 +1612,7 @@ void PlayScreen::finishLoad() {
         }
         else if (w == "gameover") openOverlay(Overlay::GameOver);
         else if (w == "confirm") { openOverlay(Overlay::Pause); menuSel_ = 5; askConfirm(ConfirmAct::ExitMatch); }
-        else if (w == "end" && (!arcadeMode_ || ladder_.index() == 0)) {   // in a ladder only the first fight is cut short
+        else if ((w == "end" && (!arcadeMode_ || ladder_.index() == 0)) || w == "endall") {   // in a ladder "end" cuts only the first fight short; "endall" every one
             phase_ = Phase::MatchEnd;
             lastWinner_ = 0;
             endText_ = "WIN";

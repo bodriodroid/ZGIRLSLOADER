@@ -2056,10 +2056,10 @@ int main(int argc, char** argv) {
                     const lessons::Out next = app.lessons.lessonResult(done, life);
                     if (next.kind == lessons::Out::Kind::Start) app.play.enterLesson(ren, next.run);   // the next enemy of a challenge
                     else app.screen = Screen::Lessons;
-                } else if (app.play.takeCredits()) {   // Arcade: the boss fell - the credits, then the Thanks card, then the menu
+                } else if (bool cardOnly = false; app.play.takeCredits(&cardOnly)) {   // the ladder was won: Arcade = the credits, then the Thanks card; Survival = the card alone
                     app.play.takeExit();
                     app.menu.reloadSettings();
-                    app.credits.begin(app.menu.language(), false, true);
+                    app.credits.begin(app.menu.language(), false, true, cardOnly);
                     app.screen = Screen::Credits;
                 } else if (app.play.takeExit()) {
                     app.menu.reloadSettings();

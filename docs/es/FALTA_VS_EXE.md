@@ -5,7 +5,7 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 
 | Área | En el exe | En el cargador |
 |---|---|---|
-| Survival (`ACT_SURVIVAL`, `survival.ini`, `SurvivalMain.stm`) | 18 peleas, vida arrastrada, jefes rojo/dorado | ✔ (ver `CAMBIOS_ZGIRLS.md`); ◐ cierre `SurvivalEnd.stm`, récords |
+| Survival (`ACT_SURVIVAL`, `survival.ini`, `SurvivalMain.stm`) | 18 peleas, vida arrastrada, jefes rojo/dorado | ✔ (ver `CAMBIOS_ZGIRLS.md`, incluido el cierre con la tarjeta `SurvivalEnd.stm`); ✘ récords |
 | Arcade, Versus local, Quick Match, Story, Tutorial, Trials, Desafíos, Galería, Movelists, Opciones, Controles | sí | ✔ / ◐ (según las filas de la tabla de acciones de `menu.cpp`) |
 | Menú de pausa por modo (`pausemenu*.ini`, `pausemenutr`, `pausemenuvs`, variantes `_trial`) | uno por modo | ◐ un solo menú de pausa propio |
 | Opciones de entrenamiento (`trainingopt.ini`, `trainingoptInGame.ini`): hitboxes, entradas, bloqueo/tech/contra-golpe del maniquí, undizzy, hambre, barra de aturdimiento, macros, atajos | amplio | ◐ página «Training Options...» (maniquí quieto/agachado/salta/bloquea, dificultad CPU, super llena, historial de entradas, hitboxes); ✘ tech/contra-golpe, regeneración de vida, hambre/munición, macros, atajos |

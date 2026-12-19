@@ -3289,6 +3289,37 @@ static void testStoryReal(const std::vector<std::string>& dirs) {
     CHECK(legacyOk * 8 >= legacy * 7);   // 14 of 16 match exactly, the other two are off by one
 }
 
+// Survival's closing scene (survivalclose.ini -> SurvivalEnd.stm): the Thanks card alone, read from the data
+static void testSurvivalClosing() {
+    std::printf("[survival closing]\n");
+    std::map<std::string, std::string> files;
+    const zengine::survival::ReadText rd = [&](const std::string& p) {
+        const auto it = files.find(p);
+        return it == files.end() ? std::string() : it->second;
+    };
+    // no files: the built-in copy of the shipped layout (the Thanks card)
+    const std::vector<std::string> none = zengine::survival::closingScenes(rd);
+    CHECK_EQ(none.size(), size_t(1));
+    CHECK(zengine::survival::closesWithThanksOnly(none));
+    // the shipped data
+    files["arcade/random/survivalclose.ini"] = "File: SurvivalEnd.stm\n";
+    files["arcade/random/SurvivalEnd.stm"] = "CharName Default\n\nArcadeNode\nNodeType NewScene\nFileName arcade/random/ThanksForPlaying.ini\nTimelinePos 1\n\nArcadeNode Complete\n";
+    const std::vector<std::string> shipped = zengine::survival::closingScenes(rd);
+    CHECK_EQ(shipped.size(), size_t(1));
+    CHECK_EQ(shipped[0], std::string("arcade/random/ThanksForPlaying.ini"));
+    CHECK(zengine::survival::closesWithThanksOnly(shipped));
+    // a modded ending with a story scene before the card: the card alone is not the whole ending any more
+    files["arcade/random/SurvivalEnd.stm"] =
+        "CharName Default\n\nArcadeNode\nNodeType NewScene\nFileName arcade/random/ThanksForPlaying.ini\nTimelinePos 20\n\n"
+        "ArcadeNode\nNodeType NewScene\nFileName arcade/story/Epilogue.ini\nTimelinePos 10\n\nArcadeNode Complete\n";
+    const std::vector<std::string> modded = zengine::survival::closingScenes(rd);
+    CHECK_EQ(modded.size(), size_t(2));
+    CHECK_EQ(modded[0], std::string("arcade/story/Epilogue.ini"));   // timeline order, not file order
+    CHECK(!zengine::survival::closesWithThanksOnly(modded));
+    CHECK(zengine::survival::closesWithThanksOnly({}));
+    CHECK(zengine::survival::closesWithThanksOnly({"x/y/thanksforplaying.ini"}));   // any folder, any case
+}
+
 // Local replays: the set-up text, the packed inputs and the file names (core/replay.h)
 static void testReplayFormat() {
     std::printf("[replay]\n");
@@ -5560,6 +5591,7 @@ int main() {
     else { std::printf("[custom palettes: real Filia .pal]\n"); skip("set ZDROID_TEST_PAL=<folder with FiliaInaccurateAfterSamson.pal + filia_1p.dds>"); }
     testArcadeLadder();
     testSurvivalPlan();
+    testSurvivalClosing();
     testReplayFormat();
     testSavIni();
     testOddToneRows();

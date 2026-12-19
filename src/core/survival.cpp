@@ -62,6 +62,32 @@ std::vector<Node> builtinNodes() {
 }
 }  // namespace
 
+std::vector<std::string> closingScenes(const ReadText& readText) {
+    std::vector<std::string> out;
+    if (readText) {
+        std::string stmName = fileLine(readText("arcade/random/survivalclose.ini"));
+        if (stmName.empty()) stmName = "SurvivalEnd.stm";
+        const std::string text = readText("arcade/random/" + stmName);
+        if (!text.empty()) {
+            std::vector<StoryNode> nodes = storyNodes(parseStm(text));
+            std::stable_sort(nodes.begin(), nodes.end(), [](const StoryNode& a, const StoryNode& b) { return a.pos < b.pos; });
+            for (const StoryNode& n : nodes)
+                if (n.type == StoryNode::Type::Scene && !n.file.empty()) out.push_back(n.file);
+        }
+    }
+    if (out.empty()) out.push_back("arcade/random/ThanksForPlaying.ini");
+    return out;
+}
+
+bool closesWithThanksOnly(const std::vector<std::string>& scenes) {
+    if (scenes.empty()) return true;
+    for (const std::string& s : scenes) {
+        const size_t slash = s.find_last_of("/\\");
+        if (lower(slash == std::string::npos ? s : s.substr(slash + 1)) != "thanksforplaying.ini") return false;
+    }
+    return true;
+}
+
 Plan buildPlan(const ReadText& readText, const std::string& player, const std::vector<std::string>& roster, const std::vector<std::string>& stages,
                int baseDifficulty, uint32_t seed) {
     Plan plan;

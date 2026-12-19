@@ -40,5 +40,12 @@ struct Plan {
 Plan buildPlan(const ReadText& readText, const std::string& player, const std::vector<std::string>& roster, const std::vector<std::string>& stages,
                int baseDifficulty, uint32_t seed);
 
+// What the run ends with: the scenes survivalclose.ini -> SurvivalEnd.stm lists (NewScene nodes, in timeline order).  The shipped file holds one,
+// arcade/random/ThanksForPlaying.ini - the "Thanks for playing" card - so a won Survival run shows that card and nothing else (no credits roll,
+// which is the Arcade ending).  Data without the files gets the same single card.
+std::vector<std::string> closingScenes(const ReadText& readText);
+// True when every closing scene is the Thanks card (the common case): the viewer then skips the credits roll.
+bool closesWithThanksOnly(const std::vector<std::string>& scenes);
+
 }  // namespace survival
 }  // namespace zengine

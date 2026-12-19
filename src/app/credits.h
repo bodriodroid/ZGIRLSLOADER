@@ -58,7 +58,8 @@ public:
     // The theme of the roll (and of the Thanks card): credits / ending themes of the data, else the menu's.
     void setMusic(MusicPlayer* m) { music_ = m; }
     // Restarts the roll.  contributors = the backers' file; thanks = finish with the Thanks for playing card.
-    void begin(const std::string& lang, bool contributors, bool thanks);
+    // cardOnly (with thanks) = skip the roll and show the card: a won Survival run (SurvivalEnd.stm is the Thanks scene alone).
+    void begin(const std::string& lang, bool contributors, bool thanks, bool cardOnly = false);
     // false = the roll (and the card) is over or was closed.
     bool frame(Ui& ui, SDL_Renderer* r, int dtMs);
     bool onBack() { return false; }   // Back always leaves

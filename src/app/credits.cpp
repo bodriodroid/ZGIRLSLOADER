@@ -274,7 +274,7 @@ void CreditsScreen::setGameData(const GameData* gd) {
     thanksBound_ = false;
 }
 
-void CreditsScreen::begin(const std::string& lang, bool contributors, bool thanks) {
+void CreditsScreen::begin(const std::string& lang, bool contributors, bool thanks, bool cardOnly) {
     lang_ = lang.empty() ? std::string("en") : lang;
     loc_.clear();
     if (gd_) {
@@ -318,7 +318,7 @@ void CreditsScreen::begin(const std::string& lang, bool contributors, bool thank
         const int n = std::atoi(e);
         tick_ = kHoldTicks + std::max(0, n) * 594;
     }
-    if (std::getenv("ZDROID_CREDITS_THANKS")) phase_ = 1;
+    if (std::getenv("ZDROID_CREDITS_THANKS") || (thanks && cardOnly)) phase_ = 1;
 }
 
 void CreditsScreen::bind(SDL_Renderer* r) {

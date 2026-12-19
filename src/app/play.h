@@ -359,9 +359,12 @@ public:
     bool inStory() const { return storyMode_; }
     bool inArcade() const { return arcadeMode_; }
     // True once after the Arcade run was won to the end (the boss fell): the viewer shows the credits, then the menu.
-    bool takeCredits() {
+    // `cardOnly` (optional) is set when the run ended with the Thanks card alone (Survival) instead of the credits roll and the card (Arcade).
+    bool takeCredits(bool* cardOnly = nullptr) {
         const bool c = arcadeCredits_;
+        if (cardOnly) *cardOnly = c && endCardOnly_;
         arcadeCredits_ = false;
+        endCardOnly_ = false;
         return c;
     }
     // Set once the player leaves the result screen of a story fight (or presses Back during it).
@@ -580,7 +583,7 @@ private:
     void lessonTick(uint16_t p1);                    // every simulated tick, before the step
     void drawLessonHud(Ui& ui);
     // ---- Arcade Mode: the ladder (core/arcade.h) decides who comes next; the match flow around it is the normal one
-    bool arcadeMode_ = false, arcadeCredits_ = false;
+    bool arcadeMode_ = false, arcadeCredits_ = false, endCardOnly_ = false;
     arcade::Ladder ladder_;
     int arcadeRounds_ = 3;                           // the player's "Number of Rounds" (the boss fight is always one)
     void beginArcade(const Rules& rules);
