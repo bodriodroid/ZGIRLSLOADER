@@ -270,7 +270,7 @@ public:
 enum class Phase { Select, Loading, Fight, RoundEnd, MatchEnd };
 
 // Menus drawn over the match (play_menu.cpp), all from InGame.gbs / PrePostHud.gbs / Help.gbs.
-enum class Overlay { None, Pause, Options, Help, End, GameOver, Dev, Movelist };
+enum class Overlay { None, Pause, Options, Help, End, GameOver, Dev, Movelist, Training };
 
 // How the main menu starts a match.
 enum class Mode {
@@ -651,6 +651,19 @@ private:
     // the Developer Options page inside a match (Overlay::Dev): a scrolling list of the same rows as the menu's page
     int devSel_ = 0, devScroll_ = 0;
     void drawDev(Ui& ui, SDL_Renderer* r);
+    // ---- Training Mode (play_training.cpp): the dummy, the meter, the input display
+    struct TrainOpts { int dummy = 0, cpuDiff = 1, meter = 0, inputs = 0; };
+    struct InputPress { uint16_t pad = 0; int ticks = 0; };
+    TrainOpts train_;
+    int trainSel_ = 0;
+    std::vector<InputPress> inputHist_;
+    int trainGet(int row) const;
+    void trainSet(int row, int v);
+    void loadTrainOpts();
+    uint16_t trainingDummyPad(uint16_t cpuPad) const;
+    void trainingTick(uint16_t p1);
+    void drawTrainingInputs(Ui& ui);
+    void drawTrainingOpts(Ui& ui, SDL_Renderer* r);
     // worker-thread job shared by the loading screen and the fight's look-ahead: every image slot of the listed (player, frame)
     static std::vector<WarmResult> decodeItems(const std::array<const Skin*, kSkins>& skins, const std::vector<std::pair<int, uint16_t>>& items,
                                                const std::array<bool, kSkins>& mirror);

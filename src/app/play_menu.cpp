@@ -124,10 +124,12 @@ int PlayScreen::menuInput(Ui& ui, int n, float x, float y, float w, const std::v
 void PlayScreen::drawPause(Ui& ui, SDL_Renderer* r) {
     hudInit(r);
     const GbsSceneView* v = hudOk_ && hud_.scene() ? hud_.scene()->view("PauseOptions") : nullptr;
+    const bool trainRow = training_ && !lessonMode_;   // Training Mode: the Leaderboards row (nothing to show offline) is the Training Options page
     const std::vector<std::string> rows = {tr("ResumeGame", "Resume Game"), tr("Options", "Help & Options") + "...",
-                                           std::string("Command Lists..."), tr("Leaderboards", "Leaderboards"),
+                                           std::string("Command Lists..."),
+                                           trainRow ? std::string(lang_ == "es" ? "Opciones de entrenamiento..." : "Training Options...") : tr("Leaderboards", "Leaderboards"),
                                            tr("Achievements", "Achievements") + "...", tr("Exit", "Exit Game")};
-    const std::vector<char> enabled = {1, 1, 1, 0, 0, 1};   // Command Lists works (the P1 character's list; none = a toast)
+    const std::vector<char> enabled = {1, 1, 1, static_cast<char>(trainRow ? 1 : 0), 0, 1};   // Command Lists works (the P1 character's list; none = a toast)
     // frame + plate + title + wings: the scene (final size), with our texts
     float fx = 354, fy = 184, rowX = 388, rowY = 258, rowW = 507;
     if (v) {
@@ -164,6 +166,8 @@ void PlayScreen::drawPause(Ui& ui, SDL_Renderer* r) {
     else if (act == 2) {
         if (loadMovelist()) openOverlay(Overlay::Movelist);
         else showToast(tr("NotAvailableOffline", "Not available in this version"));
+    } else if (act == 3 && trainRow) {
+        openOverlay(Overlay::Training);
     } else if (act == 5) askConfirm(ConfirmAct::ExitMatch);
 }
 
@@ -1208,6 +1212,7 @@ void PlayScreen::drawOverlay(Ui& ui, SDL_Renderer* r) {
         case Overlay::Pause: if (!confirm_.isOpen()) drawPause(ui, r); break;   // the window replaces the menu while it asks
         case Overlay::Options: drawOptions(ui, r); break;
         case Overlay::Dev: drawDev(ui, r); break;
+        case Overlay::Training: drawTrainingOpts(ui, r); break;
         case Overlay::Movelist: drawMovelist(ui, r); break;
         case Overlay::Help: drawHelp(ui, r); break;
         case Overlay::End: drawEndMenu(ui, r); break;

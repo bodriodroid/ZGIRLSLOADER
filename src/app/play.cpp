@@ -790,6 +790,7 @@ std::string PlayScreen::playerName(int i) const {
 bool PlayScreen::onBack() {
     if (phase_ == Phase::Loading) job_.reset();   // waits for the worker threads (a fraction of a second)
     if (overlay_ == Overlay::Dev) { openOverlay(Overlay::Options); menuSel_ = 6; return true; }
+    if (overlay_ == Overlay::Training) { openOverlay(Overlay::Pause); menuSel_ = 3; return true; }
     if (overlay_ == Overlay::Help) { openOverlay(Overlay::Options); return true; }
     if (overlay_ == Overlay::Movelist) { openOverlay(Overlay::Pause); menuSel_ = 2; return true; }
     if (overlay_ == Overlay::Options) { openOverlay(Overlay::Pause); menuSel_ = 1; return true; }
@@ -921,6 +922,7 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
     cpu_[0] = false;
     cpu_[1] = mode != Mode::Versus;
     difficulty_ = std::clamp(rules.difficulty, 0, 2);
+    if (training_) loadTrainOpts();   // the page's own CPU difficulty (first time: the menu's)
     roundsToWin_ = std::clamp((rules.rounds + 1) / 2, 1, 4);
     timeLimitSec_ = std::max(0, rules.timeLimitSec);
     const int a = findFighter(p1);
@@ -1582,6 +1584,7 @@ void PlayScreen::finishLoad() {
         else if (w == "toast") { openOverlay(Overlay::Pause); showToast(tr("NotAvailableOffline", "Not available in this version")); }
         else if (w == "help") openOverlay(Overlay::Help);
         else if (w == "dev") openOverlay(Overlay::Dev);
+        else if (w == "training") openOverlay(Overlay::Training);
         else if (w == "movelist") { if (loadMovelist()) openOverlay(Overlay::Movelist); }
         else if (w == "ko" || w == "timeup") {   // the between-rounds banner
             introStage_ = 0;
@@ -2085,6 +2088,7 @@ void PlayScreen::syncFoitFlow() {
 }
 
 void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
+    trainingTick(p1);
     if (superDemo_ && foitMode_ && foit_->fighting()) {   // capture aid: full bar, then down, down-forward, forward + two punches
         foit_->fillMeter(0);
         const int t = superDemoTick_++ - 30;
@@ -2218,7 +2222,7 @@ void PlayScreen::update(Ui& ui, int dtMs) {
         else if (overlay_ == Overlay::Pause && !confirm_.isOpen()) overlay_ = Overlay::None;
     }
     startPrev_ = startBit != 0;
-    if (overlay_ == Overlay::Pause || overlay_ == Overlay::Options || overlay_ == Overlay::Help || overlay_ == Overlay::Dev || overlay_ == Overlay::Movelist) return;   // the match is frozen behind the menu
+    if (overlay_ == Overlay::Pause || overlay_ == Overlay::Options || overlay_ == Overlay::Help || overlay_ == Overlay::Dev || overlay_ == Overlay::Movelist || overlay_ == Overlay::Training) return;   // the match is frozen behind the menu
 
     if (dtMs > 0) frameMs_ = frameMs_ * 0.92 + std::min(dtMs, 100) * 0.08;
     acc_ += dtMs;
@@ -2227,7 +2231,7 @@ void PlayScreen::update(Ui& ui, int dtMs) {
     while (acc_ >= kTickMs && guard++ < 5) {
         acc_ -= kTickMs;
         uint16_t p1 = cpu_[0] ? aiButtons(0) : chordPass(0, humanButtons(0, ui));
-        uint16_t p2 = cpu_[1] ? aiButtons(1) : chordPass(1, humanButtons(1, ui));
+        uint16_t p2 = cpu_[1] ? trainingDummyPad(aiButtons(1)) : chordPass(1, humanButtons(1, ui));
         if (lessonMode_) {
             p2 = 0;   // the dummy is the script's
             lessonTick(p1);
@@ -2374,6 +2378,7 @@ void PlayScreen::render(Ui& ui, SDL_Renderer* r) {
     const bool wide = viewW_ > 640;
     bool inSafe = wide && beginOverlay(r, ui);
     drawHud(ui, r);
+    drawTrainingInputs(ui);
     if (arcadeMode_ && overlay_ == Overlay::None && (phase_ == Phase::Fight || phase_ == Phase::RoundEnd)) drawArcadeTag(ui, r);
     if (lessonMode_ && overlay_ == Overlay::None && phase_ != Phase::Loading) drawLessonHud(ui);
     if (inSafe) endOverlay(r, ui);
