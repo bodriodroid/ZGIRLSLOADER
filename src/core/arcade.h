@@ -21,11 +21,16 @@ constexpr int kRandomFights = 8;          // before the boss
 constexpr int kBossRounds = 1;            // vsBossArcade.ini: NumRounds 1
 
 struct Fight {
-    std::string fighter;      // character id ("filia")
+    std::string fighter;      // character id ("filia"); "" = anyone (Survival lets the app deal the opponent)
     std::string stage;        // stage id ("new_meridian"); "" = the caller's choice
     int difficulty = 1;       // 0 easy, 1 normal, 2 hard
     int rounds = 0;           // rounds to play (best of); 0 = the player's setting
     bool boss = false;
+    // Survival (core/survival.h): the node of the script and what the opponent's side starts with
+    int pos = 0;              // TimelinePos of the node (1, 20, 30 ... 180)
+    float life = 1.0f;        // the opponent's starting life (1.5 = the red boss)
+    int meterBars = 0;        // the opponent's starting super bars
+    int tint = 0;             // 1 = Survival_Boss_Red, 2 = Survival_Boss_Gold (the exe tints those two bosses)
 };
 
 class Ladder {
@@ -34,6 +39,10 @@ public:
     // fights may use.  `boss` / `bossStage`: the final fight's fighter and stage.  `baseDifficulty`: the menu's difficulty (0..2).
     void begin(const std::string& player, const std::vector<std::string>& roster, const std::vector<std::string>& stages,
                const std::string& boss, const std::string& bossStage, int baseDifficulty, uint32_t seed);
+
+    // A run made of fights somebody else dealt (Survival, core/survival.h).  `survival` = one life: no continues, the player's health carries.
+    void beginFights(std::vector<Fight> fights, bool survival);
+    bool survival() const { return survival_; }
 
     bool active() const { return !fights_.empty(); }
     int total() const { return static_cast<int>(fights_.size()); }     // random fights + the boss
@@ -54,7 +63,7 @@ public:
 private:
     std::vector<Fight> fights_;
     int idx_ = 0, continues_ = 0;
-    bool finished_ = false;
+    bool finished_ = false, survival_ = false;
 };
 
 }  // namespace arcade

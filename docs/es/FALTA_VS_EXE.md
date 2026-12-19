@@ -1,0 +1,25 @@
+# Qué hace el exe y aún no está en ZGirlsMobile / ZGirlsLoader
+
+Resultado de revisar `SkullGirls.exe` (cadenas, nombres de acción `ACT_*` / `OPT_*`, archivos `.ini` / `.gbs` que pide, y las funciones grandes). Es una lista de trabajo, no una promesa: marco con ✔ lo hecho, ◐ lo parcial, ✘ lo que falta y ⛔ lo que no se puede sin servicios del juego original (Steam, servidores).
+Solo se estudia el comportamiento del exe; el código del cargador es propio. Estado a 2026-12-19.
+
+| Área | En el exe | En el cargador |
+|---|---|---|
+| Survival (`ACT_SURVIVAL`, `survival.ini`, `SurvivalMain.stm`) | 18 peleas, vida arrastrada, jefes rojo/dorado | ✔ (ver `CAMBIOS_ZGIRLS.md`); ◐ cierre `SurvivalEnd.stm`, récords |
+| Arcade, Versus local, Quick Match, Story, Tutorial, Trials, Desafíos, Galería, Movelists, Opciones, Controles | sí | ✔ / ◐ (según las filas de la tabla de acciones de `menu.cpp`) |
+| Menú de pausa por modo (`pausemenu*.ini`, `pausemenutr`, `pausemenuvs`, variantes `_trial`) | uno por modo | ◐ un solo menú de pausa propio |
+| Opciones de entrenamiento (`trainingopt.ini`, `trainingoptInGame.ini`): hitboxes, entradas, bloqueo/tech/contra-golpe del maniquí, undizzy, hambre, barra de aturdimiento, macros, atajos | amplio | ✘ el entrenamiento es básico |
+| Barra de aturdimiento (Stun bar) en el HUD | sí | ✘ |
+| Replays (`/Replays/round_%04d.rnd`, Replay Theater) | grabar y reproducir | ✘ |
+| Equipos guardados (`OPT_STR_SAVEDTEAM_*`) | sí | ✘ |
+| Voces por personaje (`OPT_STR_CHARVOICE_*`, `voiceSettings*.ini`) | sí | ✘ |
+| Selector de música (`bgmselect.ini`) | sí | ◐ música por nivel, sin selector |
+| Pantallas de logros / marcadores (`achievementsQuit.ini`, `leaderboard*.ini`) | Steam | ⛔ / ✘ logros locales |
+| Notas de parche, ayuda, `alphainfo.ini`, `patchnotes.ini`, `tags.ini`, `opponentinfo.ini` | sí | ✘ |
+| Online: lobbies, ranked (`lobby*.ini`, `ranked.ini`, TrueSkill), GGPO sobre Steam | sí | ⛔ (el netcode GGPO propio existe, sin Steam) |
+| Escenarios 3D, expansión del plantel, arte de galería | datos | ✘ depende de los archivos del usuario |
+| `.gbs` de Otter que el cargador aún no usa | solo `GenericLoader.gbs` entre los no usados | ◐ |
+
+Notas:
+- Los inventarios por función (qué hace cada función del exe, por carpetas) están en el `.zip` privado que se entregó aparte; esta tabla sale de ahí.
+- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento + barra de aturdimiento → replays locales → equipos guardados → voces por personaje.

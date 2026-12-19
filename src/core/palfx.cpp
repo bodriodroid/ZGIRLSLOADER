@@ -191,6 +191,14 @@ const Effect* Library::find(uint32_t hash) const {
     return it == byHash_.end() ? nullptr : &fx_[it->second];
 }
 
+bool Library::loopFrom(uint32_t hash, int from) {
+    const auto it = byHash_.find(hash);
+    if (it == byHash_.end()) return false;
+    Effect& e = fx_[it->second];
+    if (e.loopFrom < 0 && from >= 0 && from < static_cast<int>(e.frames.size())) e.loopFrom = from;
+    return true;
+}
+
 namespace {
 void fillEnd(const Colour& c, const PalLookup& pal, float out[3]) {
     if (c.actual) {

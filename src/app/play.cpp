@@ -4,6 +4,7 @@
 // rollback-safe snapshots).  This file only: picks a fighter + a stage from the user's own data,
 // turns keys/touches into the 16-bit input the runtime expects, and draws the result.
 #include "play.h"
+#include "survival.h"
 #include "zg_progress.h"
 
 #include "app_paths.h"
@@ -871,7 +872,7 @@ void PlayScreen::resolveTeams(bool cpuSide1) {
         // the lists run parallel to [point, partner 1, partner 2]; a partner that is not in the data drops out and the others move up
         auto at = [](const auto& v, size_t i, auto def) { return i < v.size() ? v[i] : def; };
         assistName_[sd].push_back(at(t.assists, 0, std::string()));
-        startLife_[sd][0] = std::clamp(at(t.life, 0, 1.0f), 0.01f, 1.0f);
+        startLife_[sd][0] = std::clamp(at(t.life, 0, 1.0f), 0.01f, 4.0f);
         startMeter_[sd] = std::clamp(t.meterBars, 0, 5);
         if (const int c = at(t.colors, 0, 0); c > 1 && palPath_[sd].empty()) palPath_[sd] = palettePathFor(pick_[sd], c);
         std::vector<int> used{pick_[sd]};
@@ -884,7 +885,7 @@ void PlayScreen::resolveTeams(bool cpuSide1) {
             if (k < t.pals.size() && !t.pals[k].empty()) matePalPath_[slot] = t.pals[k];
             else if (const int c = at(t.colors, k + 1, 0); c > 1) matePalPath_[slot] = palettePathFor(idx, c);
             assistName_[sd].push_back(at(t.assists, k + 1, std::string()));
-            startLife_[sd][teamN_[sd]] = std::clamp(at(t.life, k + 1, 1.0f), 0.01f, 1.0f);
+            startLife_[sd][teamN_[sd]] = std::clamp(at(t.life, k + 1, 1.0f), 0.01f, 4.0f);
             ++teamN_[sd];
         }
     }
@@ -911,7 +912,7 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
                             const std::string& stage, const std::string& p1PalPath, const std::string& p2PalPath) {
     if (r) ren_ = r;
     storyMode_ = false;
-    arcadeMode_ = mode == Mode::Arcade;
+    arcadeMode_ = mode == Mode::Arcade || mode == Mode::Survival;
     arcadeCredits_ = false;
     storyOutcome_ = StoryOutcome::None;
     exitToMenu_ = false;
@@ -931,7 +932,8 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
     palPath_[1] = p2PalPath;
     resolveTeams(cpu_[1]);
     if (arcadeMode_) {   // the ladder picks every opponent and stage from here on
-        beginArcade(rules);
+        if (mode == Mode::Survival) beginSurvival(rules);
+        else beginArcade(rules);
         return;
     }
     const std::string want = storyKey(stage);
@@ -1030,6 +1032,35 @@ void PlayScreen::beginArcade(const Rules& rules) {
     startArcadeFight();
 }
 
+void PlayScreen::beginSurvival(const Rules& rules) {
+    arcadeRounds_ = 1;   // every node of the script is one round
+    std::vector<std::string> names, stages;
+    for (const CharacterAssets& ca : roster_) names.push_back(ca.name);
+    for (int i : randomLevels(levels_, stageTable_)) stages.push_back(levels_[static_cast<size_t>(i)].name);
+    const std::string me = pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size()) ? roster_[static_cast<size_t>(pick_[0])].name : std::string();
+    const uint32_t seed = static_cast<uint32_t>(SDL_GetTicks()) * 2654435761u ^ static_cast<uint32_t>(std::rand());
+    const survival::ReadText rd = [this](const std::string& path) {
+        std::string text;
+        if (gd_ && gd_->vfs().readText(path, text)) return text;
+        return std::string();
+    };
+    const survival::Plan plan = survival::buildPlan(rd, me, names, stages, rules.difficulty, seed);
+    std::printf("[play] survival: %zu fights from %s\n", plan.fights.size(), plan.fromData ? "arcade/random/SurvivalMain.stm" : "the built-in copy of its layout");
+    ladder_.beginFights(plan.fights, true);
+    for (float& c : survivalCarry_) c = 1.0f;
+    if (const char* from = std::getenv("ZDROID_SURVIVAL_START"))   // capture aid: begin at fight N (1-based), e.g. 10 = the red boss
+        for (int n = std::atoi(from) - 1; n > 0 && !ladder_.atBoss(); --n) ladder_.won();
+    startArcadeFight();
+}
+
+void PlayScreen::captureSurvivalCarry() {
+    if (!foit_ || !foit_->valid()) return;
+    for (int k = 0; k < 3; ++k) survivalCarry_[k] = k < foit_->teamSize(0) ? std::clamp(foit_->memberLife(0, k), 0.01f, 1.0f) : 1.0f;
+    if (const char* fake = std::getenv("ZDROID_SURVIVAL_FAKECARRY"))   // capture aid: pretend the fight ended with this much life (0.4 = 40%)
+        for (float& c : survivalCarry_) c = std::clamp(static_cast<float>(std::atof(fake)), 0.01f, 1.0f);
+    std::printf("[play] survival: life carried on %.0f%% / %.0f%% / %.0f%%\n", survivalCarry_[0] * 100, survivalCarry_[1] * 100, survivalCarry_[2] * 100);
+}
+
 void PlayScreen::startArcadeFight() {
     const arcade::Fight& f = ladder_.current();
     int b = findFighter(f.fighter);
@@ -1053,6 +1084,12 @@ void PlayScreen::startArcadeFight() {
             ++teamN_[1];
         }
     }
+    // what each side starts with: the opponent's script (Survival's red boss has 1.5 times the life and five bars), and in Survival the life the
+    // player's own fighters ended the last fight with
+    for (int k = 0; k < 3; ++k) startLife_[1][k] = f.life;
+    startMeter_[1] = f.meterBars;
+    if (ladder_.survival())
+        for (int k = 0; k < 3; ++k) startLife_[0][k] = ladder_.index() > 0 ? survivalCarry_[k] : 1.0f;
     difficulty_ = std::clamp(f.difficulty, 0, 2);
     roundsToWin_ = std::clamp(((f.rounds > 0 ? f.rounds : arcadeRounds_) + 1) / 2, 1, 4);
     int si = f.stage.empty() ? -1 : levelIndexFor(f.stage);
@@ -1065,11 +1102,11 @@ void PlayScreen::startArcadeFight() {
 
 void PlayScreen::arcadeNext() {
     overlay_ = Overlay::None;
+    if (ladder_.survival()) captureSurvivalCarry();   // before the next match replaces the duel
     if (ladder_.won()) {   // the boss fell: the run is complete
-        if (pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) {
-            ZgProgress prog;
-            prog.setArcadeDone(roster_[static_cast<size_t>(pick_[0])].name);
-        }
+        ZgProgress prog;
+        if (ladder_.survival()) prog.setFlag("SurvivalDone");
+        else if (pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) prog.setArcadeDone(roster_[static_cast<size_t>(pick_[0])].name);
         arcadeMode_ = false;
         arcadeCredits_ = true;
         leaveMatch();
@@ -1554,7 +1591,7 @@ void PlayScreen::finishLoad() {
         }
         else if (w == "gameover") openOverlay(Overlay::GameOver);
         else if (w == "confirm") { openOverlay(Overlay::Pause); menuSel_ = 5; askConfirm(ConfirmAct::ExitMatch); }
-        else if (w == "end") {
+        else if (w == "end" && (!arcadeMode_ || ladder_.index() == 0)) {   // in a ladder only the first fight is cut short
             phase_ = Phase::MatchEnd;
             lastWinner_ = 0;
             endText_ = "WIN";
@@ -1815,7 +1852,12 @@ void PlayScreen::palFxTick() {
     if (!foit_ || palfxLib_.size() == 0) return;
     static const bool log = zgFlag("ZDROID_PLAY_PALFXLOG", "palfxlog");   // capture aid: say when an effect starts
     for (int i = 0; i < 2; ++i) {
-        const std::array<uint32_t, 4> h = foit_->palFx(i);
+        std::array<uint32_t, 4> h = foit_->palFx(i);
+        // the exe tints Survival's two bosses (TimelinePos 100 and 180) with the effects "Survival_Boss_Red" / "Survival_Boss_Gold" for the whole fight
+        if (i == 1 && arcadeMode_ && ladder_.survival() && ladder_.current().tint > 0 && h[0] == 0) {
+            h[0] = palfx::nameHash(ladder_.current().tint == 1 ? "Survival_Boss_Red" : "Survival_Boss_Gold");
+            palfxLib_.loopFrom(h[0], 0);   // the table's effect has no Loop line; the exe keeps it running for the whole fight
+        }
         if (log)
             for (int l = 0; l < palfx::kLayers; ++l)
                 if (h[static_cast<size_t>(l)] != palfx_[i].layer(l).hash()) {

@@ -6,6 +6,14 @@
 namespace zengine {
 
 namespace {
+// "0.5", ".5", "150/100" (= 1.5: the Survival boss script writes its life as a fraction)
+float fraction(const std::string& w) {
+    const size_t sl = w.find('/');
+    if (sl == std::string::npos) return static_cast<float>(std::atof(w.c_str()));
+    const double den = std::atof(w.c_str() + sl + 1);
+    return den > 0 ? static_cast<float>(std::atof(w.c_str()) / den) : 1.0f;
+}
+
 std::vector<std::string> words(const std::string& line) {
     std::vector<std::string> out;
     std::istringstream is(line);
@@ -43,7 +51,10 @@ FightTeams parseFightTeams(const std::string& text) {
         } else if (k == "Assist") {
             if (!team.empty()) team.back().assist = w[1];
         } else if (k == "StartingHealthByPercent") {
-            if (!team.empty()) team.back().life = static_cast<float>(std::atof(w[1].c_str()));
+            if (!team.empty()) team.back().life = fraction(w[1]);
+            else s.sideLife[side] = fraction(w[1]);
+        } else if (k == "StartingMeter") {
+            s.sideMeter[side] = std::atoi(w[1].c_str());
         } else if (k == "StartingSuper") {
             if (!team.empty()) team.back().meterBars = std::atoi(w[1].c_str());
         } else if (k == "World") {

@@ -88,6 +88,7 @@ add_library(zengine_core STATIC
   src/core/moveset.cpp
   src/core/duel.cpp
   src/core/arcade.cpp
+  src/core/survival.cpp
   src/core/touch_pad.cpp
   src/core/modloader.cpp
   src/core/modsdir.cpp

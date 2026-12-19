@@ -151,8 +151,10 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
             if (st < 0) st = rt::findState(*o.def, "Stand");
             rt::enterState(o, w_, st < 0 ? 0 : st);
             maxLife_[sd][k] = std::max(1.0f, o.life());
-            const float frac = std::clamp(cfg_.startLife[sd][k], 0.01f, 1.0f);
-            if (frac < 1.0f) o.life() = o.slots[kSlotRedLife] = maxLife_[sd][k] * frac;
+            const float frac = std::clamp(cfg_.startLife[sd][k], 0.01f, 4.0f);
+            // above 1: more life than the character normally has (the exe raises that fighter's maximum too: its bar starts full)
+            if (frac > 1.0f) maxLife_[sd][k] *= frac;
+            if (frac != 1.0f) o.life() = o.slots[kSlotRedLife] = maxLife_[sd][k] * (frac > 1.0f ? 1.0f : frac);
             if (k == 0 && cfg_.startMeterBars[sd] > 0) o.slots[kSlotSuperBar] = static_cast<float>(std::clamp(cfg_.startMeterBars[sd], 0, 5)) * 100.0f;
             w_.objects.push_back(&o);
         }

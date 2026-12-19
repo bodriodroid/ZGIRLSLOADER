@@ -25,6 +25,9 @@
 #include <vector>
 
 #include "arcade.h"
+#include "fight_script.h"
+#include "palfx.h"
+#include "survival.h"
 #include "art.h"
 #include "dds.h"
 #include "errcode.h"
@@ -3283,6 +3286,100 @@ static void testStoryReal(const std::vector<std::string>& dirs) {
     CHECK(legacyOk * 8 >= legacy * 7);   // 14 of 16 match exactly, the other two are off by one
 }
 
+// Survival Mode: the run the data describes (core/survival.h)
+static void testSurvivalPlan() {
+    std::printf("[survival]\n");
+    const std::vector<std::string> roster = {"filia", "cerebella", "peacock", "parasoul", "ms. fortune", "painwheel", "valentine", "double",
+                                             "squigly", "bigband", "eliza", "fukua", "beowulf", "robofortune", "annie", "BossMarie"};
+    const std::vector<std::string> stages = {"new_meridian", "Falling_Wreckage", "marie_tower", "grand_opera", "the_bridge"};
+    // the fight scripts' fractions: "150/100" is one and a half
+    {
+        const zengine::FightTeams t = parseFightTeams("Player 2\nRandomTeam Weighted\nStartingHealthByPercent 150/100\nStartingMeter 5\nWorld Random\nNumRounds 1\n");
+        CHECK(t.team[1].empty());
+        CHECK(std::abs(t.sideLife[1] - 1.5f) < 1e-5f);
+        CHECK_EQ(t.sideMeter[1], 5);
+        const zengine::FightTeams ht = parseFightTeams("Fighter Marie\nStartingHealthByPercent .5\n");
+        CHECK(std::abs(ht.team[1][0].life - 0.5f) < 1e-5f);
+        CHECK(std::abs(ht.sideLife[1] - 1.0f) < 1e-5f);
+    }
+    // no data: the built-in copy of the layout, 18 fights
+    survival::Plan p = survival::buildPlan(nullptr, "filia", roster, stages, 1, 42);
+    CHECK(!p.fromData);
+    CHECK_EQ(static_cast<int>(p.fights.size()), 18);
+    CHECK_EQ(p.fights.front().pos, 1);
+    CHECK_EQ(p.fights[1].pos, 20);
+    CHECK_EQ(p.fights[9].pos, survival::kRedBossPos);
+    CHECK_EQ(p.fights[9].tint, 1);
+    CHECK(p.fights[9].boss);
+    CHECK_EQ(p.fights.back().pos, survival::kGoldBossPos);
+    CHECK_EQ(p.fights.back().tint, 2);
+    CHECK(p.fights.back().fighter == "BossMarie");
+    CHECK(p.fights.back().stage == "Falling_Wreckage");
+    CHECK_EQ(p.fights.back().difficulty, 2);
+    std::string prev;
+    for (size_t i = 0; i + 1 < p.fights.size(); ++i) {
+        const arcade::Fight& f = p.fights[i];
+        CHECK(!f.fighter.empty() && f.fighter != "filia" && f.fighter != "BossMarie");
+        CHECK(f.fighter != prev);
+        prev = f.fighter;
+        CHECK(!f.stage.empty() && f.stage != "Falling_Wreckage");
+        CHECK(f.rounds == 1);
+    }
+    // the boss tint plays for the whole fight: a table effect with no Loop line is made to loop
+    {
+        palfx::Library lib;
+        lib.parse("Survival_Boss_Red\n[200 28 28  160 0 0] 160\n[220 60 60  225 8 8] 160\nEND\n");
+        const uint32_t h = palfx::nameHash("Survival_Boss_Red");
+        CHECK(lib.find(h) && lib.find(h)->frameAt(5) == -1);
+        CHECK(lib.loopFrom(h, 0));
+        CHECK(lib.find(h)->frameAt(5) == 1);
+        CHECK(!lib.loopFrom(palfx::nameHash("Nope"), 0));
+    }
+    // the same seed, the same run
+    const survival::Plan q = survival::buildPlan(nullptr, "filia", roster, stages, 1, 42);
+    bool same = true;
+    for (size_t i = 0; i < p.fights.size(); ++i) same = same && p.fights[i].fighter == q.fights[i].fighter && p.fights[i].stage == q.fights[i].stage;
+    CHECK(same);
+    // AI level: one up every six fights, bosses one more, the last fight the hardest
+    CHECK_EQ(p.fights[0].difficulty, 0);
+    CHECK_EQ(p.fights[6].difficulty, 1);
+    CHECK_EQ(p.fights[12].difficulty, 2);
+    // with the game's files: the red boss' script gives it the life and the bars
+    const survival::ReadText rd = [](const std::string& path) -> std::string {
+        if (path == "arcade/random/survival.ini") return "File: SurvivalMain.stm\n";
+        if (path == "arcade/random/SurvivalMain.stm")
+            return "CharName Default\n\nArcadeNode\nNodeType Fight\nFileName arcade/random/randomSurv.ini\nTimelinePos 1\n\n"
+                   "ArcadeNode\nNodeType Fight\nFileName arcade/random/randomSurvBoss.ini\nTimelinePos 100\nUnlockCondition Default 1\n\n"
+                   "ArcadeNode\nNodeType Fight\nFileName arcade/random/vsBossArcade.ini\nTimelinePos 180\nUnlockCondition Default 100\n\nArcadeNode Complete\n";
+        if (path == "arcade/random/randomSurv.ini") return "Player 2\nRandomTeam Weighted\nWorld Random\nUseAI 1\nNumRounds 1";
+        if (path == "arcade/random/randomSurvBoss.ini") return "Player 2\nRandomTeam Weighted\nStartingHealthByPercent 150/100\nStartingMeter 5\n";
+        if (path == "arcade/random/vsBossArcade.ini") return "Player 2\nFighter BossMarie\nColor 1\nWorld Falling_Wreckage\nUseAI 1\nNumRounds 1";
+        return {};
+    };
+    const survival::Plan d = survival::buildPlan(rd, "filia", roster, stages, 1, 7);
+    CHECK(d.fromData);
+    CHECK_EQ(static_cast<int>(d.fights.size()), 3);
+    CHECK(std::abs(d.fights[0].life - 1.0f) < 1e-5f);
+    CHECK(std::abs(d.fights[1].life - 1.5f) < 1e-5f);
+    CHECK_EQ(d.fights[1].meterBars, 5);
+    CHECK_EQ(d.fights[1].tint, 1);
+    CHECK(d.fights[2].fighter == "BossMarie" && d.fights[2].stage == "Falling_Wreckage");
+    // the ladder of a Survival run: one life, so no continue is ever used; the end comes with the last fight
+    arcade::Ladder l;
+    l.beginFights(d.fights, true);
+    CHECK(l.survival());
+    CHECK(l.active());
+    CHECK_EQ(l.total(), 3);
+    CHECK(!l.won());
+    CHECK(!l.won());
+    CHECK(l.atBoss());
+    CHECK(l.won());
+    CHECK(l.finished());
+    arcade::Ladder plain;
+    plain.begin("filia", roster, stages, "BossMarie", "falling_wreckage", 1, 3);
+    CHECK(!plain.survival());
+}
+
 // tag bit 6: the grad strips only carry the tone bits of the even rows; the odd rows are rebuilt (Sprite Workshop decoder).
 static void testArcadeLadder() {
     std::printf("[arcade ladder]\n");
@@ -4528,6 +4625,22 @@ static void testFoitDuelReal(const std::vector<std::string>& dirs) {
         return b;
     };
 
+    // starting life: below 1 is a wounded fighter (Survival carries it over), above 1 is the red boss (StartingHealthByPercent 150/100): more life than
+    // the character normally has, and its bar still starts full
+    {
+        FoitDuel full, wound;
+        FoitDuelConfig cf = makeCfg(99, 2, false, false), cw = makeCfg(99, 2, false, false);
+        cw.startLife[0][0] = 0.4f;
+        cw.startLife[1][0] = 1.5f;
+        CHECK(full.init(cf));
+        CHECK(wound.init(cw));
+        const float base = full.body(0).life();
+        CHECK(base > 0.0f);
+        CHECK(std::abs(wound.body(0).life() - base * 0.4f) < 0.01f * base);
+        CHECK(std::abs(wound.body(1).life() - base * 1.5f) < 0.01f * base);
+        CHECK(std::abs(wound.memberLife(0, 0) - 0.4f) < 0.01f);
+        CHECK(std::abs(wound.memberLife(1, 0) - 1.0f) < 0.01f);
+    }
     // a super move: the owner raises SUPERSHADOWS for the whole move and SUPERFLASH for its first ticks, superState() names the owner and the
     // views mark that fighter as lit; the other side never does, and both switches are off again once the move is over
     {
@@ -5313,6 +5426,7 @@ int main() {
     if (const char* pd = std::getenv("ZDROID_TEST_PAL"); pd && *pd) testPalmodReal(pd);
     else { std::printf("[custom palettes: real Filia .pal]\n"); skip("set ZDROID_TEST_PAL=<folder with FiliaInaccurateAfterSamson.pal + filia_1p.dds>"); }
     testArcadeLadder();
+    testSurvivalPlan();
     testSavIni();
     testOddToneRows();
     testLevelParser();

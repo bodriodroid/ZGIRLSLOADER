@@ -273,15 +273,20 @@ void PlayScreen::drawArcadeTag(Ui& ui, SDL_Renderer* r) {
     const GbsFont* f = hudOk_ ? hud_.fontNamed("Dialogue Text") : nullptr;
     if (!f || !ladder_.active()) return;
     std::string t;
+    const bool surv = ladder_.survival();
+    const bool redBoss = surv && ladder_.current().tint == 1;
     if (ladder_.atBoss()) {
         t = lang_ == "es" ? "JEFE FINAL" : "FINAL BOSS";
+    } else if (surv) {
+        t = upperText(tr("Survival", "SURVIVAL")) + "  " + std::to_string(ladder_.index() + 1) + " / " + std::to_string(ladder_.total()) +
+            (redBoss ? (lang_ == "es" ? "  JEFE" : "  BOSS") : "");
     } else {
         t = upperText(tr("Arcade Mode", "ARCADE MODE")) + "  " + std::to_string(ladder_.index() + 1) + " / " + std::to_string(ladder_.total());
     }
     hud_.setViewport(0, 0, kCanvas);
     const float sc = 0.5f, w = hud_.textWidth(*f, t, sc), x = 640.0f - w / 2, y = 122.0f;
     hud_.drawLine(*f, t, x + 1.5f, y + 1.5f, Col{0, 0, 0, 255}, sc, 0.8f);
-    hud_.drawLine(*f, t, x, y, ladder_.atBoss() ? Col{255, 120, 100, 255} : Col{236, 214, 168, 255}, sc);
+    hud_.drawLine(*f, t, x, y, ladder_.atBoss() || redBoss ? Col{255, 120, 100, 255} : Col{236, 214, 168, 255}, sc);
 }
 
 // ---- "WARNING - Are you sure?" -------------------------------------------------------------------------------------------
@@ -852,6 +857,10 @@ void PlayScreen::drawHelp(Ui& ui, SDL_Renderer* r) {
 
 // End of a match: "Encore Performance?" + the four choices (story fights: Continue / Retry / Give Up).
 void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
+    if (arcadeMode_ && ladder_.survival() && lastWinner_ != 0) {   // Survival is one life: a lost fight is the end of the run
+        openOverlay(Overlay::GameOver);
+        return;
+    }
     hudInit(r);
     std::vector<std::string> rows;
     std::vector<int> ids;   // 0 again, 1 characters, 2 stage, 3 main menu, 10 continue, 11 retry, 12 give up
@@ -905,7 +914,8 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
         ui.fill(Rect{0, 0, 640, 360}, Col{8, 8, 14, 190});
         ui.text(320 - Ui::textW(endText_, 3) / 2, 130, endText_, kAccent, 3);
     }
-    const int act = menuInput(ui, static_cast<int>(rows.size()), rowX, rowY, rowW, enabled);
+    int act = menuInput(ui, static_cast<int>(rows.size()), rowX, rowY, rowW, enabled);
+    if (act < 0 && ladderStyle && lastWinner_ == 0 && overlayT_ > 40 && std::getenv("ZDROID_PLAY_AUTOCONT")) act = 0;   // headless runs: Continue by itself
     for (size_t i = 0; i < rows.size(); ++i) {
         if (v) drawMenuRow(rowX, rowY + static_cast<float>(i) * kRowPitch, rowW, rows[i], static_cast<int>(i) == menuSel_, true);
         else ui.text(250, 160 + static_cast<int>(i) * 20, (static_cast<int>(i) == menuSel_ ? "> " : "  ") + rows[i], kText);

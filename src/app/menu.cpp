@@ -114,6 +114,7 @@ const char* builtinIni(const std::string& name) {
     if (name == "singlePlayer.ini")
         return "TopText: Single Player\n"
                "Option:\nType: Advance\nText: Arcade Mode\nDescription: Fight a CPU opponent.\nKeyword: ACT_ARCADE\n"
+               "Option:\nType: Advance\nText: Survival\nDescription: Eighteen fights in a row on one life bar.\nKeyword: ACT_SURVIVAL\n"
                "Option:\nType: Advance\nText: CPU Quick Match\nDescription: A quick battle against the opponent of your choosing.\nKeyword: ACT_QUICKMATCH\n"
                "Option:\nType: Setting\nText: Difficulty\nDescription: null\nDefaultChoice: Normal\nChoice: Hard\nChoice: Ridiculous\nChoice: Nightmare\nChoice: Sleepwalk\nKeyword: OPT_STR_SPDIFFICULTY\n";
     if (name == "versusSTEAM.ini")
@@ -675,7 +676,7 @@ bool MenuScreen::settingImplemented(const std::string& k) const {
 }
 
 bool MenuScreen::isFightAction(const std::string& k) {
-    return k == "ACT_ARCADE" || k == "ACT_QUICKMATCH" || k == "ACT_LOCAL_MP" || k == "ACT_PRACTICE_OPT";
+    return k == "ACT_ARCADE" || k == "ACT_SURVIVAL" || k == "ACT_QUICKMATCH" || k == "ACT_LOCAL_MP" || k == "ACT_PRACTICE_OPT";
 }
 
 bool MenuScreen::actionImplemented(const std::string& k) const {
@@ -1059,9 +1060,9 @@ Result MenuScreen::runAction(const MenuOption& o) {
     } else if (k == "ACT_STORY") {
         if (!showCharSelect(true)) res.kind = Result::Kind::Story;   // no Charselect.gbs: the story screen lists the characters itself
     } else if (isFightAction(k)) {   // the game's own Character Select picks the fighters; Confirm starts the match
-        fightMode_ = k == "ACT_LOCAL_MP" ? play::Mode::Versus : k == "ACT_PRACTICE_OPT" ? play::Mode::Training : k == "ACT_ARCADE" ? play::Mode::Arcade : play::Mode::VsCpu;
+        fightMode_ = k == "ACT_LOCAL_MP" ? play::Mode::Versus : k == "ACT_PRACTICE_OPT" ? play::Mode::Training : k == "ACT_ARCADE" ? play::Mode::Arcade : k == "ACT_SURVIVAL" ? play::Mode::Survival : play::Mode::VsCpu;
         pickingP2_ = false;
-        twoPicks_ = k != "ACT_ARCADE";
+        twoPicks_ = k != "ACT_ARCADE" && k != "ACT_SURVIVAL";
         resetTeams();
         if (!showCharSelect(false, 0)) say(own("fightoff"));   // size step first (1, 2 or 3 fighters), then the fighters
     } else if (k == "ACT_MOVELISTS") {

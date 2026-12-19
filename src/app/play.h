@@ -278,6 +278,7 @@ enum class Mode {
     Versus,    // two humans (keyboard: WASD+JKL/UIO vs arrows+1-6); on touch P2 has no controls yet
     Training,  // no timer, health refills, CPU stands still-ish
     Arcade,    // P1 against the ladder of eight random CPU fights and the boss (core/arcade.h)
+    Survival,  // P1 against the 18 fights of SurvivalMain.stm, health carried from fight to fight, one life (core/survival.h)
 };
 
 // Match rules the menu's settings feed in (OPT_STR_SPDIFFICULTY, OPT_INT_NUM_ROUNDS, OPT_STR_TIME_LIMIT).
@@ -568,6 +569,9 @@ private:
     arcade::Ladder ladder_;
     int arcadeRounds_ = 3;                           // the player's "Number of Rounds" (the boss fight is always one)
     void beginArcade(const Rules& rules);
+    void beginSurvival(const Rules& rules);          // the run SurvivalMain.stm describes (core/survival.h); then the same flow as Arcade
+    void captureSurvivalCarry();                     // the life each of the player's fighters ends a fight with: the next one starts with it
+    float survivalCarry_[3] = {1, 1, 1};
     void startArcadeFight();                         // the ladder's current fight: opponent, stage, AI level, rounds
     void arcadeNext();                               // the fight was won: the next one, or the ending after the boss
     void drawArcadeTag(Ui& ui, SDL_Renderer* r);     // "ARCADE MODE  3/9" / "FINAL BOSS" under the round clock

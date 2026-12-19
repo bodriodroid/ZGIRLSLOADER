@@ -61,6 +61,8 @@ public:
     size_t parse(std::string_view text);
     const Effect* find(uint32_t hash) const;
     const Effect* byName(std::string_view name) const { return find(nameHash(name)); }
+    // Makes a non-looping effect loop from frame `from` (a script that keeps an effect on for a whole fight: Survival's boss tint).  false = unknown effect.
+    bool loopFrom(uint32_t hash, int from);
     size_t size() const { return fx_.size(); }
     // Hashes of effects whose names collide (two names, one hash): a table problem, reported for the tests / diagnostics.
     size_t collisions() const { return collisions_; }

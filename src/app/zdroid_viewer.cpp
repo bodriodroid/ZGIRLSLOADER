@@ -104,7 +104,7 @@ struct Options {
     std::vector<std::string> dirs;
     std::string team1, team2;   // --team1 filia,cerebella: the partners of that side in the --fight match (smoke)
     std::string story, fight, lesson, lessonsList, challenge, csP2, smokePng, screen, character, cat, pal, zoom, exe, steamUser, steamPassEnv, steamCode, smokePhase, lang;
-    int frame = 0, bg = -1, smokeFrames = 4, loadDelayMs = 0, smokeScale = 1, fixedDtMs = 0, smokeW = 640;   // smokeW: capture window width in logical units (No Limits Screen)
+    int frame = 0, bg = -1, smokeFrames = 4, loadDelayMs = 0, smokeScale = 1, fixedDtMs = 0, smokeW = 640, smokeSecs = 20;   // smokeW: capture window width in logical units (No Limits Screen)
     bool steamAutostart = false, skipTitle = false, acceptNotice = false, smokeLoading = false, gallery = false, credits = false, contributors = false;
     int csStep = 0, csPal = 0;
     std::string csPick;   // --cs-pick <name>: the Character Select cursor starts on that character (smoke)
@@ -1167,6 +1167,7 @@ Options parseArgs(int argc, char** argv) {
         const std::string a = argv[i];
         if (a == "--smoke") o.smokePng = val(i);
         else if (a == "--smoke-frames") o.smokeFrames = std::atoi(val(i).c_str());
+        else if (a == "--smoke-secs") o.smokeSecs = std::max(1, std::atoi(val(i).c_str()));   // wall-clock limit of a capture run (default 20 s)
         else if (a == "--dt") o.fixedDtMs = std::clamp(std::atoi(val(i).c_str()), 0, 100);  // fixed frame time (captures: 1 frame = N ms)
         else if (a == "--smoke-scale") o.smokeScale = std::clamp(std::atoi(val(i).c_str()), 1, 4);  // capture at N x 640x360
         else if (a == "--smoke-width") o.smokeW = std::clamp(std::atoi(val(i).c_str()), 640, 960);  // capture window N x 360 (e.g. 800 = a 20:9 phone)
@@ -1676,7 +1677,7 @@ int main(int argc, char** argv) {
             }
             app.play.setTeam(sd, std::move(ts));
         }
-        app.play.enterMatch(ren, std::getenv("ZDROID_PLAY_ARCADE") ? play::Mode::Arcade : (std::getenv("ZDROID_PLAY_TRAINING") ? play::Mode::Training : play::Mode::VsCpu), app.menu.rules(), w[0], w[1], w[2], "");
+        app.play.enterMatch(ren, std::getenv("ZDROID_PLAY_SURVIVAL") ? play::Mode::Survival : std::getenv("ZDROID_PLAY_ARCADE") ? play::Mode::Arcade : (std::getenv("ZDROID_PLAY_TRAINING") ? play::Mode::Training : play::Mode::VsCpu), app.menu.rules(), w[0], w[1], w[2], "");
         app.screen = Screen::Play;
     }
     if (!opt.lesson.empty() && kFightEnabled) {
@@ -2215,7 +2216,7 @@ int main(int argc, char** argv) {
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const SteamTaskState st = app.task.snapshot();
             const bool ready = (opt.smokeLoading || !app.loading) && frameNo >= opt.smokeFrames && clickDone >= opt.clicks.size() * 2 && frameNo > lastClickFrame && phaseMatches(opt.smokePhase, st.phase);
-            if (ready || secs > 20) {
+            if (ready || secs > opt.smokeSecs) {
                 const int cw = opt.smokeW * opt.smokeScale, ch = kH * opt.smokeScale;
                 std::vector<uint8_t> px(static_cast<size_t>(cw) * ch * 4);
                 int w = 0, h = 0;

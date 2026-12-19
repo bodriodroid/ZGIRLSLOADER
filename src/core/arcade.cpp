@@ -2,6 +2,7 @@
 #include "arcade.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace zengine {
 namespace arcade {
@@ -39,7 +40,7 @@ void Ladder::begin(const std::string& player, const std::vector<std::string>& ro
                    const std::string& boss, const std::string& bossStage, int baseDifficulty, uint32_t seed) {
     fights_.clear();
     idx_ = continues_ = 0;
-    finished_ = false;
+    finished_ = survival_ = false;
     Rng rng{seed ? seed : 0x9E3779B9u};
 
     // opponents: the roster without the player and without the boss; when that is too few the player's character may come up too,
@@ -90,6 +91,13 @@ void Ladder::begin(const std::string& player, const std::vector<std::string>& ro
     b.rounds = kBossRounds;
     b.boss = true;
     fights_.push_back(b);
+}
+
+void Ladder::beginFights(std::vector<Fight> fights, bool survival) {
+    fights_ = std::move(fights);
+    idx_ = continues_ = 0;
+    finished_ = false;
+    survival_ = survival;
 }
 
 const Fight& Ladder::current() const {

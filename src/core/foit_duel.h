@@ -57,7 +57,7 @@ struct FoitDuelConfig {
     // the move every member does when it is called in as an assist (a move list name such as `Annie_CrescentCut_AssistL`; empty = the
     // character's first assist move); index 0 is the point character, 1 / 2 the partners
     std::string assist[2][3];
-    float startLife[2][3] = {{1, 1, 1}, {1, 1, 1}};   // fraction of full life each member starts the match with (story fights: StartingHealthByPercent)
+    float startLife[2][3] = {{1, 1, 1}, {1, 1, 1}};   // fraction of full life each member starts the match with (story fights: StartingHealthByPercent; up to 4 = tougher than normal)
     int startMeterBars[2] = {0, 0};                    // super bars each side starts with
 };
 
