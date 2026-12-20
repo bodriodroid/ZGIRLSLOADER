@@ -1,4 +1,5 @@
 #include "fighter_pick.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cctype>
@@ -124,13 +125,13 @@ void FighterPick::stepPal(int side, int dir) {
 }
 
 std::string FighterPick::palLabel(const Fighter& f, int pal) const {
-    if (f.pals.empty()) return tr("DEFAULT", "NORMAL");
+    if (f.pals.empty()) return zloc::tr("DEFAULT", "NORMAL");
     const std::string& l = f.pals[static_cast<size_t>(std::clamp(pal, 0, static_cast<int>(f.pals.size()) - 1))].first;
     if (l.rfind("mod:", 0) == 0) return std::string("MOD ") + upper(l.substr(4));
-    if (l.rfind("fav:", 0) == 0) return std::string(tr("FAV ", "FAV ")) + upper(l.substr(4));
+    if (l.rfind("fav:", 0) == 0) return std::string(zloc::tr("FAV ", "FAV ")) + upper(l.substr(4));
     std::string num = l;
     if (!num.empty() && num.back() == 'p') num.pop_back();
-    return std::string(tr("COLOR ", "COLOR ")) + num;
+    return std::string(zloc::tr("COLOR ", "COLOR ")) + num;
 }
 
 void FighterPick::refreshPreview(int side) {
@@ -169,7 +170,7 @@ void FighterPick::drawCard(Ui& ui, int side, Rect card) {
     const Fighter& f = list_[static_cast<size_t>(s.idx)];
     ui.fill(card, kPanel);
     ui.outline(card, kLine);
-    ui.text(card.x + 10, card.y + 7, std::string(tr("PLAYER ", "JUGADOR ")) + (side == 0 ? "1" : "2"), kDim);
+    ui.text(card.x + 10, card.y + 7, std::string(zloc::tr("PLAYER ", "JUGADOR ")) + (side == 0 ? "1" : "2"), kDim);
 
     // the pose, on a floor line (player 2 faces left in the fight, so its preview is mirrored)
     const Rect box{card.x + 10, card.y + 22, 100, 150};
@@ -186,7 +187,7 @@ void FighterPick::drawCard(Ui& ui, int side, Rect card) {
             SDL_RenderCopyEx(ui.r, s.prev.texture(), &bb, &dst, 0.0, nullptr, side == 1 ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE);
         }
     } else {
-        ui.textIn(Rect{box.x, box.y + box.h / 2 - 8, box.w, 16}, tr("NO PREVIEW", "SIN VISTA"), kDim, true);
+        ui.textIn(Rect{box.x, box.y + box.h / 2 - 8, box.w, 16}, zloc::tr("NO PREVIEW", "SIN VISTA"), kDim, true);
     }
 
     const int bx = card.x + 118;
@@ -200,9 +201,9 @@ void FighterPick::drawCard(Ui& ui, int side, Rect card) {
     const std::string nm = upper(f.name);
     const int sc = Ui::textW(nm, 2) <= nb.w - 6 ? 2 : 1;
     ui.text(nb.x + (nb.w - Ui::textW(Ui::fit(nm, nb.w - 6), sc)) / 2, nb.y + (nb.h - 8 * sc) / 2, Ui::fit(nm, nb.w - 6), kText, sc);
-    ui.textIn(Rect{bx, card.y + 72, 172, 12}, f.custom ? tr("FROM A MOD", "DE UN MOD") : tr("BASE GAME", "JUEGO BASE"), f.custom ? kGood : kDim, true);
+    ui.textIn(Rect{bx, card.y + 72, 172, 12}, f.custom ? zloc::tr("FROM A MOD", "DE UN MOD") : zloc::tr("BASE GAME", "JUEGO BASE"), f.custom ? kGood : kDim, true);
     // colour row
-    ui.text(bx, card.y + 92, tr("COLOR", "COLOR"), kDim);
+    ui.text(bx, card.y + 92, zloc::tr("COLOR", "COLOR"), kDim);
     const Rect lp{bx, card.y + 104, 34, 34}, np{bx + 36, card.y + 104, 100, 34}, rp{bx + 138, card.y + 104, 34, 34};
     const bool many = f.pals.size() > 1;
     if (ui.button(base + 3, lp, "<", many)) stepPal(side, -1);
@@ -224,28 +225,27 @@ Out FighterPick::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
         for (Side& s : side_) s.dirty = true;
     }
     ui.fill(Rect{0, 0, kW, kH}, kBg);
-    const std::string title = tr("CUSTOM FIGHT", "COMBATE LIBRE");
+    const std::string title = zloc::tr("CUSTOM FIGHT", "COMBATE LIBRE");
     ui.text((kW - Ui::textW(title, 2)) / 2, 10, title, kText, 2);
 
     if (list_.empty()) {
-        ui.textIn(Rect{20, 140, kW - 40, 12}, tr("NO FIGHTERS WERE FOUND IN THE DATA", "NO SE ENCONTRO NINGUN PERSONAJE EN LOS DATOS"), kWarn, true);
-        if (ui.button(1, Rect{250, 300, 140, 40}, tr("BACK", "ATRAS"))) out.kind = Out::Kind::Back;
+        ui.textIn(Rect{20, 140, kW - 40, 12}, zloc::tr("NO FIGHTERS WERE FOUND IN THE DATA", "NO SE ENCONTRO NINGUN PERSONAJE EN LOS DATOS"), kWarn, true);
+        if (ui.button(1, Rect{250, 300, 140, 40}, zloc::tr("BACK", "ATRAS"))) out.kind = Out::Kind::Back;
         return out;
     }
     for (int i = 0; i < 2; ++i)
         if (side_[i].dirty && gfxReady_) refreshPreview(i);
 
-    const std::string sub = std::to_string(list_.size()) + tr(" FIGHTERS", " PERSONAJES") + "  -  " + std::to_string(customCount()) + tr(" FROM MODS", " DE MODS");
+    const std::string sub = std::to_string(list_.size()) + zloc::tr(" FIGHTERS", " PERSONAJES") + "  -  " + std::to_string(customCount()) + zloc::tr(" FROM MODS", " DE MODS");
     ui.textIn(Rect{20, 32, kW - 40, 10}, sub, kDim, true);
 
     drawCard(ui, 0, Rect{16, 46, 300, 178});
     drawCard(ui, 1, Rect{324, 46, 300, 178});
 
     // mode
-    static const char* kModesEn[3] = {"TRAINING", "VS CPU", "2 PLAYERS"};
-    static const char* kModesEs[3] = {"ENTRENAMIENTO", "VS CPU", "2 JUGADORES"};
+    static const zloc::P kModes[3] = {ZP("TRAINING", "ENTRENAMIENTO"), ZP("VS CPU", "VS CPU"), ZP("2 PLAYERS", "2 JUGADORES")};
     for (int i = 0; i < 3; ++i)
-        if (ui.button(40 + i, Rect{16 + i * 208, 232, 200, 34}, es() ? kModesEs[i] : kModesEn[i], true, modeIdx_ == i)) modeIdx_ = i;
+        if (ui.button(40 + i, Rect{16 + i * 208, 232, 200, 34}, zloc::tr(kModes[i]), true, modeIdx_ == i)) modeIdx_ = i;
 
     // stage
     if (!stages_.empty()) {
@@ -255,12 +255,12 @@ Out FighterPick::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
         ui.fill(Rect{64, 272, 512, 32}, kPanel2);
         ui.outline(Rect{64, 272, 512, 32}, kLine);
         const std::string& st = stages_[static_cast<size_t>(stageIdx_)];
-        const std::string label = st == "random" ? std::string(tr("STAGE: RANDOM", "ESCENARIO: ALEATORIO")) : std::string(tr("STAGE: ", "ESCENARIO: ")) + upper(st);
+        const std::string label = st == "random" ? std::string(zloc::tr("STAGE: RANDOM", "ESCENARIO: ALEATORIO")) : std::string(zloc::tr("STAGE: ", "ESCENARIO: ")) + upper(st);
         ui.textIn(Rect{68, 272, 504, 32}, label, kText, true);
     }
 
-    if (ui.button(60, Rect{16, 314, 140, 38}, tr("BACK", "ATRAS"))) out.kind = Out::Kind::Back;
-    bool fight = ui.button(61, Rect{324, 314, 300, 38}, tr("FIGHT!", "A PELEAR!"), true, true);
+    if (ui.button(60, Rect{16, 314, 140, 38}, zloc::tr("BACK", "ATRAS"))) out.kind = Out::Kind::Back;
+    bool fight = ui.button(61, Rect{324, 314, 300, 38}, zloc::tr("FIGHT!", "A PELEAR!"), true, true);
     // keyboard: left / right = player 1, up / down = player 2, Enter = fight
     if (ui.in.left) step(0, -1);
     if (ui.in.right) step(0, +1);

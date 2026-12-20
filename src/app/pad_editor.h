@@ -38,7 +38,6 @@ public:
 
 private:
     bool es() const { return lang_ == "es"; }
-    const char* tr(const char* en, const char* es_) const { return es() ? es_ : en; }
     void pick(int mx, int my);
     void dragTo(int mx, int my);
     void drawBackdrop(Ui& ui) const;

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "fight.h"
+#include "zloc.h"
 #include "pc_input.h"
 
 using namespace zengine;
@@ -137,7 +138,10 @@ int main() {
     CHECK(parse("key.p1.hp=41,58\n", back) && back.player[0].key[kHP][0] == sc::kNone && back.player[0].key[kHP][1] == sc::kNone);   // reserved keys never load
 
     // names
-    CHECK(std::string(actionId(kHP)) == "hp" && std::string(actionLabel(kStart, false)) == "Start" && std::string(actionLabel(kLP, true)) == "Puño débil");
+    zengine::zloc::setLanguage("es");   // the label follows zloc's language
+    const std::string lpEs = actionLabel(kLP, true);
+    zengine::zloc::setLanguage("en");
+    CHECK(std::string(actionId(kHP)) == "hp" && std::string(actionLabel(kStart, false)) == "Start" && lpEs == "Puño débil" && std::string(actionLabel(kLP, false)) == "Light Punch");
     CHECK(std::string(actionId(-5)) == "up" && std::string(actionId(99)) == "start");
 
     // video

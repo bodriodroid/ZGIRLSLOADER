@@ -62,7 +62,6 @@ private:
     };
 
     bool es() const { return lang_ == "es"; }
-    const char* tr(const char* en, const char* es_) const { return es() ? es_ : en; }
     void step(int side, int dir);
     void stepPal(int side, int dir);
     void refreshPreview(int side);

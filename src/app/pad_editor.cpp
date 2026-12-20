@@ -1,4 +1,5 @@
 #include "pad_editor.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -113,14 +114,14 @@ void PadEditor::drawBackdrop(Ui& ui) const {
     ui.fill(Rect{376, 236, 36, 60}, Col{50, 52, 74, 255});
     // where a finger takes the stick
     ui.fill(Rect{base_.zoneLeft, base_.zoneTop, std::max(0, std::min(640, base_.zoneRight) - base_.zoneLeft), 360 - base_.zoneTop}, Col{232, 72, 120, 20});
-    const std::string z = tr("STICK ZONE", "ZONA DEL STICK");
+    const std::string z = zloc::tr("STICK ZONE", "ZONA DEL STICK");
     ui.text(base_.zoneLeft + 6, base_.zoneTop + 4, z, Col{232, 72, 120, 150});
 }
 
 void PadEditor::drawPresets(Ui& ui) {
     ui.fill(kPanel, Col{14, 14, 22, 244});
     ui.outline(kPanel, Col{190, 120, 150, 255});
-    const std::string t = tr("ADD A BUTTON", "AÑADIR UN BOTON");
+    const std::string t = zloc::tr("ADD A BUTTON", "AÑADIR UN BOTON");
     ui.text(kPanel.x + (kPanel.w - Ui::textW(t)) / 2, kPanel.y + 6, t, kText);
     const auto& pre = touch::Layout::presets();
     constexpr int cw = 48, ch = 22, gap = 4, cols = 5;
@@ -130,18 +131,18 @@ void PadEditor::drawPresets(Ui& ui) {
         if (ui.button(300 + static_cast<int>(i), r, pre[i].label)) {
             const int idx = base_.addButton(pre[i]);
             if (idx < 0) {
-                say(tr("NO ROOM: DELETE A BUTTON FIRST", "NO CABE: QUITA UN BOTON"));
+                say(zloc::tr("NO ROOM: DELETE A BUTTON FIRST", "NO CABE: QUITA UN BOTON"));
             } else {
                 sel_ = idx;
                 base_.fitZone();
-                say(tr("ADDED: DRAG IT WHERE YOU WANT IT", "AÑADIDO: ARRASTRALO DONDE QUIERAS"));
+                say(zloc::tr("ADDED: DRAG IT WHERE YOU WANT IT", "AÑADIDO: ARRASTRALO DONDE QUIERAS"));
             }
             adding_ = false;
         }
         // a small swatch of the colour the button will have
         ui.fill(Rect{r.x + 3, r.y + r.h - 4, r.w - 6, 2}, padview::tint(pre[i].bits));
     }
-    if (ui.button(330, Rect{kPanel.x + 8, kPanel.y + kPanel.h - 28, kPanel.w - 16, 20}, tr("CANCEL", "CANCELAR"))) adding_ = false;
+    if (ui.button(330, Rect{kPanel.x + 8, kPanel.y + kPanel.h - 28, kPanel.w - 16, 20}, zloc::tr("CANCEL", "CANCELAR"))) adding_ = false;
 }
 
 void PadEditor::drawPanel(Ui& ui, Out& out) {
@@ -152,15 +153,15 @@ void PadEditor::drawPanel(Ui& ui, Out& out) {
     ui.fill(kPanel, Col{14, 14, 22, 232});
     ui.outline(kPanel, Col{120, 124, 160, 255});
     int y = kPanel.y + 6;
-    const std::string title = tr("TOUCH CONTROLS", "CONTROLES TACTILES");
+    const std::string title = zloc::tr("TOUCH CONTROLS", "CONTROLES TACTILES");
     ui.text(kPanel.x + (kPanel.w - Ui::textW(title)) / 2, y, title, kText);
     y += 16;
 
     // the selected element
     std::string what;
-    if (sel_ == padview::kStick) what = tr("STICK", "STICK");
+    if (sel_ == padview::kStick) what = zloc::tr("STICK", "STICK");
     else if (sel_ >= 0 && static_cast<size_t>(sel_) < base_.buttons.size()) what = base_.buttons[static_cast<size_t>(sel_)].label;
-    const std::string hint = what.empty() ? std::string(tr("DRAG ONE TO MOVE IT", "ARRASTRA UNO PARA MOVERLO")) : std::string(tr("SELECTED: ", "ELEGIDO: ")) + what;
+    const std::string hint = what.empty() ? std::string(zloc::tr("DRAG ONE TO MOVE IT", "ARRASTRA UNO PARA MOVERLO")) : std::string(zloc::tr("SELECTED: ", "ELEGIDO: ")) + what;
     ui.text(kPanel.x + (kPanel.w - Ui::textW(hint)) / 2, y, hint, what.empty() ? kDim : kWarn);
     y += 14;
 
@@ -183,7 +184,7 @@ void PadEditor::drawPanel(Ui& ui, Out& out) {
         std::string val = "-";
         if (isBtn) val = std::to_string(base_.buttons[static_cast<size_t>(sel_)].w);
         if (isStick) val = std::to_string(base_.stickRadius);
-        stepper(10, 0, tr("SIZE", "TAMAÑO"), val, isBtn || isStick, step);
+        stepper(10, 0, zloc::tr("SIZE", "TAMAÑO"), val, isBtn || isStick, step);
         if (step != 0) {
             if (isBtn) base_.resizeButton(static_cast<size_t>(sel_), base_.buttons[static_cast<size_t>(sel_)].w + step * 4);
             else base_.setStickRadius(base_.stickRadius + step * 4);
@@ -191,13 +192,13 @@ void PadEditor::drawPanel(Ui& ui, Out& out) {
         }
         const int ry = y + (rowH + 4);
         if (isStick) {
-            if (ui.button(14, Rect{lx, ry, kPanel.w - 16, rowH}, std::string(tr("FLOATING STICK: ", "STICK FLOTANTE: ")) + (base_.floating ? tr("ON", "SI") : "NO"))) base_.floating = !base_.floating;
-        } else if (ui.button(14, Rect{lx, ry, kPanel.w - 16, rowH}, tr("DELETE THIS BUTTON", "QUITAR ESTE BOTON"), isBtn)) {
+            if (ui.button(14, Rect{lx, ry, kPanel.w - 16, rowH}, std::string(zloc::tr("FLOATING STICK: ", "STICK FLOTANTE: ")) + (base_.floating ? zloc::tr("ON", "SI") : "NO"))) base_.floating = !base_.floating;
+        } else if (ui.button(14, Rect{lx, ry, kPanel.w - 16, rowH}, zloc::tr("DELETE THIS BUTTON", "QUITAR ESTE BOTON"), isBtn)) {
             if (base_.removeButton(static_cast<size_t>(sel_))) {
                 sel_ = -1;
                 base_.fitZone();
             } else {
-                say(tr("THE LAST BUTTON STAYS", "EL ULTIMO BOTON SE QUEDA"));
+                say(zloc::tr("THE LAST BUTTON STAYS", "EL ULTIMO BOTON SE QUEDA"));
             }
         }
     }
@@ -206,39 +207,39 @@ void PadEditor::drawPanel(Ui& ui, Out& out) {
     // the whole pad
     {
         int s1 = 0, s2 = 0;
-        stepper(20, 0, tr("PAD SIZE", "TAMAÑO PAD"), std::to_string(optScale()) + "%", true, s1);
-        stepper(22, 1, tr("OPACITY", "OPACIDAD"), std::to_string(optOpacity()) + "%", true, s2);
+        stepper(20, 0, zloc::tr("PAD SIZE", "TAMAÑO PAD"), std::to_string(optScale()) + "%", true, s1);
+        stepper(22, 1, zloc::tr("OPACITY", "OPACIDAD"), std::to_string(optOpacity()) + "%", true, s2);
         if (s1 != 0) SavIni::shared().setInt("options", kScaleKey, std::clamp(optScale() + s1 * 10, 60, 150));
         if (s2 != 0) SavIni::shared().setInt("options", kOpacityKey, std::clamp(optOpacity() + s2 * 10, 20, 100));
     }
     y += 2 * (rowH + 4) + 2;
 
     const int third = (kPanel.w - 16 - 8) / 3;
-    if (ui.button(30, Rect{lx, y, third, rowH}, tr("ADD", "AÑADIR"))) adding_ = true;
-    if (ui.button(31, Rect{lx + third + 4, y, third, rowH}, tr("SWAP HAND", "INVERTIR"))) {
+    if (ui.button(30, Rect{lx, y, third, rowH}, zloc::tr("ADD", "AÑADIR"))) adding_ = true;
+    if (ui.button(31, Rect{lx + third + 4, y, third, rowH}, zloc::tr("SWAP HAND", "INVERTIR"))) {
         base_ = base_.mirrored();
-        say(base_.leftHanded() ? tr("STICK ON THE RIGHT", "STICK A LA DERECHA") : tr("STICK ON THE LEFT", "STICK A LA IZQUIERDA"));
+        say(base_.leftHanded() ? zloc::tr("STICK ON THE RIGHT", "STICK A LA DERECHA") : zloc::tr("STICK ON THE LEFT", "STICK A LA IZQUIERDA"));
     }
-    if (ui.button(32, Rect{lx + 2 * (third + 4), y, third, rowH}, tr("RESET", "RESTAURAR"))) {
+    if (ui.button(32, Rect{lx + 2 * (third + 4), y, third, rowH}, zloc::tr("RESET", "RESTAURAR"))) {
         const bool left = false;
         (void)left;
         base_ = touch::Layout::defaults();
         sel_ = -1;
-        say(tr("BACK TO THE DEFAULT LAYOUT", "DISEÑO ORIGINAL"));
+        say(zloc::tr("BACK TO THE DEFAULT LAYOUT", "DISEÑO ORIGINAL"));
     }
     y += rowH + 4;
     const int half = (kPanel.w - 16 - 4) / 2;
-    if (ui.button(40, Rect{lx, y, half, rowH}, tr("CANCEL", "CANCELAR"))) {
+    if (ui.button(40, Rect{lx, y, half, rowH}, zloc::tr("CANCEL", "CANCELAR"))) {
         SavIni::shared().setInt("options", kScaleKey, startScale_);
         SavIni::shared().setInt("options", kOpacityKey, startOpacity_);
         out.done = true;
     }
-    if (ui.button(41, Rect{lx + half + 4, y, half, rowH}, tr("SAVE", "GUARDAR"), true, true)) {
+    if (ui.button(41, Rect{lx + half + 4, y, half, rowH}, zloc::tr("SAVE", "GUARDAR"), true, true)) {
         base_.scale = 1.0f;
         if (save(base_)) {
             out.done = out.saved = true;
         } else {
-            say(tr("COULD NOT SAVE", "NO SE PUDO GUARDAR"));
+            say(zloc::tr("COULD NOT SAVE", "NO SE PUDO GUARDAR"));
         }
     }
 }

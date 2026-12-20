@@ -14,6 +14,7 @@
 
 #include "app_version.h"
 #include "menu.h"
+#include "zloc.h"
 #include "menu_list_anim.h"
 #include "movelist_dialog.h"
 #ifdef ZDROID_OTTERUI
@@ -430,8 +431,10 @@ void MenuScreen::playCues(GbsAnimPlayer& p) {
 // The photosensitivity warning: FrontCredits.gbs "PhotosensativeWarning" (white text on black, fading in and out over 360 ticks).  The game's
 // Spanish file still has the English text, so Spanish uses the app's own translation; other languages use the game's string.
 void MenuScreen::drawWarning(Ui& ui) {
-    std::string text = langCode_ == "es" ? own("warn.text") : loc_.trOr("PhotosensitiveSplash", own("warn.text"));
-    if (langCode_ != "es" && text.empty()) text = own("warn.text");
+    // our own text wins in Spanish and wherever the player's LangZLoader file has the line; else the game's string
+    const bool ours = langCode_ == "es" || zloc::language() == "es" || ownCustom("warn.text");
+    std::string text = ours ? own("warn.text") : loc_.trOr("PhotosensitiveSplash", own("warn.text"));
+    if (!ours && text.empty()) text = own("warn.text");
 #ifdef ZDROID_OTTERUI
     // The real OtterUI runtime plays the game's own view (FrontCredits.gbs PhotosensativeWarning: the text fading in and out over 360 ticks).
     // Japanese keeps the app's reader (its glyph set is chosen there); without the scene the older paths below take over.

@@ -1,5 +1,6 @@
 // charselect.cpp - see charselect.h
 #include "charselect.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cctype>
@@ -1241,7 +1242,7 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
                 if (!file.empty()) line(file, 112.0f, 0.55f, Col{235, 225, 210, 255});   // mods/pal file name or the favourite's name
             }
             // how to reach the colour editor
-            if (spriteHit_.w > 0) line(lang == "es" ? "MANTEN PULSADO EL PERSONAJE: TU COLOR" : "HOLD THE CHARACTER: YOUR COLOUR", many ? (file.empty() ? 112.0f : 136.0f) : 82.0f, 0.42f,
+            if (spriteHit_.w > 0) line(zloc::tr("HOLD THE CHARACTER: YOUR COLOUR", "MANTEN PULSADO EL PERSONAJE: TU COLOR"), many ? (file.empty() ? 112.0f : 136.0f) : 82.0f, 0.42f,
                                        Col{200, 190, 176, 255});
         }
     }

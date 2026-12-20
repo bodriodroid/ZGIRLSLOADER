@@ -12,6 +12,7 @@
 
 #include "play.h"
 #include "savini.h"
+#include "zloc.h"
 
 namespace zengine {
 namespace play {
@@ -22,20 +23,18 @@ constexpr int kRowPitch = 39;
 
 struct Row {
     const char* key;                 // SavIni "training" key
-    const char* en;
-    const char* es;
+    zloc::P label;
     int n;                           // choices
-    const char* choiceEn[6];
-    const char* choiceEs[6];
+    zloc::P choice[6];
 };
 const Row kRows[] = {
-    {"dummy", "Dummy", "Maniquí", 6,
-     {"CPU", "Stand", "Crouch", "Jump", "Block (standing)", "Block (crouching)"},
-     {"CPU", "De pie", "Agachado", "Salta", "Bloquea (de pie)", "Bloquea (agachado)"}},
-    {"cpudiff", "CPU difficulty", "Dificultad de la CPU", 3, {"Easy", "Normal", "Hard"}, {"Fácil", "Normal", "Difícil"}},
-    {"meter", "Super meter", "Barra de super", 3, {"Normal", "P1 full", "Both full"}, {"Normal", "J1 llena", "Ambos llenas"}},
-    {"inputs", "Input display", "Entradas en pantalla", 2, {"Off", "Player 1"}, {"No", "Jugador 1"}},
-    {"boxes", "Hit boxes", "Cajas de golpe", 2, {"Off", "On"}, {"No", "Sí"}},
+    {"dummy", ZP("Dummy", "Maniquí"), 6,
+     {ZP("CPU", "CPU"), ZP("Stand", "De pie"), ZP("Crouch", "Agachado"), ZP("Jump", "Salta"), ZP("Block (standing)", "Bloquea (de pie)"),
+      ZP("Block (crouching)", "Bloquea (agachado)")}},
+    {"cpudiff", ZP("CPU difficulty", "Dificultad de la CPU"), 3, {ZP("Easy", "Fácil"), ZP("Normal", "Normal"), ZP("Hard", "Difícil")}},
+    {"meter", ZP("Super meter", "Barra de super"), 3, {ZP("Normal", "Normal"), ZP("P1 full", "J1 llena"), ZP("Both full", "Ambos llenas")}},
+    {"inputs", ZP("Input display", "Entradas en pantalla"), 2, {ZP("Off", "No"), ZP("Player 1", "Jugador 1")}},
+    {"boxes", ZP("Hit boxes", "Cajas de golpe"), 2, {ZP("Off", "No"), ZP("On", "Sí")}},
 };
 constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -147,12 +146,11 @@ void PlayScreen::drawTrainingInputs(Ui& ui) {
 // The Training Options page (the same dialog as the developer options).
 void PlayScreen::drawTrainingOpts(Ui& ui, SDL_Renderer* r) {
     hudInit(r);
-    const bool es = lang_ == "es";
     const GbsSceneView* v = hudOk_ && hud_.scene() ? hud_.scene()->view("MediumOptions1P") : nullptr;
     float rowX = 388, rowY = 176, rowW = 507;
     if (v) {
         hud_.setViewport(0, 0, kCanvas);
-        const std::string title = es ? "MODO ENTRENAMIENTO" : "TRAINING OPTIONS";
+        const std::string title = zloc::tr("TRAINING OPTIONS", "MODO ENTRENAMIENTO");
         hud_.drawView(*v, [&](const GbsNode& n, NodeState& st) {
             if (n.name == "BGFade") st.fallback = Col{0, 0, 0, 160};
             else if (n.name == "ChoiceGRP" || n.name == "AdvanceGRP" || n.name == "ConfirmGRP" || n.name == "SlotGRP" ||
@@ -212,7 +210,7 @@ void PlayScreen::drawTrainingOpts(Ui& ui, SDL_Renderer* r) {
         const float y = rowY + static_cast<float>(i) * kRowPitch;
         const bool on = i == trainSel_;
         const bool isBack = i == kRowCount;
-        const std::string label = isBack ? tr("Back", "Back") : std::string(es ? kRows[i].es : kRows[i].en);
+        const std::string label = isBack ? tr("Back", "Back") : std::string(zloc::tr(kRows[i].label));
         if (!hudOk_) {
             ui.text(190, 108 + i * 18, (on ? "> " : "  ") + label, kText);
             continue;
@@ -226,7 +224,7 @@ void PlayScreen::drawTrainingOpts(Ui& ui, SDL_Renderer* r) {
             if (idx < kRows[i].n - 1) hud_.drawTexture(arrow, rowX + kRArrow, y + 4, 21, 29);
         }
         if (const GbsFont* f = hud_.fontNamed("Dialogue Text")) {
-            const std::string t = es ? kRows[i].choiceEs[idx] : kRows[i].choiceEn[idx];
+            const std::string t = zloc::tr(kRows[i].choice[idx]);
             const float w = hud_.textWidth(*f, t, 1.0f);
             hud_.drawLine(*f, t, rowX + kValueC - w / 2, y + 3, on ? Col{255, 255, 255, 255} : Col{226, 222, 212, 255}, 1.0f);
         }

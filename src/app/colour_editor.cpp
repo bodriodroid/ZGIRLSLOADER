@@ -1,4 +1,5 @@
 #include "colour_editor.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -143,7 +144,7 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
 
     // ---- drawing starts: the selector underneath is dimmed, the two panels sit on top
     ui.fill(Rect{0, 0, kW, kH}, Col{6, 5, 9, 238});
-    ui.text(12, 10, std::string(tr("COLOR EDITOR", "EDITOR DE COLOR")) + " - " + setup_.title, kText, 2);
+    ui.text(12, 10, std::string(zloc::tr("COLOR EDITOR", "EDITOR DE COLOR")) + " - " + setup_.title, kText, 2);
     ui.fill(kPreview, Col{20, 18, 26, 255});
     ui.outline(kPreview, kLine);
     ui.fill(kPanel, Col{20, 18, 26, 255});
@@ -167,7 +168,7 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
         const SDL_Rect dst{static_cast<int>(std::lround(dx)), static_cast<int>(std::lround(dy)), static_cast<int>(std::lround(dw)), static_cast<int>(std::lround(dh))};
         SDL_RenderCopy(ui.r, sprite_.texture(), &bb, &dst);
     }
-    ui.textIn(Rect{kPreview.x + 4, kPreview.y + 3, kPreview.w - 8, 10}, tr("Tap a part of the character", "Toca una parte del personaje"), kDim, true);
+    ui.textIn(Rect{kPreview.x + 4, kPreview.y + 3, kPreview.w - 8, 10}, zloc::tr("Tap a part of the character", "Toca una parte del personaje"), kDim, true);
     if (in.released && drag_ == 0 && kPreview.contains(in.mx, in.my) && kPreview.contains(in.pmx, in.pmy) &&
         std::abs(in.mx - in.pmx) < 8 && std::abs(in.my - in.pmy) < 8) {
         const int px = bb.x + static_cast<int>(std::floor((in.mx - dx) / scale)), py = bb.y + static_cast<int>(std::floor((in.my - dy) / scale));
@@ -179,7 +180,7 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
     int y = 40;
     {
         char buf[48];
-        std::snprintf(buf, sizeof buf, "%s %d / %d", tr("Part", "Parte"), region_ + 1, nRegions);
+        std::snprintf(buf, sizeof buf, "%s %d / %d", zloc::tr("Part", "Parte"), region_ + 1, nRegions);
         const int steps[4] = {-5, -1, 1, 5};
         const char* lab[4] = {"<<", "<", ">", ">>"};
         const int bw = 40;
@@ -234,9 +235,9 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
     y = 116;
     {
         const bool one = keyIdx_ >= 0;
-        if (ui.button(310, Rect{kLeft, y, 150, 22}, tr("Whole part", "Toda la parte"), true, !one)) select(region_, -1);
+        if (ui.button(310, Rect{kLeft, y, 150, 22}, zloc::tr("Whole part", "Toda la parte"), true, !one)) select(region_, -1);
         const int nk = static_cast<int>(cur_.regions[static_cast<size_t>(region_)].key.size());
-        if (ui.button(311, Rect{kLeft + 154, y, 96, 22}, tr("One shade", "Un tono"), nk > 1, one)) select(region_, keyIdx_ >= 0 ? keyIdx_ : nk / 2);
+        if (ui.button(311, Rect{kLeft + 154, y, 96, 22}, zloc::tr("One shade", "Un tono"), nk > 1, one)) select(region_, keyIdx_ >= 0 ? keyIdx_ : nk / 2);
         const Rgb t = target();
         ui.fill(Rect{kLeft + 258, y, 22, 22}, col(t));
         ui.outline(Rect{kLeft + 258, y, 22, 22}, Col{12, 12, 16, 255});
@@ -257,7 +258,7 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
                     {3, "Brightness", "Brillo", Rect{kLeft, y + 11 + 68, kWide, 18}, hsv_.v}};
     for (Slider& s : sl) {
         char lab[40];
-        std::snprintf(lab, sizeof lab, "%s  %d", tr(s.en, s.esp), s.id == 1 ? static_cast<int>(std::lround(hsv_.h)) : static_cast<int>(std::lround(s.v * 100)));
+        std::snprintf(lab, sizeof lab, "%s  %d", zloc::tr(s.en, s.esp), s.id == 1 ? static_cast<int>(std::lround(hsv_.h)) : static_cast<int>(std::lround(s.v * 100)));
         ui.text(kLeft, s.bar.y - 11, lab, kDim);
         if (s.id == 1) {
             gradient(ui, s.bar, [](float t) { return coledit::fromHsv(Hsv{t * 360.0f, 1, 1}); }, 36);
@@ -289,7 +290,7 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
     // ---- the whole character: hue shift and one-tap looks
     y = 250;
     {
-        ui.text(kLeft, y, tr("All parts: hue", "Todo el personaje: matiz"), kDim);
+        ui.text(kLeft, y, zloc::tr("All parts: hue", "Todo el personaje: matiz"), kDim);
         const Rect bar{kLeft, y + 11, kWide, 14};
         gradient(ui, bar, [](float t) { return coledit::fromHsv(Hsv{t * 360.0f, 0.55f, 0.95f}); }, 36);
         handle(ui, bar, (globalDeg_ + 180.0f) / 360.0f);
@@ -323,13 +324,13 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
         const Look looks[4] = {{"Pastel", "Pastel", 0.7f, 1.08f}, {"Vivid", "Vivo", 1.3f, 1.0f}, {"Dark", "Oscuro", 1.0f, 0.8f}, {"Light", "Claro", 0.9f, 1.2f}};
         const int bw = 66;
         for (int i = 0; i < 4; ++i) {
-            if (ui.button(320 + i, Rect{kLeft + i * (bw + 4), y, bw, 22}, tr(looks[i].en, looks[i].esp))) {
+            if (ui.button(320 + i, Rect{kLeft + i * (bw + 4), y, bw, 22}, zloc::tr(looks[i].en, looks[i].esp))) {
                 coledit::adjustAll(cur_, 0, looks[i].s, looks[i].v);
                 loadHsv();
                 dirty_ = true;
             }
         }
-        if (ui.button(324, Rect{kLeft + 4 * (bw + 4), y, kWide - 4 * (bw + 4), 22}, tr("Random", "Al azar"))) {
+        if (ui.button(324, Rect{kLeft + 4 * (bw + 4), y, kWide - 4 * (bw + 4), 22}, zloc::tr("Random", "Al azar"))) {
             cur_ = orig_;
             coledit::randomise(cur_, static_cast<uint32_t>(nowMs_ + 977 * ++seed_));
             loadHsv();
@@ -340,13 +341,13 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
     // ---- name, save, cancel, back to the original
     y = 306;
     {
-        ui.field(90, Rect{kLeft, y, 136, 20}, name_, tr("My colour", "Mi color"));
-        if (ui.button(330, Rect{kLeft + 140, y, 108, 20}, tr("Part back", "Parte orig."))) {
+        ui.field(90, Rect{kLeft, y, 136, 20}, name_, zloc::tr("My colour", "Mi color"));
+        if (ui.button(330, Rect{kLeft + 140, y, 108, 20}, zloc::tr("Part back", "Parte orig."))) {
             cur_.regions[static_cast<size_t>(region_)] = orig_.regions[static_cast<size_t>(region_)];
             loadHsv();
             dirty_ = true;
         }
-        if (ui.button(331, Rect{kLeft + 252, y, 100, 20}, tr("All back", "Todo orig."))) {
+        if (ui.button(331, Rect{kLeft + 252, y, 100, 20}, zloc::tr("All back", "Todo orig."))) {
             cur_ = orig_;
             loadHsv();
             dirty_ = true;
@@ -356,9 +357,9 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
     {
         const bool editing = !setup_.editing.file.empty();
         const int bw = editing ? 112 : 172;
-        if (ui.button(340, Rect{kLeft, y, bw, 22}, tr("SAVE", "GUARDAR"))) {
+        if (ui.button(340, Rect{kLeft, y, bw, 22}, zloc::tr("SAVE", "GUARDAR"))) {
             cur_.character = setup_.character;
-            cur_.name = name_.empty() ? std::string(tr("My colour", "Mi color")) : name_;
+            cur_.name = name_.empty() ? std::string(zloc::tr("My colour", "Mi color")) : name_;
             coledit::Fav out;
             std::string err;
             if (favs_ && favs_->save(cur_, coledit::bake(cur_), setup_.editing.file, out, &err)) {
@@ -367,16 +368,16 @@ ColourEditor::Result ColourEditor::frame(Ui& ui, int nowMs) {
                 closeNow();
                 return res;
             }
-            say(std::string(tr("Could not save: ", "No se pudo guardar: ")) + err);
+            say(std::string(zloc::tr("Could not save: ", "No se pudo guardar: ")) + err);
         }
-        if (ui.button(341, Rect{kLeft + bw + 4, y, bw, 22}, tr("CANCEL", "CANCELAR"))) {
+        if (ui.button(341, Rect{kLeft + bw + 4, y, bw, 22}, zloc::tr("CANCEL", "CANCELAR"))) {
             res.kind = Result::Kind::Cancelled;
             closeNow();
             return res;
         }
         if (editing) {
             const bool armed = nowMs_ - armDeleteMs_ < 3000;
-            if (ui.button(342, Rect{kLeft + 2 * (bw + 4), y, kWide - 2 * (bw + 4), 22}, armed ? tr("SURE?", "¿SEGURO?") : tr("DELETE", "BORRAR"), true, armed)) {
+            if (ui.button(342, Rect{kLeft + 2 * (bw + 4), y, kWide - 2 * (bw + 4), 22}, armed ? zloc::tr("SURE?", "¿SEGURO?") : zloc::tr("DELETE", "BORRAR"), true, armed)) {
                 if (!armed) {
                     armDeleteMs_ = nowMs_;
                 } else {

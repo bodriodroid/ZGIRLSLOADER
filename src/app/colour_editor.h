@@ -68,7 +68,6 @@ private:
     int armDeleteMs_ = -10000;
 
     bool es() const { return setup_.lang == "es"; }
-    const char* tr(const char* en, const char* esp) const { return es() ? esp : en; }
     coledit::Rgb target() const;
     void select(int region, int key);
     void loadHsv();

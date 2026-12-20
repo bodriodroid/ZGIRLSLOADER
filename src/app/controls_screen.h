@@ -78,7 +78,6 @@ private:
     void changePage(int tab);
     static constexpr int kCols = pcin::kKeySlots + pcin::kPadSlots;   // 0..2 keys, 3..4 pad buttons
     bool es() const { return lang_ == "es"; }
-    const char* tr(const char* en, const char* es_) const { return es() ? es_ : en; }
     int player() const { return tab_ == 1 ? 1 : 0; }
     std::string actionName(int a) const;
     std::string cellText(int a, int col) const;

@@ -79,6 +79,7 @@ public:
     std::string trOr(const std::string& key, const std::string& fallback) const;
     size_t size() const { return map_.size(); }
     void clear() { map_.clear(); }
+    const std::unordered_map<std::string, std::string>& entries() const { return map_; }
 
 private:
     std::unordered_map<std::string, std::string> map_;

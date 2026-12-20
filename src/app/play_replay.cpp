@@ -14,6 +14,7 @@
 #include "app_paths.h"
 #include "play.h"
 #include "replay_store.h"
+#include "zloc.h"
 
 namespace zengine {
 namespace play {
@@ -96,7 +97,7 @@ void PlayScreen::replayTick(uint16_t& p1, uint16_t& p2) {
         if (playPos_ == playFrames_.size() + 900 && phase_ != Phase::MatchEnd) {
             replayVerdict_ = 2;
             std::printf("[replay] the recording ended but the match did not: it does not play out the way it was recorded\n");
-            showToast(lang_ == "es" ? "Este replay no se reproduce como se grabó" : "This replay does not play back the way it was recorded");
+            showToast(zloc::tr("This replay does not play back the way it was recorded", "Este replay no se reproduce como se grabó"));
             phase_ = Phase::MatchEnd;
             openOverlay(Overlay::End);
         }
@@ -112,7 +113,7 @@ void PlayScreen::replayOver() {
         replayVerdict_ = playHead_.endHash == 0 || now == playHead_.endHash ? 1 : 2;
         std::printf("[replay] playback finished at tick %zu of %zu: %s\n", playPos_, playFrames_.size(),
                     replayVerdict_ == 1 ? "the engine ended on the recorded state" : "the engine ended on a DIFFERENT state");
-        if (replayVerdict_ == 2) showToast(lang_ == "es" ? "Este replay no se reproduce como se grabó" : "This replay does not play back the way it was recorded");
+        if (replayVerdict_ == 2) showToast(zloc::tr("This replay does not play back the way it was recorded", "Este replay no se reproduce como se grabó"));
         return;
     }
     if (!recording_) return;

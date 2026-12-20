@@ -1,4 +1,5 @@
 #include "replay.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -210,10 +211,10 @@ std::string describe(const Header& h, bool es) {
     char len[16];
     std::snprintf(len, sizeof len, "%d:%02d", secs / 60, secs % 60);
     std::string res;
-    if (h.winner == 0) res = es ? "gana J1" : "P1 wins";
-    else if (h.winner == 1) res = es ? "gana J2" : "P2 wins";
-    else res = es ? "sin resultado" : "no result";
-    return who(h.side[0]) + (es ? " contra " : " vs ") + who(h.side[1]) + " - " + (h.stage.empty() ? std::string(es ? "(escenario de prueba)" : "(test stage)") : h.stage) + " - " + len + " - " + res;
+    if (h.winner == 0) res = zloc::tr("P1 wins", "gana J1");
+    else if (h.winner == 1) res = zloc::tr("P2 wins", "gana J2");
+    else res = zloc::tr("no result", "sin resultado");
+    return who(h.side[0]) + (zloc::tr(" vs ", " contra ")) + who(h.side[1]) + " - " + (h.stage.empty() ? std::string(zloc::tr("(test stage)", "(escenario de prueba)")) : h.stage) + " - " + len + " - " + res;
 }
 
 }  // namespace replay

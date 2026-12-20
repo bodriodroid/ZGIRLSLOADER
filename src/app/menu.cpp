@@ -1,6 +1,7 @@
 // menu.cpp - the main menu (see menu.h).
 #include "imgscale.h"
 #include "menu.h"
+#include "zloc.h"
 
 #include "zd_features.h"
 
@@ -153,111 +154,101 @@ const Lang kLangs[] = {{"English", "en"},    {"Spanish", "es"}, {"German", "de"}
 
 // ---------------------------------------------------------------------------------------- strings
 
-std::string MenuScreen::own(const std::string& key) const {
-    const bool es = langCode_ == "es";
+// The loader's own text table: {key, {English, built-in Spanish}}.  tools/zloc_extract.py reads the pairs out of here.
+static const zloc::P* ownPair(const std::string& key) {
     struct S {
         const char* key;
-        const char* en;
-        const char* es;
+        zloc::P t;
     };
     static const S t[] = {
-        {"touch", "TOUCH THE SCREEN", "TOCA LA PANTALLA"},
+        {"touch", ZP("TOUCH THE SCREEN", "TOCA LA PANTALLA")},
         {"warn.text",
-         "PHOTOSENSITIVITY WARNING\n\nThis game contains certain intensities of flashing light that may trigger seizures or blackouts in individuals with photosensitive epilepsy, even with no prior history of seizures. Please cease play immediately if you experience dizziness, disorientation, altered vision, eye or muscle twitching, loss of consciousness, or any other signs of distress.\n\nHold Any Button to Skip",
-         "ADVERTENCIA DE FOTOSENSIBILIDAD\n\nEste juego contiene luces intermitentes de cierta intensidad que pueden provocar convulsiones o pérdidas del conocimiento en personas con epilepsia fotosensible, incluso sin antecedentes de convulsiones. Deja de jugar de inmediato si notas mareos, desorientación, alteraciones de la vista, temblores en los ojos o los músculos, pérdida del conocimiento o cualquier otro signo de malestar.\n\nMantén pulsado cualquier botón para saltar"},
-        {"enter", "PRESS ENTER OR CLICK", "PULSA ENTER O HAZ CLIC"},
-        {"gamedata", "Game Data", "Datos del juego"},
-        {"gamedata.desc", "Pick the folder with your extracted game files, or download the game from your own Steam account.",
-         "Elige la carpeta con los archivos extraídos de tu juego, o descárgalo desde tu propia cuenta de Steam."},
-        {"notimpl", "Not available in ZDroid yet.", "Todavía no está disponible en ZDroid."},
-        {"fightoff", "Fight mode is switched off while it gets polished.", "El modo de pelea está desactivado mientras se pule."},
-        {"csconfirm", "%s picked - fight mode is switched off, nothing starts yet.", "%s elegido: el modo de pelea está desactivado, aún no empieza nada."},
-        {"cslocked", "That character is locked.", "Ese personaje está bloqueado."},
-        {"csdupe", "That fighter is already in your team.", "Ese personaje ya está en tu equipo."},
-        {"csteam", "Pick fighter %d of %d.", "Elige al luchador %d de %d."},
-        {"online", "Online play is not part of ZDroid.", "El juego en línea no forma parte de ZDroid."},
-        {"approx", "ZDroid plays one match here; the original mode is not implemented yet.",
-         "ZDroid juega un solo combate; el modo original aún no está implementado."},
-        {"dim", "Dim entries are saved but ZDroid does not use them yet.",
-         "Las entradas en gris se guardan, pero ZDroid aún no las usa."},
-        {"hint.keys", "UP/DOWN select   ENTER ok   LEFT/RIGHT change   ESC back",
-         "ARRIBA/ABAJO elegir   ENTER aceptar   IZQ/DER cambiar   ESC atrás"},
-        {"hint.touch", "tap to select, tap again to confirm   (back = Android back)",
-         "toca para elegir, toca otra vez para confirmar   (atrás = botón atrás)"},
-        {"empty", "Nothing here yet.", "Aún no hay nada aquí."},
-        {"jp", "Japanese needs the game's font atlas, which ZDroid cannot use yet: showing English.",
-         "El japonés necesita el atlas de fuentes del juego, que ZDroid aún no puede usar: se muestra inglés."},
-        {"restored", "Defaults restored.", "Valores restaurados."},
-        {"nodata", "No game data mounted: using ZDroid's own labels.", "Sin datos del juego: usando textos propios de ZDroid."},
-        {"unofficial", "ZDroid - unofficial engine reimplementation. Needs your own copy of the game.",
-         "ZDroid - reimplementación no oficial del motor. Necesita tu propia copia del juego."},
-        {"dis.title", "NOTICE", "AVISO"},
-        {"dev", "Developer: Destroyer And Nitro", "Desarrollador: Destroyer And Nitro"},
+         ZP("PHOTOSENSITIVITY WARNING\n\nThis game contains certain intensities of flashing light that may trigger seizures or blackouts in individuals with photosensitive epilepsy, even with no prior history of seizures. Please cease play immediately if you experience dizziness, disorientation, altered vision, eye or muscle twitching, loss of consciousness, or any other signs of distress.\n\nHold Any Button to Skip", "ADVERTENCIA DE FOTOSENSIBILIDAD\n\nEste juego contiene luces intermitentes de cierta intensidad que pueden provocar convulsiones o pérdidas del conocimiento en personas con epilepsia fotosensible, incluso sin antecedentes de convulsiones. Deja de jugar de inmediato si notas mareos, desorientación, alteraciones de la vista, temblores en los ojos o los músculos, pérdida del conocimiento o cualquier otro signo de malestar.\n\nMantén pulsado cualquier botón para saltar")},
+        {"enter", ZP("PRESS ENTER OR CLICK", "PULSA ENTER O HAZ CLIC")},
+        {"gamedata", ZP("Game Data", "Datos del juego")},
+        {"gamedata.desc", ZP("Pick the folder with your extracted game files, or download the game from your own Steam account.", "Elige la carpeta con los archivos extraídos de tu juego, o descárgalo desde tu propia cuenta de Steam.")},
+        {"notimpl", ZP("Not available in ZDroid yet.", "Todavía no está disponible en ZDroid.")},
+        {"fightoff", ZP("Fight mode is switched off while it gets polished.", "El modo de pelea está desactivado mientras se pule.")},
+        {"csconfirm", ZP("%s picked - fight mode is switched off, nothing starts yet.", "%s elegido: el modo de pelea está desactivado, aún no empieza nada.")},
+        {"cslocked", ZP("That character is locked.", "Ese personaje está bloqueado.")},
+        {"csdupe", ZP("That fighter is already in your team.", "Ese personaje ya está en tu equipo.")},
+        {"csteam", ZP("Pick fighter %d of %d.", "Elige al luchador %d de %d.")},
+        {"online", ZP("Online play is not part of ZDroid.", "El juego en línea no forma parte de ZDroid.")},
+        {"approx", ZP("ZDroid plays one match here; the original mode is not implemented yet.", "ZDroid juega un solo combate; el modo original aún no está implementado.")},
+        {"dim", ZP("Dim entries are saved but ZDroid does not use them yet.", "Las entradas en gris se guardan, pero ZDroid aún no las usa.")},
+        {"hint.keys", ZP("UP/DOWN select   ENTER ok   LEFT/RIGHT change   ESC back", "ARRIBA/ABAJO elegir   ENTER aceptar   IZQ/DER cambiar   ESC atrás")},
+        {"hint.touch", ZP("tap to select, tap again to confirm   (back = Android back)", "toca para elegir, toca otra vez para confirmar   (atrás = botón atrás)")},
+        {"empty", ZP("Nothing here yet.", "Aún no hay nada aquí.")},
+        {"jp", ZP("Japanese needs the game's font atlas, which ZDroid cannot use yet: showing English.", "El japonés necesita el atlas de fuentes del juego, que ZDroid aún no puede usar: se muestra inglés.")},
+        {"restored", ZP("Defaults restored.", "Valores restaurados.")},
+        {"nodata", ZP("No game data mounted: using ZDroid's own labels.", "Sin datos del juego: usando textos propios de ZDroid.")},
+        {"unofficial", ZP("ZDroid - unofficial engine reimplementation. Needs your own copy of the game.", "ZDroid - reimplementación no oficial del motor. Necesita tu propia copia del juego.")},
+        {"dis.title", ZP("NOTICE", "AVISO")},
+        {"dev", ZP("Developer: Destroyer And Nitro", "Desarrollador: Destroyer And Nitro")},
         // The notice text comes from the project owner (Spanish original; the English is a translation).
-        {"dis.1", "This is an UNOFFICIAL Skullgirls port attempt. Material that is not authorised, for example elements, drawings, images, voices, etc., is not being distributed or shared.",
-         "Este es un intento de port de Skullgirls NO OFICIAL. El material que no está autorizado, por ejemplo elementos, dibujos, imágenes, voces, etc., no se distribuye ni se comparte."},
-        {"dis.2", "ZGirls Loader is a loader that reads the files of your copy of the original game. ZDroid-Engine is an unofficial, independent reimplementation that is compatible with the game's file formats; it contains no code or material from the original. The material must not be backed up or distributed together with a version that includes the original files. All materials belong to Lab Zero and their respective authors.",
-         "ZGirls Loader es un cargador que lee los archivos de tu copia del juego original. ZDroid-Engine es una reimplementación no oficial e independiente, compatible con los formatos de archivo del juego; no contiene código ni material del original. El material no debe respaldarse ni distribuirse junto con una versión que incluya los archivos originales. Todos los materiales pertenecen a Lab Zero y a sus respectivos autores."},
-        {"dis.h", "By entering the Loader, YOU accept that:", "Al ingresar al Loader, USTED acepta que:"},
-        {"dis.a", "- I own a legal, NON-pirated copy of the game (Steam edition or another official edition).",
-         "- Tengo una copia legal y NO pirata del juego (edición de Steam u otra edición oficial)."},
-        {"dis.b", "- I will NOT distribute the game's files, nor altered copies of them (mods or hacks that include game material).",
-         "- NO distribuiré los archivos del juego ni copias alteradas de ellos (mods o hacks que incluyan material del juego)."},
-        {"dis.c", "- I will not use corrupted files, nor damage the APK to hurt performance or make it easy to hack.",
-         "- No usaré archivos corruptos ni dañaré el APK para afectar el rendimiento o volverlo fácilmente hackeable."},
-        {"dis.5", "If you do NOT own a copy of the game you must NOT have this Loader: buy Skullgirls 2nd Encore on Steam (or spend more on its \"mobile\" version) and play it the legal way.",
-         "Si NO tienes una copia del juego NO debes poseer este Loader: debes comprar Skullgirls 2nd Encore en Steam (o gastar más dinero en su versión \"mobile\") y jugarlo por la vía legal."},
-        {"dis.go", "Continue", "Continuar"},
-        {"dis.exit", "Exit", "Salir"},
-        {"loading", "Loading game data...", "Cargando datos del juego..."},
-        {"boot.s1", "Opening the game data", "Abriendo los datos del juego"},
-        {"boot.s2", "Mods and resource packs", "Mods y paquetes de recursos"},
-        {"boot.s3", "Indexing fighters, stages and menus", "Indexando personajes, escenarios y menús"},
-        {"boot.s4", "Preparing the interface and audio", "Preparando la interfaz y el audio"},
-        {"boot.done", "Ready", "Listo"},
-        {"restart.orig", "Switch to ORIGINAL MODE? The app restarts with the game's logo and NO mods, resource packs, custom stages or custom palettes.",
-         "¿Pasar al MODO ORIGINAL? La app se reinicia con el logo del juego y SIN mods, paquetes de recursos, niveles ni paletas custom."},
-        {"restart.alt", "Switch back to the ALTERED loader? The app restarts with the loader's logo, your mods and the extra content.",
-         "¿Volver al cargador ALTERADO? La app se reinicia con el logo del cargador, tus mods y el contenido extra."},
-        {"orig.nomods", "ORIGINAL MODE: mods are off. Switch the Logo option back to Altered to use them.",
-         "MODO ORIGINAL: los mods están desactivados. Vuelve a poner la opción Logo en Alterado para usarlos."},
-        {"mods", "Mods", "Mods"},
-        {"replays", "Replays", "Replays"},
-        {"replays.desc", "Watch the matches you played again, tick for tick.", "Mira de nuevo los combates que jugaste, tick por tick."},
-        {"padedit", "Touch Controls", "Controles táctiles"},
-        {"padedit.desc", "Move, resize, add and remove the on-screen buttons, move the stick, or swap hands.", "Mueve, cambia de tamaño, añade y quita los botones en pantalla, mueve el stick o cambia de mano."},
-        {"fighters", "Custom Fight", "Combate libre"},
-        {"fighters.desc", "Pick any fighter, including the ones a mod adds, and a colour, a mode and a stage.", "Elige cualquier personaje, también los que añade un mod, con su color, un modo y un escenario."},
-        {"mods.desc", "Resource packs, game mods, custom stages and colours from the mods folder.", "Paquetes de recursos, mods de juego, escenarios y colores personalizados de la carpeta mods."},
-        {"c.On", "On", "Sí"},
-        {"c.Off", "Off", "No"},
-        {"c.Window", "Window", "Ventana"},
-        {"c.Fullscreen", "Fullscreen", "Pantalla completa"},
-        {"vid", "Video Settings", "Ajustes de video"},
-        {"vid.desc", "Window or full screen, window size, VSync, integer scaling and an FPS counter.",
-         "Ventana o pantalla completa, tamaño de la ventana, VSync, escala entera y un contador de FPS."},
-        {"vid.display", "Display mode", "Modo de pantalla"},
-        {"vid.display.d", "Window or full screen. F11 or Alt+Enter switches at any time.", "Ventana o pantalla completa. F11 o Alt+Enter lo cambian en cualquier momento."},
-        {"vid.size", "Window size", "Tamaño de la ventana"},
-        {"vid.size.d", "The window's size when it is not full screen. The picture always keeps 16:9.", "El tamaño de la ventana fuera de pantalla completa. La imagen siempre mantiene 16:9."},
-        {"vid.vsync", "VSync", "VSync"},
-        {"vid.vsync.d", "Waits for the screen's refresh: no tearing. Switch it off for the lowest input delay.", "Espera al refresco de la pantalla: sin cortes. Desactívalo para el menor retraso de entrada."},
-        {"vid.int", "Integer scaling", "Escala entera"},
-        {"vid.int.d", "Only whole-number sizes (1x, 2x, 3x): sharper pixels, black bars when it does not fit.", "Solo tamaños enteros (1x, 2x, 3x): píxeles más nítidos, con barras negras si no cabe."},
-        {"vid.fps", "Show FPS", "Mostrar FPS"},
-        {"vid.fps.d", "A frames-per-second counter in the corner. F3 switches it too.", "Un contador de fotogramas por segundo en la esquina. F3 también lo cambia."},
-        {"ctl", "Choose Controllers", "Elegir mandos"},
-        {"ctl.desc", "Pick which gamepad drives player 1 and player 2, and see what each one presses. Keys and buttons are remapped in Controls.",
-         "Elige qué mando maneja al jugador 1 y al 2, y comprueba qué pulsa cada uno. Las teclas y botones se reasignan en Controles."},
+        {"dis.1", ZP("This is an UNOFFICIAL Skullgirls port attempt. Material that is not authorised, for example elements, drawings, images, voices, etc., is not being distributed or shared.", "Este es un intento de port de Skullgirls NO OFICIAL. El material que no está autorizado, por ejemplo elementos, dibujos, imágenes, voces, etc., no se distribuye ni se comparte.")},
+        {"dis.2", ZP("ZGirls Loader is a loader that reads the files of your copy of the original game. ZDroid-Engine is an unofficial, independent reimplementation that is compatible with the game's file formats; it contains no code or material from the original. The material must not be backed up or distributed together with a version that includes the original files. All materials belong to Lab Zero and their respective authors.", "ZGirls Loader es un cargador que lee los archivos de tu copia del juego original. ZDroid-Engine es una reimplementación no oficial e independiente, compatible con los formatos de archivo del juego; no contiene código ni material del original. El material no debe respaldarse ni distribuirse junto con una versión que incluya los archivos originales. Todos los materiales pertenecen a Lab Zero y a sus respectivos autores.")},
+        {"dis.h", ZP("By entering the Loader, YOU accept that:", "Al ingresar al Loader, USTED acepta que:")},
+        {"dis.a", ZP("- I own a legal, NON-pirated copy of the game (Steam edition or another official edition).", "- Tengo una copia legal y NO pirata del juego (edición de Steam u otra edición oficial).")},
+        {"dis.b", ZP("- I will NOT distribute the game's files, nor altered copies of them (mods or hacks that include game material).", "- NO distribuiré los archivos del juego ni copias alteradas de ellos (mods o hacks que incluyan material del juego).")},
+        {"dis.c", ZP("- I will not use corrupted files, nor damage the APK to hurt performance or make it easy to hack.", "- No usaré archivos corruptos ni dañaré el APK para afectar el rendimiento o volverlo fácilmente hackeable.")},
+        {"dis.5", ZP("If you do NOT own a copy of the game you must NOT have this Loader: buy Skullgirls 2nd Encore on Steam (or spend more on its \"mobile\" version) and play it the legal way.", "Si NO tienes una copia del juego NO debes poseer este Loader: debes comprar Skullgirls 2nd Encore en Steam (o gastar más dinero en su versión \"mobile\") y jugarlo por la vía legal.")},
+        {"dis.go", ZP("Continue", "Continuar")},
+        {"dis.exit", ZP("Exit", "Salir")},
+        {"loading", ZP("Loading game data...", "Cargando datos del juego...")},
+        {"boot.s1", ZP("Opening the game data", "Abriendo los datos del juego")},
+        {"boot.s2", ZP("Mods and resource packs", "Mods y paquetes de recursos")},
+        {"boot.s3", ZP("Indexing fighters, stages and menus", "Indexando personajes, escenarios y menús")},
+        {"boot.s4", ZP("Preparing the interface and audio", "Preparando la interfaz y el audio")},
+        {"boot.done", ZP("Ready", "Listo")},
+        {"restart.orig", ZP("Switch to ORIGINAL MODE? The app restarts with the game's logo and NO mods, resource packs, custom stages or custom palettes.", "¿Pasar al MODO ORIGINAL? La app se reinicia con el logo del juego y SIN mods, paquetes de recursos, niveles ni paletas custom.")},
+        {"restart.alt", ZP("Switch back to the ALTERED loader? The app restarts with the loader's logo, your mods and the extra content.", "¿Volver al cargador ALTERADO? La app se reinicia con el logo del cargador, tus mods y el contenido extra.")},
+        {"orig.nomods", ZP("ORIGINAL MODE: mods are off. Switch the Logo option back to Altered to use them.", "MODO ORIGINAL: los mods están desactivados. Vuelve a poner la opción Logo en Alterado para usarlos.")},
+        {"mods", ZP("Mods", "Mods")},
+        {"replays", ZP("Replays", "Replays")},
+        {"replays.desc", ZP("Watch the matches you played again, tick for tick.", "Mira de nuevo los combates que jugaste, tick por tick.")},
+        {"padedit", ZP("Touch Controls", "Controles táctiles")},
+        {"padedit.desc", ZP("Move, resize, add and remove the on-screen buttons, move the stick, or swap hands.", "Mueve, cambia de tamaño, añade y quita los botones en pantalla, mueve el stick o cambia de mano.")},
+        {"fighters", ZP("Custom Fight", "Combate libre")},
+        {"fighters.desc", ZP("Pick any fighter, including the ones a mod adds, and a colour, a mode and a stage.", "Elige cualquier personaje, también los que añade un mod, con su color, un modo y un escenario.")},
+        {"mods.desc", ZP("Resource packs, game mods, custom stages and colours from the mods folder.", "Paquetes de recursos, mods de juego, escenarios y colores personalizados de la carpeta mods.")},
+        {"c.On", ZP("On", "Sí")},
+        {"c.Off", ZP("Off", "No")},
+        {"c.Window", ZP("Window", "Ventana")},
+        {"c.Fullscreen", ZP("Fullscreen", "Pantalla completa")},
+        {"vid", ZP("Video Settings", "Ajustes de video")},
+        {"vid.desc", ZP("Window or full screen, window size, VSync, integer scaling and an FPS counter.", "Ventana o pantalla completa, tamaño de la ventana, VSync, escala entera y un contador de FPS.")},
+        {"vid.display", ZP("Display mode", "Modo de pantalla")},
+        {"vid.display.d", ZP("Window or full screen. F11 or Alt+Enter switches at any time.", "Ventana o pantalla completa. F11 o Alt+Enter lo cambian en cualquier momento.")},
+        {"vid.size", ZP("Window size", "Tamaño de la ventana")},
+        {"vid.size.d", ZP("The window's size when it is not full screen. The picture always keeps 16:9.", "El tamaño de la ventana fuera de pantalla completa. La imagen siempre mantiene 16:9.")},
+        {"vid.vsync", ZP("VSync", "VSync")},
+        {"vid.vsync.d", ZP("Waits for the screen's refresh: no tearing. Switch it off for the lowest input delay.", "Espera al refresco de la pantalla: sin cortes. Desactívalo para el menor retraso de entrada.")},
+        {"vid.int", ZP("Integer scaling", "Escala entera")},
+        {"vid.int.d", ZP("Only whole-number sizes (1x, 2x, 3x): sharper pixels, black bars when it does not fit.", "Solo tamaños enteros (1x, 2x, 3x): píxeles más nítidos, con barras negras si no cabe.")},
+        {"vid.fps", ZP("Show FPS", "Mostrar FPS")},
+        {"vid.fps.d", ZP("A frames-per-second counter in the corner. F3 switches it too.", "Un contador de fotogramas por segundo en la esquina. F3 también lo cambia.")},
+        {"ctl", ZP("Choose Controllers", "Elegir mandos")},
+        {"ctl.desc", ZP("Pick which gamepad drives player 1 and player 2, and see what each one presses. Keys and buttons are remapped in Controls.", "Elige qué mando maneja al jugador 1 y al 2, y comprueba qué pulsa cada uno. Las teclas y botones se reasignan en Controles.")},
     };
     for (const S& s : t)
-        if (key == s.key) {
-            std::string v = es ? s.es : s.en;
-            // the product is ZGirlsMobile on Android and ZGirlsLoader everywhere else (app_version.h)
-            for (size_t at = v.find("ZGirls Loader"); at != std::string::npos; at = v.find("ZGirls Loader", at)) v.replace(at, 13, kAppName), at += std::char_traits<char>::length(kAppName);
-            return v;
-        }
-    if (const char* d = devopt::text(key, es)) return d;   // Developer Options labels / choices
+        if (key == s.key) return &s.t;
+    return nullptr;
+}
+
+bool MenuScreen::ownCustom(const std::string& key) const {
+    const zloc::P* p = ownPair(key);
+    return p && zloc::has(p->en);
+}
+
+std::string MenuScreen::own(const std::string& key) const {
+    if (const zloc::P* p = ownPair(key)) {
+        std::string v = zloc::tr(*p);
+        // the product is ZGirlsMobile on Android and ZGirlsLoader everywhere else (app_version.h)
+        for (size_t at = v.find("ZGirls Loader"); at != std::string::npos; at = v.find("ZGirls Loader", at)) v.replace(at, 13, kAppName), at += std::char_traits<char>::length(kAppName);
+        return v;
+    }
+    if (const char* d = devopt::text(key, false)) return d;   // Developer Options labels / choices
     return key;
 }
 
@@ -288,6 +279,13 @@ const MenuDef& MenuScreen::def(const std::string& file) {
     if (!have || d.options.empty()) {
         if (const char* b = builtinIni(file)) d = parseMenuIni(b);
     }
+    for (MenuOption& o : d.options)   // every Z_<code>_loc.json of mods/LangZLoader that is not one of the game's seven is one more language
+        if (o.keyword == "OPT_STR_GAME_LANGUAGE")
+            for (const zloc::Language& zl : zloc::languages()) {
+                bool known = zl.bundled;
+                for (const Lang& l : kLangs) known = known || zl.code == l.code;
+                if (!known && std::find(o.choices.begin(), o.choices.end(), zl.name) == o.choices.end()) o.choices.push_back(zl.name);
+            }
     for (const MenuOption& o : d.options)
         if (o.type == MenuOptType::Setting && !o.keyword.empty())
             defaults_.emplace(o.keyword, o.defaultChoice.empty() && !o.choices.empty() ? o.choices.front() : o.defaultChoice);
@@ -488,6 +486,7 @@ void MenuScreen::loadLocalization() {
         if (v != "Default") {
             for (const Lang& l : kLangs)
                 if (v == l.name) want = l.code;
+            if (want.empty()) want = zloc::codeForName(v);   // a language of mods/LangZLoader (its "ZLoader.LanguageName")
         }
     }
     if (want.empty()) {
@@ -496,6 +495,9 @@ void MenuScreen::loadLocalization() {
                 const std::string lang = loc[0].language;
                 for (const Lang& l : kLangs)
                     if (lang == l.code || (lang == "ja" && std::string(l.code) == "jp")) want = l.code;
+                if (want.empty())
+                    for (const zloc::Language& zl : zloc::languages())
+                        if (zl.code == lang) want = zl.code;
             }
             SDL_free(loc);
         }
@@ -505,6 +507,7 @@ void MenuScreen::loadLocalization() {
         jpFallback_ = true;
         want = "en";
     }
+    zloc::setLanguage(want);   // the loader's own text follows the choice even where the game has no file for it
     code = want;
     loc_.clear();
     std::string json;
@@ -516,7 +519,7 @@ void MenuScreen::loadLocalization() {
         code = "en";
     }
     langCode_ = code;
-    std::printf("[menu] language %s, %zu localised strings\n", langCode_.c_str(), loc_.size());
+    std::printf("[menu] language %s, %zu localised strings, loader text %s\n", langCode_.c_str(), loc_.size(), zloc::language().c_str());
 }
 
 bool MenuScreen::uiPackFonts() const {
@@ -760,7 +763,7 @@ void MenuScreen::openColourEditor(const std::string& name, int palIdx) {
     };
     Palette base, own;
     if (!loadPal(cur.path, base)) {
-        say(langCode_ == "es" ? "No se pudo leer esa paleta." : "That palette could not be read.");
+        say(zloc::tr("That palette could not be read.", "No se pudo leer esa paleta."));
         return;
     }
     ColourEditor::Setup su;
@@ -784,9 +787,9 @@ void MenuScreen::openColourEditor(const std::string& name, int palIdx) {
             if (f.dds == cur.path) su.editing = f;
     }
     su.name = !su.editing.file.empty() ? su.editing.name
-                                       : std::string(langCode_ == "es" ? "Mi color " : "My colour ") + std::to_string(favsByChar_[name].size() + 1);
+                                       : std::string(zloc::tr("My colour ", "Mi color ")) + std::to_string(favsByChar_[name].size() + 1);
     if (!colourEd_.open(gfx_, favs_, std::move(su))) {
-        say(langCode_ == "es" ? "No hay sprite de este personaje en tus datos." : "Your data has no sprite for this character.");
+        say(zloc::tr("Your data has no sprite for this character.", "No hay sprite de este personaje en tus datos."));
         return;
     }
     sfx(sfxEnter_);
@@ -812,7 +815,7 @@ void MenuScreen::finishColourEdit(const ColourEditor::Result& r) {
     }
     charSel_.setPaletteIndex(at);
     sfx(sfxEnter_);
-    say(r.kind == K::Saved ? (langCode_ == "es" ? "Color guardado: " : "Colour saved: ") + r.fav.name : std::string(langCode_ == "es" ? "Color borrado." : "Colour deleted."));
+    say(r.kind == K::Saved ? (zloc::tr("Colour saved: ", "Color guardado: ")) + r.fav.name : std::string(zloc::tr("Colour deleted.", "Color borrado.")));
 }
 
 void MenuScreen::resetTeams() {

@@ -66,6 +66,7 @@
 #include "story.h"
 #include "text_formats.h"
 #include "vfs.h"
+#include "zloc.h"
 
 namespace fs = std::filesystem;
 using namespace zengine;
@@ -3321,6 +3322,112 @@ static void testSurvivalClosing() {
 }
 
 // Local replays: the set-up text, the packed inputs and the file names (core/replay.h)
+// mods/LangZLoader: the loader's own text in the player's language (zloc.h)
+static void testZloc() {
+    std::printf("zloc: LangZLoader translations\n");
+    auto S = [](const char* p) { return std::string(p); };
+    zloc::attach("");
+    zloc::setLanguage("en");
+    CHECK_EQ(S(zloc::tr("Back", "Atrás")), "Back");
+    zloc::setLanguage("es");
+    CHECK_EQ(S(zloc::tr("Back", "Atrás")), "Atrás");   // no folder: the built-in Spanish
+    zloc::setLanguage("de");
+    CHECK_EQ(S(zloc::tr("Back", "Atrás")), "Back");    // no file for it: English
+    zloc::setLanguage("not a code!");
+    CHECK_EQ(zloc::language(), "en");
+    CHECK(zloc::validCode("pt-br") && zloc::validCode("ca") && !zloc::validCode("") && !zloc::validCode("Ca") && !zloc::validCode("a b") &&
+          !zloc::validCode("thirteen_chars"));
+    CHECK_EQ(zloc::fileNameFor("es"), "Z_es_loc.json");
+
+    // the templates hold EVERY string, in core's flat es_loc.json shape
+    Localization en, es;
+    CHECK(en.parseJson(zloc::templateJson("en")));
+    CHECK(es.parseJson(zloc::templateJson("es")));
+    CHECK(zloc::builtinCount() > 300);
+    CHECK_EQ(en.size(), zloc::builtinCount() + 1);   // + ZLoader.LanguageName
+    CHECK_EQ(es.size(), en.size());
+    CHECK_EQ(es.tr("ZLoader.LanguageName"), "Español");
+    CHECK_EQ(en.tr("Back"), "Back");
+    CHECK_EQ(es.tr("Back"), "Atrás");
+    size_t same = 0;
+    for (const auto& kv : en.entries())
+        if (kv.first != "ZLoader.LanguageName" && kv.first == kv.second) ++same;
+    CHECK_EQ(same, zloc::builtinCount());   // English maps every key to itself
+    CHECK_EQ(zloc::jsonString("a\"b\\c\n\t\x01é"), "\"a\\\"b\\\\c\\n\\t\\u0001é\"");
+
+    // the folder: created with the two files and a README, never overwritten
+    const fs::path dir = fs::temp_directory_path() / ("zloc_test_" + std::to_string(static_cast<long long>(std::time(nullptr))) + "_" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    const std::string folder = zloc::folderIn(dir.string());
+    CHECK_EQ(fs::path(folder).filename().string(), "LangZLoader");
+    std::vector<std::string> log;
+    CHECK(zloc::ensureFolder(folder, &log));
+    CHECK(fs::is_regular_file(fs::path(folder) / "Z_en_loc.json", ec));
+    CHECK(fs::is_regular_file(fs::path(folder) / "Z_es_loc.json", ec));
+    CHECK(fs::is_regular_file(fs::path(folder) / "README.txt", ec));
+    auto slurp = [](const fs::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        std::ostringstream o;
+        o << f.rdbuf();
+        return o.str();
+    };
+    auto put = [](const fs::path& p, const std::string& t) {
+        std::ofstream f(p, std::ios::binary);
+        f << t;
+    };
+    Localization written;
+    CHECK(written.parseJson(slurp(fs::path(folder) / "Z_es_loc.json")));
+    CHECK_EQ(written.size(), es.size());
+    put(fs::path(folder) / "Z_es_loc.json", "{\"ZLoader.LanguageName\": \"Espanol\", \"Back\": \"Volver\"}");
+    CHECK(zloc::ensureFolder(folder));
+    CHECK_EQ(slurp(fs::path(folder) / "Z_es_loc.json"), "{\"ZLoader.LanguageName\": \"Espanol\", \"Back\": \"Volver\"}");   // the player's edit survives
+
+    // the player's file wins, a missing line falls back to the built-in Spanish
+    zloc::attach(folder);
+    zloc::setLanguage("es");
+    CHECK_EQ(S(zloc::tr("Back", "Atrás")), "Volver");
+    CHECK(zloc::has("Back"));
+    CHECK(!zloc::has("Player 1"));
+    CHECK_EQ(S(zloc::tr("Player 1", "Jugador 1")), "Jugador 1");
+    CHECK_EQ(zloc::missingIn("es"), static_cast<int>(zloc::builtinCount()) - 1);
+    CHECK_EQ(zloc::missingIn("fr"), -1);
+
+    // another language is just another file; its name is what Settings > Language shows
+    put(fs::path(folder) / "Z_ca_loc.json", "\xEF\xBB\xBF{\"ZLoader.LanguageName\": \"Catal\\u00e0\", \"Back\": \"Enrere\", \"Not a string\": 5}");
+    put(fs::path(folder) / "Z_Bad Name_loc.json", "{}");
+    put(fs::path(folder) / "Z_xx_loc.json", "{ not json at all");
+    put(fs::path(folder) / "Z_en_loc.json", "{\"Player 1\": \"Pilot 1\"}");
+    zloc::attach(folder);
+    bool sawCa = false, sawBad = false, sawXx = false;
+    for (const zloc::Language& l : zloc::languages()) {
+        if (l.code == "ca") sawCa = l.name == "Catal\xC3\xA0" && !l.bundled;
+        if (l.code == "bad name") sawBad = true;
+        if (l.code == "xx") sawXx = l.name == "xx";   // no name line: the code
+    }
+    CHECK(sawCa);
+    CHECK(!sawBad);
+    CHECK(sawXx);
+    CHECK_EQ(zloc::codeForName("Catal\xC3\xA0"), "ca");
+    CHECK_EQ(zloc::codeForName("Nothing"), "");
+    zloc::setLanguage("ca");
+    CHECK_EQ(S(zloc::tr("Back", "Atrás")), "Enrere");
+    CHECK_EQ(S(zloc::tr("Player 1", "Jugador 1")), "Pilot 1");   // not in Z_ca: the player's English file, never the Spanish
+    CHECK_EQ(S(zloc::tr("Player 2", "Jugador 2")), "Player 2");
+    zloc::setLanguage("xx");   // a damaged file: harmless, English
+    CHECK_EQ(S(zloc::tr("Back", "Atrás")), "Back");
+    zloc::setLanguage("es");
+    CHECK_EQ(S(zloc::tr("Player 1", "Jugador 1")), "Jugador 1");   // the English override does not leak into Spanish
+    const char* first = zloc::tr("Back", "Atrás");
+    zloc::setLanguage("ca");
+    zloc::setLanguage("es");
+    CHECK_EQ(S(first), "Volver");   // a pointer handed out earlier stays valid
+
+    fs::remove_all(dir, ec);
+    zloc::attach("");
+    zloc::setLanguage("en");
+}
+
 static void testReplayFormat() {
     std::printf("[replay]\n");
     namespace rp = zengine::replay;
@@ -3410,8 +3517,11 @@ static void testReplayFormat() {
     CHECK_EQ(rp::nextNumber({3, 9, 4}), 10);
     CHECK((rp::toPrune({5, 1, 3, 2, 4}, 3) == std::vector<int>{1, 2}));
     CHECK(rp::toPrune({1, 2}, 5).empty());
+    zloc::setLanguage("en");   // the language is zloc's (the flag is kept for the callers)
     CHECK(rp::describe(h, false).find("annie+marie vs bossmarie - Falling_Wreckage - 1:27 - P2 wins") == 0);
+    zloc::setLanguage("es");
     CHECK(rp::describe(h, true).find("contra") != std::string::npos);
+    zloc::setLanguage("en");
 
     // the folder: numbered pairs, newest first, the oldest dropped past the limit, half pairs and strangers ignored
     {
@@ -3928,12 +4038,16 @@ static void testDevOptions() {
         CHECK(d.nChoices >= 2 && d.nChoices <= kMaxChoices);
         CHECK(d.def >= 0 && d.def < d.nChoices);
         // every label, description and choice has English and Spanish text
+        std::string label[2];
         for (const bool es : {false, true}) {
+            zloc::setLanguage(es ? "es" : "en");   // the language is zloc's (the flag is kept for the callers)
             CHECK(text(std::string("dev.") + d.name, es) != nullptr);
             CHECK(text(std::string("dev.") + d.name + ".d", es) != nullptr);
             for (int c = 0; c < d.nChoices; ++c) CHECK(text(std::string("c.") + d.choices[c], es) != nullptr);
+            label[es ? 1 : 0] = text(std::string("dev.") + d.name, es);
         }
-        CHECK(std::string(text(std::string("dev.") + d.name, true)) != std::string(text(std::string("dev.") + d.name, false)));
+        zloc::setLanguage("en");
+        CHECK(label[0] != label[1]);
     }
     CHECK(text("nope", false) == nullptr);
 
@@ -5593,6 +5707,7 @@ int main() {
     testSurvivalPlan();
     testSurvivalClosing();
     testReplayFormat();
+    testZloc();
     testSavIni();
     testOddToneRows();
     testLevelParser();

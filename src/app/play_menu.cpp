@@ -13,6 +13,7 @@
 // "Dialogue Text" label.  Labels come from the game's localisation (ResumeGame, Again, ChangeStage ...).  Nothing from
 // the game is bundled: every texture and font is read from the user's mounted UI pack.
 #include "play.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cctype>
@@ -127,7 +128,7 @@ void PlayScreen::drawPause(Ui& ui, SDL_Renderer* r) {
     const bool trainRow = training_ && !lessonMode_;   // Training Mode: the Leaderboards row (nothing to show offline) is the Training Options page
     const std::vector<std::string> rows = {tr("ResumeGame", "Resume Game"), tr("Options", "Help & Options") + "...",
                                            std::string("Command Lists..."),
-                                           trainRow ? std::string(lang_ == "es" ? "Opciones de entrenamiento..." : "Training Options...") : tr("Leaderboards", "Leaderboards"),
+                                           trainRow ? std::string(zloc::tr("Training Options...", "Opciones de entrenamiento...")) : tr("Leaderboards", "Leaderboards"),
                                            tr("Achievements", "Achievements") + "...", tr("Exit", "Exit Game")};
     const std::vector<char> enabled = {1, 1, 1, static_cast<char>(trainRow ? 1 : 0), 0, 1};   // Command Lists works (the P1 character's list; none = a toast)
     // frame + plate + title + wings: the scene (final size), with our texts
@@ -280,10 +281,10 @@ void PlayScreen::drawArcadeTag(Ui& ui, SDL_Renderer* r) {
     const bool surv = ladder_.survival();
     const bool redBoss = surv && ladder_.current().tint == 1;
     if (ladder_.atBoss()) {
-        t = lang_ == "es" ? "JEFE FINAL" : "FINAL BOSS";
+        t = zloc::tr("FINAL BOSS", "JEFE FINAL");
     } else if (surv) {
         t = upperText(tr("Survival", "SURVIVAL")) + "  " + std::to_string(ladder_.index() + 1) + " / " + std::to_string(ladder_.total()) +
-            (redBoss ? (lang_ == "es" ? "  JEFE" : "  BOSS") : "");
+            (redBoss ? (zloc::tr("  BOSS", "  JEFE")) : "");
     } else {
         t = upperText(tr("Arcade Mode", "ARCADE MODE")) + "  " + std::to_string(ladder_.index() + 1) + " / " + std::to_string(ladder_.total());
     }
@@ -659,7 +660,7 @@ void PlayScreen::drawDev(Ui& ui, SDL_Renderer* r) {
         std::string note;
         if (devSel_ >= 0 && devSel_ < devopt::kCount) note = devopt::text(std::string("dev.") + devopt::def(static_cast<devopt::Id>(devSel_)).name + ".d", es);
         int sel = devSel_, step = 0, act = -1;
-        if (otterPage(ui, r, es ? "DESARROLLADOR" : "DEVELOPER", rows, note, sel, step, act)) {
+        if (otterPage(ui, r, zloc::tr("DEVELOPER", "DESARROLLADOR"), rows, note, sel, step, act)) {
             devSel_ = sel;
             if (devSel_ == devopt::kLogo) step = 0;   // Original Mode restarts the app: only the main menu's page changes it
             if (devSel_ < devopt::kCount && step != 0) {
@@ -696,7 +697,7 @@ void PlayScreen::drawDev(Ui& ui, SDL_Renderer* r) {
             else if (n.name == "P1TitleTxt") st.hide = true;
         });
         if (const GbsFont* f = hud_.fontNamed("Big Options w Wings")) {
-            const std::string t = es ? "DESARROLLADOR" : "DEVELOPER OPTIONS";
+            const std::string t = zloc::tr("DEVELOPER OPTIONS", "DESARROLLADOR");
             const float sc = 0.40f, w = hud_.textWidth(*f, t, sc);
             hud_.drawLine(*f, t, 642 - w / 2, 151 - f->lineHeight * sc / 2, Col{255, 255, 255, 255}, sc);
         }
@@ -870,11 +871,11 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
     std::vector<int> ids;   // 0 again, 1 characters, 2 stage, 3 main menu, 10 continue, 11 retry, 12 give up
     const bool ladderStyle = storyMode_ || arcadeMode_ || (lessonMode_ && !training_);   // a challenge ends like a story fight: continue / retry / give up
     if (replay_) {
-        rows = {lang_ == "es" ? "Ver de nuevo" : "Watch Again", lang_ == "es" ? "Volver a los replays" : "Back to Replays"};
+        rows = {zloc::tr("Watch Again", "Ver de nuevo"), zloc::tr("Back to Replays", "Volver a los replays")};
         ids = {20, 21};
     } else if (ladderStyle) {
         if (lastWinner_ == 0) { rows = {tr("continue_btn", "Continue")}; ids = {10}; }
-        else { rows = {tr("Retry", lang_ == "es" ? "Reintentar" : "Retry"), tr("GiveUp", "Give Up")}; ids = {11, 12}; }
+        else { rows = {tr("Retry", zloc::tr("Retry", "Reintentar")), tr("GiveUp", "Give Up")}; ids = {11, 12}; }
     } else {
         rows = {tr("Again", "Play Again"), tr("ChangeCharacter", "Change Characters"), tr("ChangeStage", "Change Stage"),
                 tr("BackToMain", "Return to Main Menu")};

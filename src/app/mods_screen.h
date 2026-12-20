@@ -64,7 +64,6 @@ public:
 
 private:
     bool es() const { return lang_ == "es"; }
-    const char* tr(const char* en, const char* es_) const { return es() ? es_ : en; }
     void say(const std::string& t) { toast_ = t; toastMs_ = 2400; }
     std::string root() const;
     Status statusOf(const modsdir::Item& m) const;

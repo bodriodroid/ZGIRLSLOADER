@@ -6,6 +6,7 @@
 #include "play.h"
 #include "survival.h"
 #include "zg_progress.h"
+#include "zloc.h"
 
 #include "app_paths.h"
 #include "boot_splash.h"
@@ -966,18 +967,17 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
 int PlayScreen::levelIndexFor(const std::string& stage) const { return resolveLevel(levels_, stageTable_, stage); }
 
 std::string PlayScreen::stageProblem() const {
-    const bool es = lang_ == "es";
     if (levels_.empty())
-        return es ? "NO hay ningun .lvl en los datos montados: escenario de prueba generado" : "NO .lvl in the mounted data: generated test stage";
+        return zloc::tr("NO .lvl in the mounted data: generated test stage", "NO hay ningun .lvl en los datos montados: escenario de prueba generado");
     const bool have = stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size());
     const std::string cur = have ? levels_[static_cast<size_t>(stageIdx_)].name : "?";
     if (stageUnresolved_)
-        return (es ? "el escenario '" : "stage '") + stageAsked_ + (es ? "' no coincide con ningun .lvl (" : "' matches no .lvl (") +
-               std::to_string(levels_.size()) + (es ? "): se usa " : "): using ") + cur;
+        return (zloc::tr("stage '", "el escenario '")) + stageAsked_ + (zloc::tr("' matches no .lvl (", "' no coincide con ningun .lvl (")) +
+               std::to_string(levels_.size()) + (zloc::tr("): using ", "): se usa ")) + cur;
     if (!job_ && !bg_.tex && !use3d() && have && dev_.stage != devopt::StageSource::Generated) {
         const std::string want = basename(levels_[static_cast<size_t>(stageIdx_)].background2D);
-        return (es ? "sin imagen de fondo para " : "no backdrop picture for ") + cur + (want.empty() ? "" : (es ? " (pide " : " (wants ") + want + ")") +
-               (es ? ": escenario generado" : ": generated stage");
+        return (zloc::tr("no backdrop picture for ", "sin imagen de fondo para ")) + cur + (want.empty() ? "" : (zloc::tr(" (wants ", " (pide ")) + want + ")") +
+               (zloc::tr(": generated stage", ": escenario generado"));
     }
     return {};
 }

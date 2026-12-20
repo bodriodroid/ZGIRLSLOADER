@@ -55,6 +55,7 @@
 #include "credits.h"
 #include "gallery.h"
 #include "logo_reel.h"
+#include "zloc.h"
 #ifdef ZDROID_OTTERUI
 #include "otter_compare.h"
 #endif
@@ -283,6 +284,16 @@ std::unique_ptr<LoadResult> buildData(const std::string& dataRoot, const std::ve
         for (const std::string& l : mrep.log) r->modLog.push_back(l);
         for (const std::string& w : mrep.warnings) std::printf("mods: %s\n", w.c_str());
         if (!mrep.pal.entries.empty()) std::printf("mods: %zu custom palette(s)\n", mrep.pal.entries.size());
+    }
+    // <gameDir>/mods/LangZLoader/Z_<code>_loc.json: the loader's own translations (zloc.h).  A translation is not a mod, so Original Mode
+    // reads them too; it only does not create the folder.
+    {
+        const std::string zdir = zloc::folderIn((fs::path(dataRoot) / "mods").string());
+        if (!original) zloc::ensureFolder(zdir, &r->modLog);
+        zloc::attach(zdir);
+        const auto zl = zloc::languages();
+        std::printf("languages (LangZLoader): ");
+        for (const zloc::Language& l : zl) std::printf("%s%s", l.code.c_str(), &l == &zl.back() ? "\n" : ", ");
     }
     g_loadStage = 3;
     if (delayMs > 0) std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
@@ -2138,7 +2149,7 @@ int main(int argc, char** argv) {
                 if (ro.kind == replayui::Out::Kind::Play) {
                     replay::Header rh = ro.head;
                     if (app.play.enterReplay(ren, rh, ro.frames)) app.screen = Screen::Play;
-                    else app.replays.say(app.menu.language() == "es" ? "No se pudo preparar este replay" : "This replay could not be set up");
+                    else app.replays.say(zloc::tr("This replay could not be set up", "No se pudo preparar este replay"));
                 } else if (ro.kind == replayui::Out::Kind::Back) {
                     app.screen = Screen::Menu;
                 }
@@ -2225,13 +2236,12 @@ int main(int argc, char** argv) {
         if (barFill) bars.end(ren);
         if (!smoke) {
             fpsCounter.frame(SDL_GetTicks());
-            const bool es = app.menu.language() == "es";
             if (wantScreenshot) {   // before the overlay: the picture without the FPS / toast
                 wantScreenshot = false;
                 const std::string path = zengine::pchost::saveScreenshot(ren);
                 const std::string name = path.empty() ? std::string() : std::filesystem::path(path).filename().string();
-                toast = path.empty() ? (es ? "No se pudo guardar la captura" : "Could not save the screenshot")
-                                     : (es ? "Captura guardada: " : "Screenshot saved: ") + name;
+                toast = path.empty() ? (zloc::tr("Could not save the screenshot", "No se pudo guardar la captura"))
+                                     : (zloc::tr("Screenshot saved: ", "Captura guardada: ")) + name;
                 toastUntil = SDL_GetTicks() + 3000;
             }
             if (videoApplied.showFps) {

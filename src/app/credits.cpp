@@ -1,5 +1,6 @@
 // credits.cpp - see credits.h
 #include "credits.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -251,7 +252,7 @@ Page developersPage(const std::string& lang) {
     for (int i = 0; i < 6; ++i) blank();   // 18 slots on the page: 6 + header (2) + blank + 3 names + the rest below = centred on the screen
     Entry h;
     h.kind = Entry::Kind::Header;
-    h.name = lang.rfind("es", 0) == 0 ? "Desarrollado por" : "Developed by";
+    h.name = zloc::tr("Developed by", "Desarrollado por");
     p.rows.push_back(std::move(h));
     blank();
     name("Claude by Anthropic");

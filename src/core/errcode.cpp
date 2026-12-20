@@ -1,4 +1,5 @@
 #include "errcode.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -32,11 +33,11 @@ const char* name(Code c) {
 
 const char* meaning(Code c, bool es) {
     switch (c) {
-        case kCrash: return es ? "El runtime se cerro de golpe" : "The runtime crashed";
-        case kNoAudio: return es ? "Corre, pero sin voces ni musica del juego" : "Running without the game's voices / music";
-        case kNoData: return es ? "Corre, pero sin los demas archivos del juego (modo Lite)" : "Running without the game's other files (Lite)";
-        case kModDamaged: return es ? "Un mod esta danado y no se cargo" : "A mod is damaged and was not loaded";
-        case kRuntimeAltered: return es ? "Algo altera el codigo del runtime" : "Something alters the runtime's code";
+        case kCrash: return zloc::tr("The runtime crashed", "El runtime se cerro de golpe");
+        case kNoAudio: return zloc::tr("Running without the game's voices / music", "Corre, pero sin voces ni musica del juego");
+        case kNoData: return zloc::tr("Running without the game's other files (Lite)", "Corre, pero sin los demas archivos del juego (modo Lite)");
+        case kModDamaged: return zloc::tr("A mod is damaged and was not loaded", "Un mod esta danado y no se cargo");
+        case kRuntimeAltered: return zloc::tr("Something alters the runtime's code", "Algo altera el codigo del runtime");
         default: return "";
     }
 }

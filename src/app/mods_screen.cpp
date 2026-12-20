@@ -1,4 +1,5 @@
 #include "mods_screen.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cctype>
@@ -137,7 +138,7 @@ void ModsScreen::setTab(Tab t) {
 
 void ModsScreen::reloaded() {
     leaveWarned_ = false;
-    say(tr("RELOADED: THE DATA WAS READ AGAIN", "RECARGADO: SE LEYERON LOS DATOS DE NUEVO"));
+    say(zloc::tr("RELOADED: THE DATA WAS READ AGAIN", "RECARGADO: SE LEYERON LOS DATOS DE NUEVO"));
 }
 
 std::string ModsScreen::root() const {
@@ -172,7 +173,7 @@ bool ModsScreen::toggle(const std::string& key) {
         if (m.kind + ":" + m.id != key) continue;
         const bool now = !enabledNow(m);
         if (!modsdir::setItemEnabled(dataRoot_, m, now)) {   // the folder is read-only: nothing changed
-            say(tr("THE MODS FOLDER IS NOT WRITABLE", "NO SE PUEDE ESCRIBIR EN LA CARPETA DE MODS"));
+            say(zloc::tr("THE MODS FOLDER IS NOT WRITABLE", "NO SE PUEDE ESCRIBIR EN LA CARPETA DE MODS"));
             return false;
         }
         want_[key] = now;
@@ -209,8 +210,8 @@ std::vector<Row> ModsScreen::rows(Tab t) const {
                 sub += part;
             };
             if (!m.version.empty() && m.version != "0.1") add("v" + m.version);
-            add(std::to_string(m.files) + " " + tr("files", "archivos"));
-            if (!m.author.empty()) add(std::string(tr("by ", "de ")) + m.author);
+            add(std::to_string(m.files) + " " + zloc::tr("files", "archivos"));
+            if (!m.author.empty()) add(std::string(zloc::tr("by ", "de ")) + m.author);
             r.sub = sub;
             r.status = statusOf(m);
             out.push_back(std::move(r));
@@ -225,7 +226,7 @@ std::vector<Row> ModsScreen::rows(Tab t) const {
             r.title = cap(ch);
             size_t n = 0;
             for (; i < rep.pal.entries.size() && rep.pal.entries[i].character == ch; ++i, ++n) r.lines.push_back(rep.pal.entries[i].label);
-            r.sub = std::to_string(n) + " " + (n == 1 ? tr("colour", "color") : tr("colours", "colores"));
+            r.sub = std::to_string(n) + " " + (n == 1 ? zloc::tr("colour", "color") : zloc::tr("colours", "colores"));
             out.push_back(std::move(r));
         }
         return out;
@@ -240,41 +241,41 @@ std::vector<Row> ModsScreen::rows(Tab t) const {
         r.status = st;
         out.push_back(std::move(r));
     };
-    info(tr("Folder", "Carpeta"), root(),
-         {root(), std::string(tr("Load order, the last one wins:", "Orden de carga, gana el último:")) + "\ngame < packs < mods < stages < sdvoice_japanese"});
-    info("Mods", rep.allEnabled ? tr("enabled", "activados") : tr("OFF (mods.ini)", "APAGADOS (mods.ini)"),
-         {rep.allEnabled ? tr("Every folder with its switch on is loaded.", "Se carga cada carpeta con su interruptor en Sí.")
-                         : tr("mods.ini has \"enabled = 0\": no folder is loaded, whatever its switch says.",
+    info(zloc::tr("Folder", "Carpeta"), root(),
+         {root(), std::string(zloc::tr("Load order, the last one wins:", "Orden de carga, gana el último:")) + "\ngame < packs < mods < stages < sdvoice_japanese"});
+    info("Mods", rep.allEnabled ? zloc::tr("enabled", "activados") : zloc::tr("OFF (mods.ini)", "APAGADOS (mods.ini)"),
+         {rep.allEnabled ? zloc::tr("Every folder with its switch on is loaded.", "Se carga cada carpeta con su interruptor en Sí.")
+                         : zloc::tr("mods.ini has \"enabled = 0\": no folder is loaded, whatever its switch says.",
                               "mods.ini tiene \"enabled = 0\": no se carga ninguna carpeta, diga lo que diga su interruptor.")},
          rep.allEnabled ? Status::ReadOnly : Status::Idle);
     {
         std::vector<std::string> lines = rep.log;
-        if (lines.empty()) lines.push_back(tr("Nothing was loaded.", "No se cargó nada."));
-        info(tr("Loaded", "Cargados"),
-             std::to_string(rep.packs) + " " + tr("packs", "paquetes") + " / " + std::to_string(rep.mods) + " mods / " + std::to_string(rep.stages) + " " +
-                 tr("stages", "escenarios"),
+        if (lines.empty()) lines.push_back(zloc::tr("Nothing was loaded.", "No se cargó nada."));
+        info(zloc::tr("Loaded", "Cargados"),
+             std::to_string(rep.packs) + " " + zloc::tr("packs", "paquetes") + " / " + std::to_string(rep.mods) + " mods / " + std::to_string(rep.stages) + " " +
+                 zloc::tr("stages", "escenarios"),
              lines);
     }
-    info(tr("Japanese voices", "Voces en japonés"), std::to_string(rep.voiceFiles) + " " + tr("files", "archivos"),
-         {tr("Files of mods/sdvoice_japanese. They are only loaded while the voice language is Japanese.",
+    info(zloc::tr("Japanese voices", "Voces en japonés"), std::to_string(rep.voiceFiles) + " " + zloc::tr("files", "archivos"),
+         {zloc::tr("Files of mods/sdvoice_japanese. They are only loaded while the voice language is Japanese.",
              "Archivos de mods/sdvoice_japanese. Solo se cargan con la voz en japonés.")});
     if (!rep.conflicts.empty()) {
         std::vector<std::string> lines;
-        lines.push_back(tr("Files that two or more folders hold. The one that loads last wins.", "Archivos que tienen dos o más carpetas. Gana la que carga última."));
+        lines.push_back(zloc::tr("Files that two or more folders hold. The one that loads last wins.", "Archivos que tienen dos o más carpetas. Gana la que carga última."));
         size_t shown = 0;
         for (const modcheck::Conflict& c : rep.conflicts) {
             if (++shown > 40) break;
-            std::string l = c.path + "\n  " + tr("wins: ", "gana: ") + c.winner + (c.mixed ? tr(" (mixed in)", " (mezclado)") : "") + "\n  " + tr("loses: ", "pierde: ");
+            std::string l = c.path + "\n  " + zloc::tr("wins: ", "gana: ") + c.winner + (c.mixed ? zloc::tr(" (mixed in)", " (mezclado)") : "") + "\n  " + zloc::tr("loses: ", "pierde: ");
             for (size_t k = 0; k < c.overridden.size(); ++k) l += (k ? ", " : "") + c.overridden[k];
             lines.push_back(l);
         }
-        if (rep.conflicts.size() > 40) lines.push_back("... " + std::to_string(rep.conflicts.size() - 40) + " " + tr("more", "más"));
-        info(tr("Shared files", "Archivos compartidos"), std::to_string(rep.conflicts.size()) + " " + tr("held by several folders", "en varias carpetas"), lines,
+        if (rep.conflicts.size() > 40) lines.push_back("... " + std::to_string(rep.conflicts.size() - 40) + " " + zloc::tr("more", "más"));
+        info(zloc::tr("Shared files", "Archivos compartidos"), std::to_string(rep.conflicts.size()) + " " + zloc::tr("held by several folders", "en varias carpetas"), lines,
              Status::Idle);
     }
-    for (const std::string& w : rep.warnings) info(tr("Warning", "Aviso"), w, {w}, Status::Idle);
+    for (const std::string& w : rep.warnings) info(zloc::tr("Warning", "Aviso"), w, {w}, Status::Idle);
     for (const std::string& w : rep.pal.warnings)
-        if (std::find(rep.warnings.begin(), rep.warnings.end(), w) == rep.warnings.end()) info(tr("Colour file", "Archivo de color"), w, {w}, Status::Idle);
+        if (std::find(rep.warnings.begin(), rep.warnings.end(), w) == rep.warnings.end()) info(zloc::tr("Colour file", "Archivo de color"), w, {w}, Status::Idle);
     return out;
 }
 
@@ -282,7 +283,7 @@ bool ModsScreen::onBack() {
     const int n = pending();
     if (n > 0 && !leaveWarned_) {
         leaveWarned_ = true;
-        say(std::string(tr("NOT APPLIED YET", "SIN APLICAR")) + " (" + std::to_string(n) + "): " + tr("BACK AGAIN TO LEAVE", "ATRAS DE NUEVO PARA SALIR"));
+        say(std::string(zloc::tr("NOT APPLIED YET", "SIN APLICAR")) + " (" + std::to_string(n) + "): " + zloc::tr("BACK AGAIN TO LEAVE", "ATRAS DE NUEVO PARA SALIR"));
         return true;
     }
     return false;
@@ -303,7 +304,7 @@ void ModsScreen::drawSwitch(Ui& ui, Rect r, bool on, bool enabled) const {
     const int kw = r.h - 6;
     const Rect knob{on ? r.x + r.w - kw - 3 : r.x + 3, r.y + 3, kw, kw};
     ui.fill(knob, enabled ? (on ? kText : kDim) : Col{70, 70, 86, 255});
-    const std::string t = on ? tr("ON", "SI") : "NO";
+    const std::string t = on ? zloc::tr("ON", "SI") : "NO";
     ui.text(on ? r.x + 6 : r.x + r.w - 6 - Ui::textW(t), r.y + (r.h - 8) / 2, t, enabled ? (on ? Col{210, 255, 224, 255} : kDim) : Col{70, 70, 86, 255});
 }
 
@@ -318,18 +319,18 @@ void ModsScreen::ensureVisible(size_t n) {
 void ModsScreen::drawEmpty(Ui& ui, Rect area) const {
     std::string what, where;
     switch (tab_) {
-        case Tab::Packs: what = tr("No resource packs yet", "Aún no hay paquetes de recursos"); where = "resourcepacks/"; break;
-        case Tab::Mods: what = tr("No game mods yet", "Aún no hay mods de juego"); where = "modscustom/"; break;
-        case Tab::Stages: what = tr("No custom stages yet", "Aún no hay escenarios"); where = "stages/"; break;
-        case Tab::Colours: what = tr("No custom colours yet", "Aún no hay colores"); where = "pal/<Character>/"; break;
-        default: what = tr("Nothing to show", "Nada que mostrar"); break;
+        case Tab::Packs: what = zloc::tr("No resource packs yet", "Aún no hay paquetes de recursos"); where = "resourcepacks/"; break;
+        case Tab::Mods: what = zloc::tr("No game mods yet", "Aún no hay mods de juego"); where = "modscustom/"; break;
+        case Tab::Stages: what = zloc::tr("No custom stages yet", "Aún no hay escenarios"); where = "stages/"; break;
+        case Tab::Colours: what = zloc::tr("No custom colours yet", "Aún no hay colores"); where = "pal/<Character>/"; break;
+        default: what = zloc::tr("Nothing to show", "Nada que mostrar"); break;
     }
     int y = area.y + 40;
     ui.text(area.x + (area.w - Ui::textW(what)) / 2, y, what, kText);
     y += 20;
     if (!where.empty()) {
-        std::string hint = tr("Drop one folder (or a .zip) into", "Pon una carpeta (o un .zip) en");
-        if (tab_ == Tab::Colours) hint = tr("Put .pal files into", "Pon archivos .pal en");
+        std::string hint = zloc::tr("Drop one folder (or a .zip) into", "Pon una carpeta (o un .zip) en");
+        if (tab_ == Tab::Colours) hint = zloc::tr("Put .pal files into", "Pon archivos .pal en");
         for (const std::string& l : wrap(hint, area.w / 8 - 2)) {
             ui.text(area.x + (area.w - Ui::textW(l)) / 2, y, l, kDim);
             y += 12;
@@ -394,9 +395,9 @@ void ModsScreen::drawList(Ui& ui, const std::vector<Row>& rows) {
         const int textW = b.w - 14 - (sw ? kSwitchW : 0);
         ui.text(b.x + 12, b.y + 6, Ui::fit(r.title, textW), kText);
         std::string tag;
-        if (r.status == Status::PendingOn || r.status == Status::PendingOff) tag = tr("PENDING ", "PENDIENTE ");
-        else if (r.status == Status::Blocked) tag = tr("REFUSED ", "RECHAZADO ");
-        else if (r.status == Status::Idle && sw) tag = tr("NOT LOADED ", "NO CARGADO ");
+        if (r.status == Status::PendingOn || r.status == Status::PendingOff) tag = zloc::tr("PENDING ", "PENDIENTE ");
+        else if (r.status == Status::Blocked) tag = zloc::tr("REFUSED ", "RECHAZADO ");
+        else if (r.status == Status::Idle && sw) tag = zloc::tr("NOT LOADED ", "NO CARGADO ");
         int sx = b.x + 12;
         if (!tag.empty()) {
             ui.text(sx, b.y + 19, tag, statusCol(r.status));
@@ -425,10 +426,10 @@ void ModsScreen::drawDetail(Ui& ui, const std::vector<Row>& rows) {
     if (rows.empty() || sel_ < 0 || sel_ >= static_cast<int>(rows.size())) {   // nothing to show: say what this tab is for
         std::string help;
         switch (tab_) {
-            case Tab::Packs: help = tr("Textures, sounds and texts that replace the game's own. The original files are never touched.", "Texturas, sonidos y textos que reemplazan a los del juego. Los archivos originales nunca se tocan."); break;
-            case Tab::Mods: help = tr("Mods that change the game. They load over the resource packs.", "Mods que cambian el juego. Se cargan sobre los paquetes de recursos."); break;
-            case Tab::Stages: help = tr("Stages from mods/stages. They show up in the stage list.", "Escenarios de mods/stages. Aparecen en la lista de escenarios."); break;
-            case Tab::Colours: help = tr("The .pal files of mods/pal: extra colours after the game's own for each fighter.", "Los archivos .pal de mods/pal: colores extra después de los del juego para cada luchador."); break;
+            case Tab::Packs: help = zloc::tr("Textures, sounds and texts that replace the game's own. The original files are never touched.", "Texturas, sonidos y textos que reemplazan a los del juego. Los archivos originales nunca se tocan."); break;
+            case Tab::Mods: help = zloc::tr("Mods that change the game. They load over the resource packs.", "Mods que cambian el juego. Se cargan sobre los paquetes de recursos."); break;
+            case Tab::Stages: help = zloc::tr("Stages from mods/stages. They show up in the stage list.", "Escenarios de mods/stages. Aparecen en la lista de escenarios."); break;
+            case Tab::Colours: help = zloc::tr("The .pal files of mods/pal: extra colours after the game's own for each fighter.", "Los archivos .pal de mods/pal: colores extra después de los del juego para cada luchador."); break;
             default: break;
         }
         int hy = kDetailBox.y + 10;
@@ -468,16 +469,16 @@ void ModsScreen::drawDetail(Ui& ui, const std::vector<Row>& rows) {
 
     const modsdir::Item& m = *r.item;
     switch (r.status) {
-        case Status::Loaded: put(tr("LOADED", "CARGADO"), kGood); break;
-        case Status::Off: put(tr("OFF", "DESACTIVADO"), kDim); break;
-        case Status::PendingOn: put(tr("WILL LOAD WHEN YOU APPLY", "SE CARGARÁ AL APLICAR"), kWarn); break;
-        case Status::PendingOff: put(tr("WILL BE LEFT OUT WHEN YOU APPLY", "SE QUITARÁ AL APLICAR"), kWarn); break;
+        case Status::Loaded: put(zloc::tr("LOADED", "CARGADO"), kGood); break;
+        case Status::Off: put(zloc::tr("OFF", "DESACTIVADO"), kDim); break;
+        case Status::PendingOn: put(zloc::tr("WILL LOAD WHEN YOU APPLY", "SE CARGARÁ AL APLICAR"), kWarn); break;
+        case Status::PendingOff: put(zloc::tr("WILL BE LEFT OUT WHEN YOU APPLY", "SE QUITARÁ AL APLICAR"), kWarn); break;
         case Status::Idle:
-            put(rep_ && !rep_->allEnabled ? tr("ON, BUT MODS ARE OFF IN MODS.INI", "ACTIVADO, PERO LOS MODS ESTÁN APAGADOS EN MODS.INI")
-                                          : tr("ON, BUT THERE IS NOTHING TO LOAD", "ACTIVADO, PERO NO HAY NADA QUE CARGAR"),
+            put(rep_ && !rep_->allEnabled ? zloc::tr("ON, BUT MODS ARE OFF IN MODS.INI", "ACTIVADO, PERO LOS MODS ESTÁN APAGADOS EN MODS.INI")
+                                          : zloc::tr("ON, BUT THERE IS NOTHING TO LOAD", "ACTIVADO, PERO NO HAY NADA QUE CARGAR"),
                 kWarn);
             break;
-        case Status::Blocked: put(tr("REFUSED, NOT LOADED", "RECHAZADO, NO SE CARGA"), kBad); break;
+        case Status::Blocked: put(zloc::tr("REFUSED, NOT LOADED", "RECHAZADO, NO SE CARGA"), kBad); break;
         default: break;
     }
     y += 3;
@@ -490,12 +491,12 @@ void ModsScreen::drawDetail(Ui& ui, const std::vector<Row>& rows) {
         y += 3;
     }
     put("ID: " + m.id, kDim, 1);
-    if (!m.version.empty()) put(std::string(tr("Version: ", "Versión: ")) + m.version, kDim, 1);
-    if (!m.author.empty()) put(std::string(tr("Author: ", "Autor: ")) + m.author, kDim, 2);
-    put(std::string(tr("Files: ", "Archivos: ")) + std::to_string(m.files) + "   " + tr("Priority: ", "Prioridad: ") + std::to_string(m.priority), kDim, 1);
-    if (m.mode == "rules") put(tr("Edits the game's files with its changes.lua.", "Edita los archivos del juego con su changes.lua."), kDim, 3);
-    else if (m.mode == "name") put(tr("Its files replace the game's files of the same name.", "Sus archivos reemplazan a los del juego con el mismo nombre."), kDim, 3);
-    if (m.merged > 0) put(std::to_string(m.merged) + " " + tr("files mixed into the game's own.", "archivos mezclados con los del juego."), kDim, 2);
+    if (!m.version.empty()) put(std::string(zloc::tr("Version: ", "Versión: ")) + m.version, kDim, 1);
+    if (!m.author.empty()) put(std::string(zloc::tr("Author: ", "Autor: ")) + m.author, kDim, 2);
+    put(std::string(zloc::tr("Files: ", "Archivos: ")) + std::to_string(m.files) + "   " + zloc::tr("Priority: ", "Prioridad: ") + std::to_string(m.priority), kDim, 1);
+    if (m.mode == "rules") put(zloc::tr("Edits the game's files with its changes.lua.", "Edita los archivos del juego con su changes.lua."), kDim, 3);
+    else if (m.mode == "name") put(zloc::tr("Its files replace the game's files of the same name.", "Sus archivos reemplazan a los del juego con el mismo nombre."), kDim, 3);
+    if (m.merged > 0) put(std::to_string(m.merged) + " " + zloc::tr("files mixed into the game's own.", "archivos mezclados con los del juego."), kDim, 2);
 
     if (rep_) {   // what it wins and loses against other folders
         const std::string key = m.kind + ":" + m.id;
@@ -510,8 +511,8 @@ void ModsScreen::drawDetail(Ui& ui, const std::vector<Row>& rows) {
         }
         if (wins || loses) {
             y += 3;
-            if (wins) put(std::string(tr("Wins ", "Gana ")) + std::to_string(wins) + " " + tr("shared files, e.g. ", "archivos compartidos, p. ej. ") + wonPath, kGood, 3);
-            if (loses) put(std::string(tr("Loses ", "Pierde ")) + std::to_string(loses) + " " + tr("shared files, e.g. ", "archivos compartidos, p. ej. ") + lostPath, kWarn, 3);
+            if (wins) put(std::string(zloc::tr("Wins ", "Gana ")) + std::to_string(wins) + " " + zloc::tr("shared files, e.g. ", "archivos compartidos, p. ej. ") + wonPath, kGood, 3);
+            if (loses) put(std::string(zloc::tr("Loses ", "Pierde ")) + std::to_string(loses) + " " + zloc::tr("shared files, e.g. ", "archivos compartidos, p. ej. ") + lostPath, kWarn, 3);
         }
     }
 }
@@ -522,9 +523,9 @@ Out ModsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
     drawBackdrop(ui);
 
     // ---- title and state
-    ui.text(16, 10, tr("MODS", "MODS"), kAccent, 2);
-    if (rep_ && !rep_->allEnabled) ui.text(84, 14, tr("OFF IN MODS.INI (enabled = 0)", "APAGADOS EN MODS.INI (enabled = 0)"), kWarn);
-    else if (!rep_ || !rep_->layoutOk) ui.text(84, 14, tr("THE MODS FOLDER IS NOT AVAILABLE", "LA CARPETA DE MODS NO ESTÁ DISPONIBLE"), kBad);
+    ui.text(16, 10, zloc::tr("MODS", "MODS"), kAccent, 2);
+    if (rep_ && !rep_->allEnabled) ui.text(84, 14, zloc::tr("OFF IN MODS.INI (enabled = 0)", "APAGADOS EN MODS.INI (enabled = 0)"), kWarn);
+    else if (!rep_ || !rep_->layoutOk) ui.text(84, 14, zloc::tr("THE MODS FOLDER IS NOT AVAILABLE", "LA CARPETA DE MODS NO ESTÁ DISPONIBLE"), kBad);
 
     // ---- keys: left / right change the tab
     if (ui.in.left && tab_ != Tab::Packs) setTab(static_cast<Tab>(static_cast<int>(tab_) - 1));
@@ -532,7 +533,7 @@ Out ModsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
 
     // ---- the tabs
     {
-        const char* names[5] = {tr("PACKS", "PAQUETES"), "MODS", tr("STAGES", "ESCENARIOS"), tr("COLOURS", "COLORES"), "INFO"};
+        const char* names[5] = {zloc::tr("PACKS", "PAQUETES"), "MODS", zloc::tr("STAGES", "ESCENARIOS"), zloc::tr("COLOURS", "COLORES"), "INFO"};
         for (int i = 0; i < 5; ++i) {
             const Tab t = static_cast<Tab>(i);
             std::string label = names[i];
@@ -550,13 +551,13 @@ Out ModsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
     const std::vector<Row> body = rows(tab_);   // after the tabs: a tap on one may have changed the tab
     if (hasSwitch(tab_)) {
         const bool any = !body.empty();
-        if (ui.button(120, Rect{484, 8, 70, 22}, tr("ALL ON", "TODOS SI"), any)) {
+        if (ui.button(120, Rect{484, 8, 70, 22}, zloc::tr("ALL ON", "TODOS SI"), any)) {
             const int n = setAll(tab_, true);
-            say(n ? std::to_string(n) + " " + tr("SWITCHED ON", "ACTIVADOS") : tr("ALL WERE ON ALREADY", "YA ESTABAN TODOS ACTIVADOS"));
+            say(n ? std::to_string(n) + " " + zloc::tr("SWITCHED ON", "ACTIVADOS") : zloc::tr("ALL WERE ON ALREADY", "YA ESTABAN TODOS ACTIVADOS"));
         }
-        if (ui.button(121, Rect{558, 8, 70, 22}, tr("ALL OFF", "TODOS NO"), any)) {
+        if (ui.button(121, Rect{558, 8, 70, 22}, zloc::tr("ALL OFF", "TODOS NO"), any)) {
             const int n = setAll(tab_, false);
-            say(n ? std::to_string(n) + " " + tr("SWITCHED OFF", "DESACTIVADOS") : tr("ALL WERE OFF ALREADY", "YA ESTABAN TODOS DESACTIVADOS"));
+            say(n ? std::to_string(n) + " " + zloc::tr("SWITCHED OFF", "DESACTIVADOS") : zloc::tr("ALL WERE OFF ALREADY", "YA ESTABAN TODOS DESACTIVADOS"));
         }
     }
 
@@ -565,7 +566,7 @@ Out ModsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
     drawDetail(ui, body);
 
     // ---- footer: back, the folder (or a message), apply
-    if (ui.button(130, Rect{12, 310, 100, 34}, tr("BACK", "ATRAS"))) {
+    if (ui.button(130, Rect{12, 310, 100, 34}, zloc::tr("BACK", "ATRAS"))) {
         if (!onBack()) out.done = true;
     }
     if (toastMs_ > 0) {   // up to two lines between the two buttons
@@ -578,11 +579,11 @@ Out ModsScreen::frame(Ui& ui, SDL_Renderer*, int dtMs) {
         }
     } else {
         const std::string p = fitTail(root(), 256);
-        ui.text(120, 318, tr("FOLDER", "CARPETA"), kDim);
+        ui.text(120, 318, zloc::tr("FOLDER", "CARPETA"), kDim);
         ui.text(120, 330, p, kDim);
     }
     const int pend = pending();
-    std::string apply = tr("APPLY AND RELOAD", "APLICAR Y RECARGAR");
+    std::string apply = zloc::tr("APPLY AND RELOAD", "APLICAR Y RECARGAR");
     if (pend > 0) apply += " (" + std::to_string(pend) + ")";
     if (ui.button(131, Rect{388, 310, 240, 34}, apply, true, pend > 0)) out.apply = true;
     return out;

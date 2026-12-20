@@ -1,5 +1,6 @@
 // pc_input.cpp - see pc_input.h.
 #include "pc_input.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cctype>
@@ -13,8 +14,10 @@ namespace pcin {
 namespace {
 
 const char* const kIds[kActionCount] = {"up", "down", "left", "right", "lp", "mp", "hp", "lk", "mk", "hk", "start"};
-const char* const kEn[kActionCount] = {"Up", "Down", "Left", "Right", "Light Punch", "Medium Punch", "Heavy Punch", "Light Kick", "Medium Kick", "Heavy Kick", "Start"};
-const char* const kEs[kActionCount] = {"Arriba", "Abajo", "Izquierda", "Derecha", "Puño débil", "Puño medio", "Puño fuerte", "Patada débil", "Patada media", "Patada fuerte", "Start"};
+const zloc::P kLabels[kActionCount] = {ZP("Up", "Arriba"),          ZP("Down", "Abajo"),         ZP("Left", "Izquierda"),
+                                       ZP("Right", "Derecha"),      ZP("Light Punch", "Puño débil"), ZP("Medium Punch", "Puño medio"),
+                                       ZP("Heavy Punch", "Puño fuerte"), ZP("Light Kick", "Patada débil"), ZP("Medium Kick", "Patada media"),
+                                       ZP("Heavy Kick", "Patada fuerte"), ZP("Start", "Start")};
 
 // SDL_GameControllerButton / Axis numbers
 constexpr int bA = 0, bB = 1, bX = 2, bY = 3, bStart = 6, bLeftShoulder = 9, bRightShoulder = 10, bDpadUp = 11, bDpadDown = 12, bDpadLeft = 13, bDpadRight = 14;
@@ -105,7 +108,7 @@ int actionFromId(const std::string& id) {
 }  // namespace
 
 const char* actionId(int a) { return kIds[clampAction(a)]; }
-const char* actionLabel(int a, bool spanish) { return spanish ? kEs[clampAction(a)] : kEn[clampAction(a)]; }
+const char* actionLabel(int a, bool /*spanish*/) { return zloc::tr(kLabels[clampAction(a)]); }
 
 Config defaults() {
     Config c;

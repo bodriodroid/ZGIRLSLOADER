@@ -1,4 +1,5 @@
 #include "replays_screen.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,7 +12,7 @@ constexpr int kRowH = 28, kListX = 8, kListY = 36, kListW = 408, kListH = 292;
 const Col kBg{16, 14, 22, 255}, kPanel{28, 26, 38, 255}, kLine{70, 64, 92, 255}, kGold{236, 214, 168, 255}, kText{220, 216, 230, 255},
     kDim{140, 134, 160, 255}, kSel{64, 52, 86, 255}, kBad{240, 120, 110, 255}, kBlue{150, 200, 255, 255};
 
-std::string stageOf(const replay::Header& h, bool es) { return h.stage.empty() ? std::string(es ? "(escenario de prueba)" : "(test stage)") : h.stage; }
+std::string stageOf(const replay::Header& h, bool es) { return h.stage.empty() ? std::string(zloc::tr("(test stage)", "(escenario de prueba)")) : h.stage; }
 
 std::string team(const replay::Team& t) {
     std::string s = t.fighter[0];
@@ -59,11 +60,11 @@ Out ReplaysScreen::playSelected() {
     if (list_.empty()) return o;
     const replay::Entry& e = list_[static_cast<size_t>(sel_)];
     if (const std::string m = missing(e); !m.empty()) {
-        say(std::string(tr("Missing from the data: ", "Falta en los datos: ")) + m);
+        say(std::string(zloc::tr("Missing from the data: ", "Falta en los datos: ")) + m);
         return o;
     }
     if (!replay::load(dir_, e.number, o.head, o.frames)) {
-        say(tr("This replay is damaged", "Este replay está dañado"));
+        say(zloc::tr("This replay is damaged", "Este replay está dañado"));
         o = Out{};
         return o;
     }
@@ -101,17 +102,17 @@ Out ReplaysScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
 
     // ---- backdrop and title
     ui.fill(Rect{0, 0, 640, 360}, kBg);
-    ui.text(10, 10, tr("REPLAYS", "REPLAYS"), kGold, 2);
-    const std::string cnt = std::to_string(n) + (es() ? " guardados" : " saved");
+    ui.text(10, 10, zloc::tr("REPLAYS", "REPLAYS"), kGold, 2);
+    const std::string cnt = std::to_string(n) + (zloc::tr(" saved", " guardados"));
     ui.text(630 - Ui::textW(cnt), 16, cnt, kDim);
     ui.fill(list, kPanel);
     ui.outline(list, kLine);
 
     // ---- the list
     if (n == 0) {
-        ui.textIn(Rect{list.x + 10, list.y + 90, list.w - 20, 12}, tr("No replays yet.", "Todavía no hay replays."), kText, true);
+        ui.textIn(Rect{list.x + 10, list.y + 90, list.w - 20, 12}, zloc::tr("No replays yet.", "Todavía no hay replays."), kText, true);
         ui.textIn(Rect{list.x + 10, list.y + 110, list.w - 20, 12},
-                  tr("Every match against a person or the CPU is saved here when it ends.", "Cada combate contra una persona o la CPU se guarda aquí al terminar."),
+                  zloc::tr("Every match against a person or the CPU is saved here when it ends.", "Cada combate contra una persona o la CPU se guarda aquí al terminar."),
                   kDim, true);
     }
     int clicked = -1;
@@ -128,11 +129,11 @@ Out ReplaysScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
         std::snprintf(id, sizeof id, "#%04d", e.number);
         ui.text(row.x + 6, row.y + 3, id, kDim);
         const bool lacks = !missing(e).empty();
-        ui.textIn(Rect{row.x + 56, row.y + 3, row.w - 62, 8}, team(e.head.side[0]) + (es() ? " contra " : " vs ") + team(e.head.side[1]), lacks ? kBad : kText);
+        ui.textIn(Rect{row.x + 56, row.y + 3, row.w - 62, 8}, team(e.head.side[0]) + (zloc::tr(" vs ", " contra ")) + team(e.head.side[1]), lacks ? kBad : kText);
         const int secs = static_cast<int>(e.head.ticks / 60);
         char len[16];
         std::snprintf(len, sizeof len, "%d:%02d", secs / 60, secs % 60);
-        const std::string res = e.head.winner == 0 ? (es() ? "gana J1" : "P1 wins") : e.head.winner == 1 ? (es() ? "gana J2" : "P2 wins") : (es() ? "sin resultado" : "no result");
+        const std::string res = e.head.winner == 0 ? (zloc::tr("P1 wins", "gana J1")) : e.head.winner == 1 ? (zloc::tr("P2 wins", "gana J2")) : (zloc::tr("no result", "sin resultado"));
         ui.textIn(Rect{row.x + 56, row.y + 14, row.w - 62, 8}, stageOf(e.head, es()) + "  " + len + "  " + res + "  " + e.head.stamp, kDim);
         if (ui.in.released && !dragged_ && row.contains(ui.in.mx, ui.in.my) && row.contains(ui.in.pmx, ui.in.pmy)) clicked = i;
     }
@@ -157,30 +158,30 @@ Out ReplaysScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
         };
         char id[24];
         std::snprintf(id, sizeof id, "round_%04d", e.number);
-        line(tr("Replay", "Replay"), id, kBlue);
-        line(tr("Player 1", "Jugador 1"), team(h.side[0]));
-        line(tr("Player 2", "Jugador 2"), team(h.side[1]));
-        line(tr("Stage", "Escenario"), stageOf(h, es()));
-        line(tr("Rounds to win", "Rondas para ganar"), std::to_string(h.roundsToWin));
-        line(tr("Round clock", "Reloj de ronda"), h.timeLimitSec > 0 ? std::to_string(h.timeLimitSec) + " s" : std::string(tr("Infinite", "Infinito")));
-        line(tr("Saved", "Guardado"), h.stamp);
+        line(zloc::tr("Replay", "Replay"), id, kBlue);
+        line(zloc::tr("Player 1", "Jugador 1"), team(h.side[0]));
+        line(zloc::tr("Player 2", "Jugador 2"), team(h.side[1]));
+        line(zloc::tr("Stage", "Escenario"), stageOf(h, es()));
+        line(zloc::tr("Rounds to win", "Rondas para ganar"), std::to_string(h.roundsToWin));
+        line(zloc::tr("Round clock", "Reloj de ronda"), h.timeLimitSec > 0 ? std::to_string(h.timeLimitSec) + " s" : std::string(zloc::tr("Infinite", "Infinito")));
+        line(zloc::tr("Saved", "Guardado"), h.stamp);
         if (const std::string m = missing(e); !m.empty()) {
-            ui.text(det.x + 8, y, tr("Missing from the data:", "Falta en los datos:"), kBad);
+            ui.text(det.x + 8, y, zloc::tr("Missing from the data:", "Falta en los datos:"), kBad);
             ui.textIn(Rect{det.x + 8, y + 10, det.w - 16, 8}, m, kBad);
         }
     }
 
     // ---- the buttons
-    if (ui.button(900, Rect{8, 334, 120, 22}, tr("Watch", "Ver"), n > 0)) out = playSelected();
-    if (ui.button(901, Rect{136, 334, 120, 22}, askDelete_ ? tr("Sure? Delete", "¿Seguro? Borrar") : tr("Delete", "Borrar"), n > 0, askDelete_)) {
+    if (ui.button(900, Rect{8, 334, 120, 22}, zloc::tr("Watch", "Ver"), n > 0)) out = playSelected();
+    if (ui.button(901, Rect{136, 334, 120, 22}, askDelete_ ? zloc::tr("Sure? Delete", "¿Seguro? Borrar") : zloc::tr("Delete", "Borrar"), n > 0, askDelete_)) {
         if (askDelete_) {
-            if (removeSelected()) say(tr("Replay deleted", "Replay borrado"));
-            else say(tr("Could not delete it", "No se pudo borrar"));
+            if (removeSelected()) say(zloc::tr("Replay deleted", "Replay borrado"));
+            else say(zloc::tr("Could not delete it", "No se pudo borrar"));
         } else {
             askDelete_ = true;
         }
     }
-    if (ui.button(902, Rect{264, 334, 120, 22}, tr("< Back", "< Atrás"))) out.kind = Out::Kind::Back;
+    if (ui.button(902, Rect{264, 334, 120, 22}, zloc::tr("< Back", "< Atrás"))) out.kind = Out::Kind::Back;
 
     if (toastMs_ > 0 && !toast_.empty()) {
         const int w = Ui::textW(toast_) + 16;

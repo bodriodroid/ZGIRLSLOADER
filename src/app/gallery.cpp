@@ -1,5 +1,6 @@
 // gallery.cpp - see gallery.h
 #include "gallery.h"
+#include "zloc.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -976,11 +977,10 @@ void GalleryScreen::drawViewer(Ui& ui, SDL_Renderer* r) {
 
 // No pictures in the mounted data: say so and where they are looked for, in the player's language, in lines that fit the 640 px canvas.
 void GalleryScreen::emptyNotice(Ui& ui, int y) {
-    const bool es = lang_.rfind("es", 0) == 0;
-    const char* lines[] = {es ? "No hay imagenes de la galeria en los datos montados." : "No gallery pictures found in the mounted data.",
-                           es ? "Se buscan en: ui_artgallery/gallery.ini," : "Looked for: ui_artgallery/gallery.ini,",
+    const char* lines[] = {zloc::tr("No gallery pictures found in the mounted data.", "No hay imagenes de la galeria en los datos montados."),
+                           zloc::tr("Looked for: ui_artgallery/gallery.ini,", "Se buscan en: ui_artgallery/gallery.ini,"),
                            "ui_artgallery/*.dds, story_art/Cinematics/<Char>/*.dds",
-                           es ? "(copialas de la carpeta de tu juego)" : "(copy them from your game folder)"};
+                           zloc::tr("(copy them from your game folder)", "(copialas de la carpeta de tu juego)")};
     for (int i = 0; i < 4; ++i) ui.text(16, y + i * 14, lines[i], i == 0 ? kWarn : kDim);
 }
 

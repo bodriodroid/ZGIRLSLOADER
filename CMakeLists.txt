@@ -91,6 +91,7 @@ add_library(zengine_core STATIC
   src/core/survival.cpp
   src/core/replay.cpp
   src/core/replay_store.cpp
+  src/core/zloc.cpp
   src/core/touch_pad.cpp
   src/core/modloader.cpp
   src/core/modsdir.cpp
@@ -205,6 +206,11 @@ if(ZDROID_BUILD_TESTS AND NOT ANDROID)
   add_executable(zdroid_tests tests/test_main.cpp)
   target_link_libraries(zdroid_tests PRIVATE zengine_core)
   add_test(NAME zdroid_tests COMMAND zdroid_tests)
+  # src/core/zloc_table.inc (the strings mods/LangZLoader is first written from) must match the zloc::tr / ZP pairs in src/
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME zloc_table COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tools/zloc_extract.py --check)
+  endif()
   add_executable(zdroid_fx_tests tests/test_fx.cpp)
   target_link_libraries(zdroid_fx_tests PRIVATE zengine_core)
   add_test(NAME zdroid_fx_tests COMMAND zdroid_fx_tests)
