@@ -152,11 +152,14 @@ def pairs_in(path):
 
 def collect():
     table, conflicts, odd, files = {}, [], [], []
+    paths = []
     for base, _, names in os.walk(SRC):
-        for name in sorted(names):
-            if not name.endswith((".cpp", ".h", ".mm")) or name.startswith("zloc"):
-                continue
-            path = os.path.join(base, name)
+        for name in names:
+            if name.endswith((".cpp", ".h", ".mm")) and not name.startswith("zloc"):
+                paths.append(os.path.join(base, name))
+    # the walk order depends on the file system; a duplicate English text belongs to the first file in THIS order
+    for path in sorted(paths, key=lambda p: os.path.relpath(p, SRC).replace(os.sep, "/")):
+        if True:
             found, o = pairs_in(path)
             odd += o
             rel = os.path.relpath(path, SRC).replace(os.sep, "/")
