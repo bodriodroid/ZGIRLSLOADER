@@ -4919,6 +4919,29 @@ static void testFoitDuelReal(const std::vector<std::string>& dirs) {
         CHECK(std::abs(wound.memberLife(0, 0) - 0.4f) < 0.01f);
         CHECK(std::abs(wound.memberLife(1, 0) - 1.0f) < 0.01f);
     }
+    // the Drama (undizzy) gauge: it starts empty although the character data's TOTALSTUN default is 240 (the full mark), a fighter that lands
+    // light hits fills the other side's gauge, and the hitter's own gauge stays empty
+    {
+        FoitDuel d;
+        CHECK(d.init(makeCfg(99, 2, false, false)));
+        CHECK(d.memberStun(0, 0) == 0.0f);
+        CHECK(d.memberStun(1, 0) == 0.0f);
+        CHECK(std::abs(d.memberStunMax(0, 0) - 240.0f) < 0.01f);
+        fight::MatchState st;
+        d.project(st);
+        fight::LocalSession sess(st, fight::foitDuelCallbacks(&d));
+        float best = 0.0f;
+        for (int t = 0; t < 1500; ++t) {
+            // walk forward, then press light punch over and over
+            const uint16_t in0 = (t / 4) % 2 == 0 ? static_cast<uint16_t>(fight::kRight | fight::kLP) : static_cast<uint16_t>(fight::kLP);
+            int sim = 0;
+            sess.addLocalInput(in0, 0, &sim);
+            best = std::max(best, d.memberStun(1, 0));
+        }
+        CHECK(best > 0.0f);                                   // landed hits filled the gauge
+        CHECK(d.memberStun(0, 0) == 0.0f);                    // the one that was never hit has nothing
+        CHECK(std::fmod(best, 5.0f) == 0.0f);                 // the table is whole numbers (15 / 20 / 30 by default)
+    }
     // a super move: the owner raises SUPERSHADOWS for the whole move and SUPERFLASH for its first ticks, superState() names the owner and the
     // views mark that fighter as lit; the other side never does, and both switches are off again once the move is over
     {

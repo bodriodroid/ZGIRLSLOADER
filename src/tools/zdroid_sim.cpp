@@ -167,7 +167,7 @@ int main(int argc, char** argv) {
     static foit::Character c1, c2;
     if (!load(p1, c1) || !load(p2, c2)) return 1;
     if (dumpState == "?slots") {  // the slot defaults a body starts with (float values)
-        for (int i : {5, 25, 26, 27, 53, 54, 55, 59, 62, 64, 65, 66, 67, 68, 83, 84, 86, 87, 88, 89, 90, 92, 117, 118, 133, 141}) {
+        for (int i : {5, 25, 26, 27, 36, 38, 53, 54, 55, 59, 62, 64, 65, 66, 67, 68, 83, 84, 86, 87, 88, 89, 90, 92, 117, 118, 131, 133, 141}) {
             float f;
             std::memcpy(&f, &c1.body.slotDefaults[static_cast<size_t>(i)], sizeof f);
             std::printf("slot %3d default %g\n", i, f);

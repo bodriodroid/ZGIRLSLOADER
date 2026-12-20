@@ -108,6 +108,7 @@ void PlayScreen::hudReset() {
         hudComboHits_[i] = 0;
         hudStocks_[i] = std::clamp(st_.p[i].meter, 0, 5000) / 1000;
         hudFlash_[i] = hudSuperOn_[i] = false;
+        hudStunNeg_[i] = hudGlow_[i] = hudStunInit_[i] = false;
         hudPoint_[i] = 0;
         for (int k = 0; k < 3; ++k) {
             hudHurtM_[i][k] = false;
@@ -134,6 +135,7 @@ void PlayScreen::hudAnimStart() {
     hudAnim_.tick();
     if (!hudAnim_.finished("P2_OneFighterAnim") || !hudAnim_.finished("P2_TwoFighterAnim")) hudAnim_.tick();
     hudSeekRings();
+    hudStunTick();
     for (int p = 0; p < 2; ++p)
         if (hudStocks_[p] >= 5) hudAnim_.play(p == 0 ? "P1_SuperMeter_FullGlow" : "P2_SuperMeter_FullGlow");
 }
@@ -146,6 +148,54 @@ void PlayScreen::hudMeter(int i, int& stocks, float& frac) const {
     if (hudDemo_) {
         stocks = i == 0 ? 2 : 5;
         frac = i == 0 ? 0.35f : 0.0f;
+    }
+}
+
+// The stun gauge of side i, as the exe's HUD handler reads it: |TOTALSTUN| over the character definition's full value, clamped to 0..1, and
+// whether the value is negative.  A fight without the foit runtime has no stun.
+void PlayScreen::hudStun(int i, float& frac, bool& negative) const {
+    frac = 0.0f;
+    negative = false;
+    if (foit_ && foitMode_) {
+        const int pt = hudPointMember(i);
+        const float v = foit_->memberStun(i, pt), mx = foit_->memberStunMax(i, pt);
+        negative = v < 0.0f;
+        frac = std::clamp(std::fabs(v) / mx, 0.0f, 1.0f);
+    }
+    if (hudDemo_) {   // ZDROID_PLAY_HUDDEMO: P1 part way, P2 full
+        frac = i == 0 ? 0.55f : 1.0f;
+        negative = false;
+    }
+}
+
+// The gauge is an animation whose time is the value (like the super rings): "P?_Stun_Anim_On" shrinks the cover over the gauge art from the full
+// width to nothing in 1000 ticks, so the tick is floor(fraction * 1000), at least 1; "P?_Stun_Anim_Off" is the same run backwards and takes over
+// while TOTALSTUN is negative.  A full gauge that is not negative also plays P?_Stun_Glow_On (the shimmer) until it drops, then _Glow_Off.
+void PlayScreen::hudStunTick() {
+    if (!hudAnimView_) return;
+    for (int i = 0; i < 2; ++i) {
+        float frac = 0.0f;
+        bool neg = false;
+        hudStun(i, frac, neg);
+        const std::string side = i == 0 ? "P1_" : "P2_";
+        const std::string on = side + "Stun_Anim_On", off = side + "Stun_Anim_Off";
+        if (!hudStunInit_[i] || neg != hudStunNeg_[i]) {
+            hudAnim_.stop(neg ? on : off);
+            hudStunNeg_[i] = neg;
+            hudStunInit_[i] = true;
+        }
+        hudAnim_.seek(neg ? off : on, std::max(1, static_cast<int>(frac * 1000.0f)));
+        const bool glow = frac >= 1.0f && !neg;
+        if (glow != hudGlow_[i]) {
+            hudGlow_[i] = glow;
+            if (glow) {
+                hudAnim_.stop(side + "Stun_Glow_Off");
+                hudAnim_.play(side + "Stun_Glow_On");
+            } else {
+                hudAnim_.stop(side + "Stun_Glow_On");
+                hudAnim_.play(side + "Stun_Glow_Off");
+            }
+        }
     }
 }
 
@@ -250,6 +300,7 @@ void PlayScreen::hudTick() {
         }
     }
     hudSeekRings();
+    hudStunTick();
     hudAnim_.tick();
 }
 
@@ -449,7 +500,7 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
         const std::string suf = nm.substr(3);
         const std::string pk = key[p];
 
-        if (suf == "Hammer" || suf == "F1_bloodbar2" || suf == "F1_HealthDivide" || suf == "Gauge" || suf == "Stun_Glow" || suf == "Black_Cover") {
+        if (suf == "Hammer" || suf == "F1_bloodbar2" || suf == "F1_HealthDivide" || suf == "Black_Cover") {
             st.hide = true;
             return;
         }

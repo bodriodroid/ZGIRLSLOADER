@@ -131,6 +131,12 @@ public:
     int pointIndex(int side) const;                     // the member that is on screen (the one the pad drives)
     float memberLife(int side, int idx) const;          // 0..1 of that member's own full life
     float memberRedLife(int side, int idx) const;       // recoverable (red) life, same scale
+    // The stun (dizzy) gauge.  TOTALSTUN (slot 38) is what the character scripts add the hit's STUNDAMAGE to; it goes negative once the
+    // fighter has been dizzied.  The gauge is full at the value the character's own definition gives that slot (240 for the whole shipped
+    // cast: the scripts compare against it), and the HUD shows |stun| / that.  Nothing accumulates without the player's _dizzy_values.ini
+    // (FoitDuelConfig::dizzyText): the engine hands out no stun for a hit strength the table has no number for.
+    float memberStun(int side, int idx) const;          // signed TOTALSTUN
+    float memberStunMax(int side, int idx) const;       // the gauge's full value (> 0)
     int memberCharId(int side, int idx) const { return mem_[side & 1][idx]->charId; }
 
     // ---- rendering

@@ -9,7 +9,7 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 | Arcade, Versus local, Quick Match, Story, Tutorial, Trials, Desafíos, Galería, Movelists, Opciones, Controles | sí | ✔ / ◐ (según las filas de la tabla de acciones de `menu.cpp`) |
 | Menú de pausa por modo (`pausemenu*.ini`, `pausemenutr`, `pausemenuvs`, variantes `_trial`) | uno por modo | ◐ un solo menú de pausa propio |
 | Opciones de entrenamiento (`trainingopt.ini`, `trainingoptInGame.ini`): hitboxes, entradas, bloqueo/tech/contra-golpe del maniquí, undizzy, hambre, barra de aturdimiento, macros, atajos | amplio | ◐ página «Training Options...» (maniquí quieto/agachado/salta/bloquea, dificultad CPU, super llena, historial de entradas, hitboxes); ✘ tech/contra-golpe, regeneración de vida, hambre/munición, macros, atajos |
-| Barra de aturdimiento (Stun bar) en el HUD | sí | ✘ |
+| Barra de Drama / aturdimiento (Stun bar) en el HUD | sí | ✔ (animación del HUD del juego; tabla de `_dizzy_values.ini` o 15/20/30; ✘ solo llena desde la etapa 3 del combo) |
 | Replays (`/Replays/round_%04d.rnd`, Replay Theater) | grabar y reproducir | ✔ local (Extras → Replays; no lee ni escribe los archivos del exe; falta: velocidad, compartir, grabar Arcade/Survival) |
 | Equipos guardados (`OPT_STR_SAVEDTEAM_*`) | sí | ✘ |
 | Voces por personaje (`OPT_STR_CHARVOICE_*`, `voiceSettings*.ini`) | sí | ✘ |
@@ -22,4 +22,4 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 
 Notas:
 - Los inventarios por función (qué hace cada función del exe, por carpetas) están en el `.zip` privado que se entregó aparte; esta tabla sale de ahí.
-- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento (hecho en parte) → replays locales (hecho) → barra de aturdimiento (necesita `_dizzy_values.ini`, que no viene en los datos locales: no se puede comprobar aquí) → equipos guardados → voces por personaje.
+- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento (hecho en parte) → replays locales (hecho) → barra de aturdimiento (hecho) → equipos guardados → voces por personaje.

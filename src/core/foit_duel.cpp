@@ -14,6 +14,7 @@ constexpr int kSlotPlayerNum = 25;
 constexpr int kSlotTeamPos = 26, kSlotIsPoint = 27, kSlotAssistOk = 28;
 constexpr int kSlotFacing = 56;
 constexpr int kSlotHitStun = 53;
+constexpr int kSlotTotalStun = 38;
 constexpr int kSlotLife = 64;
 constexpr int kSlotRedLife = 65;
 constexpr int kSlotSuperBar = 66, kSlotSuperFlash = 71, kSlotSuperShadows = 72;
@@ -108,6 +109,15 @@ float FoitDuel::memberRedLife(int side, int idx) const {
     return std::clamp(mem_[sd][idx]->slots[kSlotRedLife] / maxLife_[sd][idx], 0.0f, 1.0f);
 }
 
+float FoitDuel::memberStun(int side, int idx) const { return mem_[side & 1][idx]->slots[kSlotTotalStun]; }
+
+float FoitDuel::memberStunMax(int side, int idx) const {
+    const foit::Object* def = mem_[side & 1][idx]->def;
+    float f = 0.0f;
+    if (def && def->slotDefaultsValid) std::memcpy(&f, &def->slotDefaults[kSlotTotalStun], sizeof f);
+    return f > 0.0f ? f : 240.0f;
+}
+
 bool FoitDuel::init(const FoitDuelConfig& cfg) {
     ready_ = false;
     if (!cfg.ch[0] || !cfg.ch[1]) return false;
@@ -118,7 +128,9 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
     w_.leftWall = -cfg_.stageHalf;
     w_.rightWall = cfg_.stageHalf;
     w_.floorY = 0;
-    if (!cfg_.dizzyText.empty()) rt::parseStrengthTable(cfg_.dizzyText, w_.strengthTable);
+    // the stun ("Drama") table: the player's _dizzy_values.ini when there is one, else the numbers the game's own Undizzy lesson states
+    // (Undizzy_Exp05: light 15, medium 20, heavy 30; a special always counts as medium, blockbusters add nothing)
+    rt::parseStrengthTable(cfg_.dizzyText.empty() ? std::string("Light 15\nMedium 20\nHeavy 30\n") : cfg_.dizzyText, w_.strengthTable);
     teams_ = false;
     for (int sd = 0; sd < 2; ++sd) {
         n_[sd] = 1 + (cfg_.mate[sd][0] ? 1 : 0) + (cfg_.mate[sd][0] && cfg_.mate[sd][1] ? 1 : 0);   // a gap (3rd without 2nd) is ignored
@@ -151,6 +163,9 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
             if (st < 0) st = rt::findState(*o.def, "Stand");
             rt::enterState(o, w_, st < 0 ? 0 : st);
             maxLife_[sd][k] = std::max(1.0f, o.life());
+            // the character data's TOTALSTUN default is the *full* mark of the Drama gauge (240), not where a fighter starts: a fight begins with an
+            // empty gauge ("their Drama gauge will start to build up" - Undizzy_Exp01), and a combo that starts at 240 would count as started at max
+            o.slots[kSlotTotalStun] = 0.0f;
             const float frac = std::clamp(cfg_.startLife[sd][k], 0.01f, 4.0f);
             // above 1: more life than the character normally has (the exe raises that fighter's maximum too: its bar starts full)
             if (frac > 1.0f) maxLife_[sd][k] *= frac;
