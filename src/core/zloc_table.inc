@@ -167,6 +167,15 @@
 {"Your data has no sprite for this character.", "No hay sprite de este personaje en tus datos."},
 {"Colour saved: ", "Color guardado: "},
 {"Colour deleted.", "Color borrado."},
+{"A saved team loads on the first pick of a player.", "Un equipo guardado se carga en la primera elección del jugador."},
+{"Nothing saved in Macro %d for a team of %d.", "No hay nada guardado en Macro %d para un equipo de %d."},
+{"Load failed; the team in Macro %d cannot be used.", "No se pudo cargar; el equipo de Macro %d no se puede usar."},
+{"Team loaded from Macro %d.", "Equipo cargado de Macro %d."},
+{"Move onto the last fighter of the team, then save.", "Ponte sobre el último luchador del equipo y guarda."},
+{"Save failed; the team string '%s' is invalid.", "No se pudo guardar; el texto del equipo '%s' no es válido."},
+// app/menu_scene.cpp
+{"T: saved teams", "T: equipos guardados"},
+{"T: load / save   Back: close", "T: cargar / guardar   Atrás: cerrar"},
 // app/mods_screen.cpp
 {"RELOADED: THE DATA WAS READ AGAIN", "RECARGADO: SE LEYERON LOS DATOS DE NUEVO"},
 {"THE MODS FOLDER IS NOT WRITABLE", "NO SE PUEDE ESCRIBIR EN LA CARPETA DE MODS"},

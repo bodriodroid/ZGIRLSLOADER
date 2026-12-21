@@ -122,8 +122,12 @@ public:
     // introspection (tests / smoke)
     int cursor() const { return cur_; }
     bool pickName(const std::string& name);   // cursor onto that character (smoke runs / tests); false = it has no usable cell
+    // Presses "confirm" on the fighter under the cursor at the next update() (a saved team that was just loaded): the stage step follows, or the pick
+    // is returned when this pass has no stage step.  Ignored outside the fighter step.
+    void autoConfirm() { autoConfirm_ = true; }
     std::string cursorName() const;
     bool cursorLocked() const;
+    bool canPick(const std::string& name) const;   // the character has a usable cell and is not locked (a saved team checks its fighters with this)
     int enabledCount() const;
     Step step() const { return step_; }
     bool story() const { return story_; }
@@ -181,6 +185,7 @@ private:
     std::map<std::string, std::vector<PaletteChoice>> pals_;
     int palIdx_ = 0;           // colour of the character under the cursor (reset when the cursor moves)
     int holdMs_ = -1;          // when the press on the standing character began (-1 = none); held kHoldMs without moving = the colour editor
+    bool autoConfirm_ = false;
     bool holdFired_ = false;   // the hold already opened the editor (the release that follows is not a tap)
     static constexpr int kHoldMs = 450;
     Rect spriteHit_{0, 0, 0, 0};   // where the standing character was drawn last frame (logical pixels): a tap there changes colour

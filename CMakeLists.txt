@@ -99,6 +99,7 @@ add_library(zengine_core STATIC
   src/core/modcheck.cpp
   src/core/ramprobe.cpp
   src/core/savini.cpp
+  src/core/saved_teams.cpp
   src/core/music_lib.cpp
   src/core/fight_script.cpp
   src/core/hud_portrait.cpp

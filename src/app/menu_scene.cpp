@@ -15,6 +15,7 @@
 #include "app_version.h"
 #include "menu.h"
 #include "zloc.h"
+#include "zd_features.h"
 #include "menu_list_anim.h"
 #include "movelist_dialog.h"
 #ifdef ZDROID_OTTERUI
@@ -553,6 +554,7 @@ void MenuScreen::drawScene(Ui& ui, SDL_Renderer* r) {
     if (inMenu) playCues(aMenu_.player());
     if (state_ == State::CharSelect) {
         charSel_.draw(gfx_, loc_, langCode_, timeMs_, "Main.gbs");
+        sceneEntourage();
     } else if (state_ == State::Title) {
         sceneTitle();
     } else {
@@ -989,6 +991,45 @@ bool MenuScreen::useDialog() {
         dlg_.open(t, true);
     }
     return true;
+}
+
+// The saved-team ("Entourage") chip, its Macro 1 / Macro 2 prompt and the last answer, over the character select.
+void MenuScreen::sceneEntourage() {
+    const GbsFont* f = gfx_.fontNamed("Dialogue Text");
+    if (!f) return;
+    auto pill = [&](const Rect& r, float pad, uint8_t a) {   // logical -> canvas pixels (the canvas is twice as big)
+        const float x = static_cast<float>(r.x) * 2, y = static_cast<float>(r.y) * 2, w = static_cast<float>(r.w) * 2, h = static_cast<float>(r.h) * 2;
+        gfx_.fillRect(x - pad - 3, y - pad - 3, w + 2 * pad + 6, h + 2 * pad + 6, Col{196, 150, 110, a});
+        gfx_.fillRect(x - pad, y - pad, w + 2 * pad, h + 2 * pad, Col{24, 16, 18, static_cast<uint8_t>(a > 20 ? a - 15 : a)});
+    };
+    auto text = [&](const std::string& s, const Rect& r, Col c, float scale) {
+        gfx_.drawLabelText(*f, s, static_cast<float>(r.x) * 2, static_cast<float>(r.y) * 2, static_cast<float>(r.w) * 2, static_cast<float>(r.h) * 2, 1, true, c, scale, 1.0f);
+    };
+    const bool fighter = kFightEnabled && !csStory_ && charSel_.step() == CharSelect::Step::Fighter;
+    if (fighter && entPrompt_ == 0) {
+        const Rect chip = entChipRect();
+        pill(chip, 0, 215);
+        text(zloc::tr("T: saved teams", "T: equipos guardados"), chip, kWarm, 0.55f);
+    }
+    if (fighter && entPrompt_ != 0) {
+        const Rect panel{110, 258, 420, 92};
+        gfx_.fillRect(0, 0, kCanvasW, kCanvasH, Col{0, 0, 0, 110});
+        pill(panel, 0, 245);
+        text(loc_.trOr(entPrompt_ == 1 ? "PressMacroLoadEntourage" : "PressMacroSaveEntourage",
+                       entPrompt_ == 1 ? "Press Macro 1 or 2 to load Entourage" : "Press Macro 1 or 2 to save Entourage"),
+             Rect{panel.x, panel.y + 6, panel.w, 26}, kWhite, 0.7f);
+        for (int m = 1; m <= 2; ++m) {
+            const Rect b = entMacroRect(m);
+            pill(b, 0, 235);
+            text(std::string("Macro ") + std::to_string(m) + "  (" + std::to_string(m) + ")", b, kWarm, 0.55f);
+        }
+        text(zloc::tr("T: load / save   Back: close", "T: cargar / guardar   Atrás: cerrar"), Rect{panel.x, panel.y + 68, panel.w, 20}, kGrey, 0.5f);
+    }
+    if (entMsgMs_ > 0 && !entMsg_.empty()) {
+        const Rect m{110, 224, 420, 26};
+        pill(m, 0, 235);
+        text(entMsg_, m, kWhite, 0.65f);
+    }
 }
 
 void MenuScreen::sceneModals(Ui& ui) {

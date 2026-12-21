@@ -733,3 +733,9 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - La tabla de golpes es la de tu `characters/_dizzy_values.ini` si existe (formato del exe: `Light 15 Medium 20 Heavy 30`); si no, esos mismos 15/20/30.
 - Pendiente: el juego no empieza a llenarla hasta la etapa 3 del combo (IPS); aún se llena desde el primer golpe.
 
+## 0.0.0.8-Dev (en curso) - Equipos guardados («Entourage»)
+- En el selector de personaje (paso de luchador, no en Historia) **T** (o el botón Select del mando, o tocar la etiqueta «T: equipos guardados» abajo a la derecha) abre el aviso del propio juego «Pulsa Macro 1 o 2 para cargar equipo»; **T** otra vez pasa a «… para guardar equipo»; **Atrás** lo cierra. **Macro 1 / Macro 2** = tecla `1` / `2`, mando X / Y, o tocar el botón.
+- Son los seis huecos del exe (`OPT_STR_SAVEDTEAM_ONE … SIX`): tamaño de equipo (1, 2, 3 luchadores) × Macro 1/2. Se guardan en tu `.savini`, sección `[options]`, con una línea legible: `T1 annie/1p blackdahlia/1p eliza/1p` (luchador/colores; los colores de `mods/pal` o favoritos se guardan por su etiqueta y, si ya no existen, vuelven al color 1).
+- **Guardar**: sitúate sobre el último luchador del equipo (con su color elegido) y guarda; avisa con el texto del juego «¡Equipo guardado en Macro N!». **Cargar**: en la primera elección del jugador, con el tamaño ya elegido; el cursor salta al primer luchador, sigue el paso de escenario (jugador 1) y los demás entran solos. Si algún luchador ya no existe, está bloqueado o el hueco está vacío, lo dice y no cambia nada.
+- Nota honesta: el formato exacto del texto que escribe el exe no está en los datos locales; este es propio, en el mismo sitio y con la misma lógica de seis huecos. La asistencia (assist) por luchador sigue sin existir en el cargador, así que no se guarda.
+

@@ -367,6 +367,12 @@ bool CharSelect::stepPalette(int dir) {
 }
 bool CharSelect::cursorLocked() const { return lockedAt(cur_); }
 
+bool CharSelect::canPick(const std::string& name) const {
+    for (int c = 0; c < kCells; ++c)
+        if (cellOk(c) && nameAt(c) == name) return !lockedAt(c);
+    return false;
+}
+
 bool CharSelect::pickName(const std::string& name) {
     for (int c = 0; c < kCells; ++c)
         if (cellOk(c) && nameAt(c) == name) {
@@ -724,8 +730,19 @@ Rect CharSelect::cellRect(int cell) const {
                 static_cast<int>(std::lround(stepX_ * kScale)), static_cast<int>(std::lround(stepY_ * kScale))};
 }
 
-CharSelect::Out CharSelect::update(const Input& in, int nowMs) {
+CharSelect::Out CharSelect::update(const Input& inRaw, int nowMs) {
     Out o;
+    Input forced;   // a loaded team presses "confirm" on its first fighter for the player
+    const Input* inp = &inRaw;
+    if (autoConfirm_) {
+        autoConfirm_ = false;
+        if (ready_ && step_ == Step::Fighter) {
+            forced = inRaw;
+            forced.enter = true;
+            inp = &forced;
+        }
+    }
+    const Input& in = *inp;
     if (!ready_) {
         if (in.back || in.enter || in.released) o.kind = Out::Kind::Back;
         return o;

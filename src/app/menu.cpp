@@ -27,6 +27,7 @@
 #include "boot_splash.h"
 #include "dev_options.h"
 #include "pc_input.h"
+#include "saved_teams.h"
 #include "savini.h"
 #include "zg_progress.h"
 
@@ -823,8 +824,141 @@ void MenuScreen::resetTeams() {
         team_[i].clear();
         teamPal_[i].clear();
         teamWant_[i] = 1;
+        entLoad_[i].clear();
     }
     partnerPass_ = false;
+    entPrompt_ = 0;
+}
+
+// ---------------------------------------------------------------------------------------- saved teams ("Entourage")
+
+// where the touch targets are drawn (logical pixels, the same space as the selector's own hit tests)
+Rect MenuScreen::entChipRect() { return Rect{398, 326, 234, 26}; }
+Rect MenuScreen::entMacroRect(int macro) { return macro == 1 ? Rect{212, 296, 100, 26} : Rect{328, 296, 100, 26}; }
+
+namespace {
+bool tappedIn(const Input& in, const Rect& r) { return in.released && r.contains(in.mx, in.my) && r.contains(in.pmx, in.pmy); }
+}  // namespace
+
+std::string MenuScreen::labelOfPath(const std::string& name, const std::string& path) const {
+    const auto it = palChoices_.find(name);
+    if (it != palChoices_.end())
+        for (const CharSelect::PaletteChoice& c : it->second)
+            if (c.path == path) return c.label;
+    return std::string();
+}
+
+bool MenuScreen::entourageInput(const Input& in) {
+    const bool selEdge = in.gpSelect && !entPrevSel_, xEdge = in.gpX && !entPrevX_, yEdge = in.gpY && !entPrevY_;
+    entPrevSel_ = in.gpSelect;
+    entPrevX_ = in.gpX;
+    entPrevY_ = in.gpY;
+    if (!kFightEnabled || csStory_ || charSel_.step() != CharSelect::Step::Fighter) {
+        entPrompt_ = 0;
+        return false;
+    }
+    const bool toggle = in.text == "t" || in.text == "T" || selEdge || tappedIn(in, MenuScreen::entChipRect());
+    if (entPrompt_ == 0) {
+        if (!toggle) return false;
+        entPrompt_ = 1;
+        sfx(sfxMove_);
+        return true;
+    }
+    int macro = 0;
+    if (in.text == "1" || xEdge || tappedIn(in, MenuScreen::entMacroRect(1))) macro = 1;
+    else if (in.text == "2" || yEdge || tappedIn(in, MenuScreen::entMacroRect(2))) macro = 2;
+    if (macro) {
+        if (entPrompt_ == 1) entourageLoad(macro);
+        else entourageSave(macro);
+    } else if (toggle) {
+        entPrompt_ = entPrompt_ == 1 ? 2 : 0;   // load -> save -> off
+        sfx(sfxMove_);
+    } else if (in.back) {
+        entPrompt_ = 0;
+        sfx(sfxBack_);
+    }
+    return true;
+}
+
+void MenuScreen::entourageLoad(int macro) {
+    const int sd = pickingP2_ ? 1 : 0;
+    char buf[200];
+    if (partnerPass_) {   // a team replaces the picks from the start: it can only be loaded on a player's first pick
+        entourageNote(zloc::tr("A saved team loads on the first pick of a player.", "Un equipo guardado se carga en la primera elección del jugador."));
+        sfx(sfxNope_);
+        return;
+    }
+    const int size = charSel_.teamSize();
+    const int slot = savedteams::slotFor(size, macro);
+    const std::string text = savedteams::load(slot);
+    if (text.empty()) {
+        std::snprintf(buf, sizeof buf, zloc::tr("Nothing saved in Macro %d for a team of %d.", "No hay nada guardado en Macro %d para un equipo de %d."), macro, size);
+        entourageNote(buf);
+        sfx(sfxNope_);
+        return;
+    }
+    std::vector<savedteams::Member> team;
+    std::vector<LoadedMember> mem;
+    bool ok = savedteams::parse(text, team) && static_cast<int>(team.size()) == size;
+    int firstPal = 0;
+    if (ok) {
+        for (size_t i = 0; i < team.size() && ok; ++i) {
+            ok = charSel_.canPick(team[i].name);   // a mod that was removed, a locked fighter
+            LoadedMember m;
+            m.name = team[i].name;
+            const auto it = palChoices_.find(m.name);
+            if (it != palChoices_.end())
+                for (size_t k = 0; k < it->second.size(); ++k)
+                    if (it->second[k].label == team[i].label) {
+                        m.pal = it->second[k].path;
+                        if (i == 0) firstPal = static_cast<int>(k);
+                    }
+            mem.push_back(std::move(m));
+        }
+    }
+    if (!ok) {
+        std::snprintf(buf, sizeof buf, zloc::tr("Load failed; the team in Macro %d cannot be used.", "No se pudo cargar; el equipo de Macro %d no se puede usar."), macro);
+        std::printf("[entourage] load failed; string in slot %d is invalid: %s\n", slot, text.c_str());
+        entourageNote(buf);
+        sfx(sfxNope_);
+        return;
+    }
+    std::printf("[entourage] loaded slot %d (Macro %d, team of %d): %s\n", slot, macro, size, text.c_str());
+    entLoad_[sd] = std::move(mem);
+    entPrompt_ = 0;
+    charSel_.pickName(entLoad_[sd][0].name);
+    charSel_.setPaletteIndex(firstPal);
+    charSel_.autoConfirm();   // the stage step (player 1) or the end of the pick (player 2) follows
+    sfx(sfxEnter_);
+    std::snprintf(buf, sizeof buf, zloc::tr("Team loaded from Macro %d.", "Equipo cargado de Macro %d."), macro);
+    entourageNote(buf);
+}
+
+void MenuScreen::entourageSave(int macro) {
+    const int sd = pickingP2_ ? 1 : 0;
+    char buf[200];
+    const int size = partnerPass_ ? teamWant_[sd] : charSel_.teamSize();
+    const std::string cname = charSel_.cursorName();
+    const bool dupe = std::find(team_[sd].begin(), team_[sd].end(), cname) != team_[sd].end();
+    if (static_cast<int>(team_[sd].size()) + 1 != size || cname.empty() || cname == "random" || charSel_.cursorLocked() || dupe) {
+        entourageNote(zloc::tr("Move onto the last fighter of the team, then save.", "Ponte sobre el último luchador del equipo y guarda."));
+        sfx(sfxNope_);
+        return;
+    }
+    std::vector<savedteams::Member> team;
+    for (size_t i = 0; i < team_[sd].size(); ++i) team.push_back({team_[sd][i], labelOfPath(team_[sd][i], teamPal_[sd][i])});
+    team.push_back({cname, charSel_.paletteLabel()});
+    const std::string text = savedteams::format(sd, team);
+    if (text.empty() || !savedteams::store(savedteams::slotFor(size, macro), text)) {
+        std::snprintf(buf, sizeof buf, zloc::tr("Save failed; the team string '%s' is invalid.", "No se pudo guardar; el texto del equipo '%s' no es válido."), text.c_str());
+        entourageNote(buf);
+        sfx(sfxNope_);
+        return;
+    }
+    std::printf("[entourage] saved slot %d (Macro %d, team of %d): %s\n", savedteams::slotFor(size, macro), macro, size, text.c_str());
+    entPrompt_ = 0;
+    sfx(sfxEnter_);
+    entourageNote(loc_.trOr(macro == 1 ? "EntourageSavedSlot1" : "EntourageSavedSlot2", macro == 1 ? "Entourage saved to Macro 1!" : "Entourage saved to Macro 2!"));
 }
 
 bool MenuScreen::showCharSelect(bool story, int firstStep) {
@@ -1152,6 +1286,11 @@ bool MenuScreen::onBack() {
         return true;
     }
     if (state_ == State::CharSelect) {
+        if (entPrompt_ != 0) {   // back closes the saved-team prompt first
+            entPrompt_ = 0;
+            sfx(sfxBack_);
+            return true;
+        }
         state_ = State::Menu;
         sfx(sfxBack_);
         return true;
@@ -1366,7 +1505,11 @@ Result MenuScreen::handleInput(Ui& ui) {
 
     // ---- character select
     if (state_ == State::CharSelect) {
-        const CharSelect::Out o = charSel_.update(in, timeMs_);
+        Input blank;   // the saved-team prompt owns the keys while it is up: the selector only keeps its clock running
+        blank.mx = in.mx, blank.my = in.my, blank.pmx = in.pmx, blank.pmy = in.pmy, blank.touchPointer = in.touchPointer;
+        const bool entOwns = entourageInput(in);
+        const CharSelect::Out o = charSel_.update(entOwns ? blank : in, timeMs_);
+        if (charSel_.step() == CharSelect::Step::Fighter && o.kind != CharSelect::Out::Kind::Confirm) entLoad_[0].clear(), entLoad_[1].clear();   // the loaded team did not go on to the stage: it is not wanted any more
         if (audio_ && gd_) {   // the sounds the screen's own animations cross (CharSelectSnd_*, stage arrows ...)
             for (const auto& snd : charSel_.takeSounds()) {
                 auto it = sfxByName_.find(snd.first);
@@ -1437,6 +1580,14 @@ Result MenuScreen::handleInput(Ui& ui) {
                     if (team_[sd].size() == 1) {   // the first pick of this pass carries the size and (player 1's) stage
                         teamWant_[sd] = std::clamp(o.teamSize, 1, 3);
                         if (!pickingP2_) pickStage_ = o.stage;
+                    }
+                    if (team_[sd].size() == 1 && !entLoad_[sd].empty()) {   // a loaded team: its other fighters join now (when the size and the first fighter still match)
+                        if (entLoad_[sd][0].name == name && static_cast<int>(entLoad_[sd].size()) == teamWant_[sd])
+                            for (size_t k = 1; k < entLoad_[sd].size(); ++k) {
+                                team_[sd].push_back(entLoad_[sd][k].name);
+                                teamPal_[sd].push_back(entLoad_[sd][k].pal);
+                            }
+                        entLoad_[sd].clear();
                     }
                     if (static_cast<int>(team_[sd].size()) < teamWant_[sd]) {   // more fighters to pick: the same selector again, fighter step only
                         partnerPass_ = true;
@@ -2051,6 +2202,7 @@ Result MenuScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
     timeMs_ += dtMs;
     frameDt_ = dtMs;
     if (toastMs_ > 0) toastMs_ -= dtMs;
+    if (entMsgMs_ > 0) entMsgMs_ -= dtMs;
     if (stack_.empty()) stack_.push_back(makeRoot());
     const State st0 = state_;
     const size_t depth0 = stack_.size();
@@ -2075,6 +2227,7 @@ Result MenuScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
             else if (key == "left") kin.left = true;
             else if (key == "right") kin.right = true;
             else if (key == "enter") kin.enter = true;
+            else if (key.rfind("text=", 0) == 0) kin.text = key.substr(5);   // a typed character ("t" opens the saved teams, "1" / "2" are Macro 1 / 2)
             else if (key == "back") onBack();
         }
     }

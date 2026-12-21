@@ -352,6 +352,23 @@ private:
     int teamWant_[2] = {1, 1};
     bool partnerPass_ = false;
     std::map<std::string, std::vector<CharSelect::PaletteChoice>> palChoices_;   // what the selector offers per character
+    // ---- saved teams (the game's "Entourage"): T opens "Press Macro 1 or 2 to load", T again "... to save"; Macro 1 / 2 = key 1 / 2, pad X / Y, or a tap
+    struct LoadedMember {
+        std::string name, pal;   // pal = the real path of the colours ("" = the default ones)
+    };
+    std::vector<LoadedMember> entLoad_[2];   // a team just loaded for a side: its first fighter is confirmed for the player, the rest join when it is
+    int entPrompt_ = 0;                      // 0 = none, 1 = load, 2 = save
+    std::string entMsg_;
+    int entMsgMs_ = 0;
+    bool entPrevSel_ = false, entPrevX_ = false, entPrevY_ = false;   // pad edges
+    bool entourageInput(const Input& in);    // true = the prompt owns this frame's input
+    void entourageLoad(int macro);
+    void entourageSave(int macro);
+    void entourageNote(const std::string& m) { entMsg_ = m; entMsgMs_ = 2800; }
+    std::string labelOfPath(const std::string& name, const std::string& path) const;
+    void sceneEntourage();
+    static Rect entChipRect();            // the "saved teams" chip of the fighter step (logical pixels)
+    static Rect entMacroRect(int macro);  // the Macro 1 / Macro 2 buttons of the prompt
     // ---- the player's own colours (hold the character in the selector): favourites live in <prefs>/favcolours, not in the mod folders
     ColourEditor colourEd_;
     coledit::Favourites favs_;

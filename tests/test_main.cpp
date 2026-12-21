@@ -61,6 +61,7 @@
 #include "steam_dl.h"
 #include "steam_proc.h"
 #include "spr_tiles.h"
+#include "saved_teams.h"
 #include "savini.h"
 #include "steam_task.h"
 #include "story.h"
@@ -3323,6 +3324,47 @@ static void testSurvivalClosing() {
 
 // Local replays: the set-up text, the packed inputs and the file names (core/replay.h)
 // mods/LangZLoader: the loader's own text in the player's language (zloc.h)
+static void testSavedTeams() {
+    using namespace savedteams;
+    CHECK(slotFor(1, 1) == 0 && slotFor(1, 2) == 1 && slotFor(2, 1) == 2 && slotFor(3, 2) == 5);
+    CHECK(slotFor(0, 1) == -1 && slotFor(4, 1) == -1 && slotFor(2, 3) == -1 && slotFor(2, 0) == -1);
+    CHECK(std::string(slotKey(0)) == "OPT_STR_SAVEDTEAM_ONE" && std::string(slotKey(5)) == "OPT_STR_SAVEDTEAM_SIX");
+    CHECK(slotKey(-1) == nullptr && slotKey(6) == nullptr);
+
+    std::vector<Member> t = {{"filia", "1p"}, {"cerebella", "7p"}, {"peacock", "mod:my colours.pal"}};
+    const std::string text = format(0, t);
+    CHECK(text == "T1 filia/1p cerebella/7p peacock/mod:my%20colours.pal");
+    std::vector<Member> back;
+    int pl = -1;
+    CHECK(parse(text, back, &pl) && pl == 0 && back.size() == 3);
+    CHECK(back[2].name == "peacock" && back[2].label == "mod:my colours.pal" && back[1].label == "7p");
+    CHECK(format(1, {{"annie", ""}}) == "T2 annie/");
+    CHECK(parse("T2 annie/", back, &pl) && pl == 1 && back.size() == 1 && back[0].label.empty());
+
+    // what must not be written, and what must not be read
+    CHECK(format(0, {}).empty());
+    CHECK(format(0, {{"a", ""}, {"b", ""}, {"c", ""}, {"d", ""}}).empty());          // four fighters
+    CHECK(format(0, {{"annie", ""}, {"annie", "2p"}}).empty());                        // the same fighter twice
+    CHECK(format(0, {{"random", ""}}).empty() && format(0, {{"Annie", ""}}).empty());  // the dice cell and upper case are not ids
+    const std::vector<Member> keep = back;
+    CHECK(!parse("", back) && !parse("T1", back) && !parse("T3 annie/1p", back) && !parse("annie/1p", back));
+    CHECK(!parse("T1 annie", back) && !parse("T1 annie/%zz", back) && !parse("T1 annie/%4", back) && !parse("T1 annie/1p annie/2p", back));
+    CHECK(!parse("T1 a/1 b/1 c/1 d/1", back) && !parse("T1 random/1p", back));
+    CHECK(back.size() == keep.size() && back[0].name == keep[0].name);                  // a failed read leaves the output alone
+
+    // the six strings live in the save's [options]
+    SavIni& ini = SavIni::shared();
+    ini.setAutosave(false);
+    ini.clear();
+    CHECK(load(0).empty() && load(7).empty());
+    CHECK(store(2, text) && load(2) == text && ini.get("options", "OPT_STR_SAVEDTEAM_THREE") == text);
+    CHECK(!store(2, "garbage") && load(2) == text);   // a bad text does not replace the good one
+    CHECK(!store(6, text) && !store(-1, text));
+    CHECK(store(2, "") && load(2).empty());
+    ini.clear();
+    ini.setAutosave(true);
+}
+
 static void testZloc() {
     std::printf("zloc: LangZLoader translations\n");
     auto S = [](const char* p) { return std::string(p); };
@@ -5731,6 +5773,7 @@ int main() {
     testSurvivalClosing();
     testReplayFormat();
     testZloc();
+    testSavedTeams();
     testSavIni();
     testOddToneRows();
     testLevelParser();
