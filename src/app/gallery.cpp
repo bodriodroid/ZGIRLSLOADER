@@ -7,9 +7,19 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "audio.h"
 #include "dds.h"
+#include "glyph_line.h"
 #include "image_any.h"
 #include "vfs.h"
+
+#ifdef ZDROID_OTTERUI
+#include "otter_list.h"
+#else
+namespace zengine {
+class OtterList {};   // never made without the OtterUI module: the plain list is used
+}
+#endif
 
 namespace zengine {
 namespace gallery {
@@ -59,8 +69,14 @@ bool endsWith(const std::string& s, const std::string& e) { return s.size() >= e
 
 }  // namespace
 
+GalleryScreen::GalleryScreen() = default;
+GalleryScreen::~GalleryScreen() = default;
+
 void GalleryScreen::setGameData(const GameData* gd) {
     gd_ = gd;
+    jukeUi_.reset();
+    jukeUiTried_ = false;
+    uiSfx_.clear();
     scanned_ = false;
     freeAll();
     items_.clear();
@@ -98,6 +114,8 @@ void GalleryScreen::begin(const std::string& lang) {
     juke_ = false;
     jukeIdx_ = -1;
     jukeList_.clear();
+    jukeUi_.reset();
+    jukeUiTried_ = false;
     if (group_ >= static_cast<int>(groups_.size())) group_ = 0;
     bgTried_ = false;
     if (const char* e = std::getenv("ZDROID_GALLERY_JUKE")) {   // smoke tests: open the jukebox (value = row to play)
@@ -322,7 +340,7 @@ GalleryScreen::Tex GalleryScreen::load(SDL_Renderer* r, const std::string& realP
 
 bool GalleryScreen::onBack() {
     if (juke_) {
-        juke_ = false;
+        closeJukebox();
         return true;
     }
     if (view_ >= 0) {
@@ -473,6 +491,8 @@ bool GalleryScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
         ren_ = r;
         gfxAttached_ = false;
         bgTried_ = false;
+        jukeUi_.reset();   // the list's textures belong to the old renderer too
+        jukeUiTried_ = false;
     }
     if (!bgTried_) bindViews(r);
     if (music_) {   // the gallery's theme, or what the jukebox picked
@@ -485,8 +505,8 @@ bool GalleryScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
     drawBackdrop();
     if (juke_) {
         bool leaveJ = false;
-        drawJukebox(ui, r, leaveJ);
-        if (leaveJ) juke_ = false;
+        if (!drawJukeboxList(ui, r, leaveJ, dtMs)) drawJukebox(ui, r, leaveJ);
+        if (leaveJ) closeJukebox();
         return true;
     }
     if (view_ >= 0 && view_ < static_cast<int>(items_.size())) {
@@ -551,6 +571,19 @@ void GalleryScreen::drawGrid(Ui& ui, SDL_Renderer* r, bool& leave) {
         view_ = static_cast<int>(idx);
         fullIdx_ = -1;
     };
+    // the game's help line: "... | Start = BGM".  Start (a pad press also arrives as Enter: it must not open the picture) or M opens "Music Select"
+    const bool startEdge = ui.in.gpStart && !prevStart_;
+    const bool l1Edge = ui.in.gpL1 && !prevL1_, r1Edge = ui.in.gpR1 && !prevR1_;
+    prevStart_ = ui.in.gpStart;
+    prevL1_ = ui.in.gpL1;
+    prevR1_ = ui.in.gpR1;
+    const bool mKey = ui.in.text.find_first_of("mM") != std::string::npos;
+    if (startEdge) ui.in.enter = false;
+    const bool wantMusic = music_ && music_->count() > 0 && (startEdge || mKey);
+    if (!busy) {
+        if (l1Edge && page_ > 0) startPage(group_, page_ - 1, sel_);   // {ghp} Previous Page
+        if ((r1Edge || ui.in.tab) && page_ + 1 < pages) startPage(group_, page_ + 1, sel_);   // {ghk} Next Page
+    }
     if (!busy) {
         if (ui.in.left) {
             if (sel_ % kCols > 0) --sel_;
@@ -695,9 +728,11 @@ void GalleryScreen::drawGrid(Ui& ui, SDL_Renderer* r, bool& leave) {
                                Col{255, 255, 255, 255}, 0.62f, 1.0f);
     }
 
+    if (!gAnim_.running("ArtGallery_In") && pendGroup_ < 0 && !ui.in.touchPointer) drawHelpLine();
+
     // ---- touch controls that the scene does not have
     if (ui.button(5000, Rect{8, 341, 70, 17}, "BACK")) leave = true;
-    if (music_ && music_->count() > 0 && ui.button(5001, Rect{84, 341, 70, 17}, "MUSIC")) openJukebox();
+    if (music_ && music_->count() > 0 && (ui.button(5001, Rect{84, 341, 70, 17}, zloc::tr("MUSIC", "MUSICA")) || wantMusic)) openJukebox();
     if (pages > 1) {
         if (ui.button(5200, Rect{490, 341, 64, 17}, "<", page_ > 0 && !busy)) startPage(group_, page_ - 1, sel_);
         const std::string pg = std::to_string(page_ + 1) + "/" + std::to_string(pages);
@@ -715,7 +750,203 @@ void GalleryScreen::openJukebox() {
     jukeSel_ = jukeTop_ = 0;
     jukeMsg_.clear();
     jukeMsgT_ = 0;
+    jukeSelInit_ = false;
+    jukeUiTried_ = false;
+    prevStart_ = true;   // the Start press that opened the page is still held: it must not close it at once
 }
+
+void GalleryScreen::closeJukebox() {
+    juke_ = false;
+    if (jukeUi_) {
+        jukeUi_->close();
+        jukeUi_.reset();
+    }
+    jukeUiTried_ = false;
+}
+
+// The help line of the game's gallery (loc "HelpTXT_Thumb"): "{ghp} Previous Page | {ghk} Next Page | {glk}{glp} Select | {gmk}{gmp} Back | {srtg} BGM",
+// the tokens drawn as the game's own button icons.  It sits under the ribbon that holds the picture's name.
+void GalleryScreen::drawHelpLine() {
+    const GbsFont* f = gfx_.fontNamed("Online Name");
+    if (!f) return;
+    std::string tpl = loc_.trOr("HelpTXT_Thumb", "{ghp} Previous Page | {ghk} Next Page | {glk}{glp} Select | {gmk}{gmp} Back | {srtg} BGM");
+    if (!(music_ && music_->count() > 0)) {   // no music in the data: no "Start = BGM"
+        const size_t bar = tpl.rfind('|');
+        if (bar != std::string::npos && tpl.find("{srtg}", bar) != std::string::npos) {
+            tpl.resize(bar);
+            while (!tpl.empty() && tpl.back() == ' ') tpl.pop_back();
+        }
+    }
+    const float scale = 0.55f;
+    const float w = glyphLineWidth(gfx_, *f, tpl, scale);
+    drawGlyphLine(gfx_, *f, tpl, 640.0f + w * 0.5f, 664.0f, 26.0f, Col{222, 214, 200, 255}, scale);
+}
+
+#ifdef ZDROID_OTTERUI
+
+bool GalleryScreen::ensureJukeList(SDL_Renderer* r) {
+    if (jukeUi_) return jukeUi_->isOpen();
+    if (jukeUiTried_ || !gd_ || !r) return false;
+    jukeUiTried_ = true;
+    std::unique_ptr<OtterList> l(new OtterList);
+    if (!l->open(gd_->vfs(), r, loc_.trOr("Art Gallery", "Art Gallery"), loc_.trOr("MusicSelect", "Music Select"))) {
+        std::fprintf(stderr, "[gallery] the game's option list is not available (%s): using the plain music list\n", l->error().c_str());
+        return false;
+    }
+    jukeUi_ = std::move(l);
+    return true;
+}
+
+void GalleryScreen::playUiSounds() {
+    Audio* au = music_ ? music_->audio() : nullptr;
+    if (!au || !gd_ || !jukeUi_) return;
+    for (const std::string& nm : jukeUi_->takeSounds()) {
+        auto it = uiSfx_.find(nm);
+        if (it == uiSfx_.end()) it = uiSfx_.emplace(nm, au->loadSfx(gd_->vfs(), nm)).first;
+        if (it->second >= 0) au->playSfx(it->second);
+    }
+}
+
+namespace {
+const char* kindName(MusicEntry::Kind k) {
+    switch (k) {
+        case MusicEntry::Kind::Menu: return "Menu";
+        case MusicEntry::Kind::Select: return "Select";
+        case MusicEntry::Kind::Stage: return "Stage";
+        case MusicEntry::Kind::Cutscene: return "Cutscene";
+        default: return "Other";
+    }
+}
+}  // namespace
+
+// "Music Select": the game's help line for this screen says "Start = BGM" and its executable names a menu page for it (ArtGalleryBGM), so the page
+// is the game's own option list - the MediumOptions view of Options.gbs, the one the Controls screen uses - with one line per theme the data has.
+// Rows: 0 = the gallery's own theme, 1..N = the themes with a file, then "Stop music" and "Back".
+bool GalleryScreen::drawJukeboxList(Ui& ui, SDL_Renderer* r, bool& leave, int dtMs) {
+    if (!music_ || !ensureJukeList(r)) return false;
+    OtterList& L = *jukeUi_;
+    Input& in = ui.in;
+    const MusicLibrary* lib = music_->lib();
+
+    const bool startEdge = in.gpStart && !prevStart_;
+    prevStart_ = in.gpStart;
+    if (startEdge) {   // Start toggles the page, like the key that opened it (and a pad's Start must not also count as Enter)
+        in.enter = false;
+        leave = true;
+        return true;
+    }
+    if (in.text.find_first_of("mM") != std::string::npos) {
+        leave = true;
+        return true;
+    }
+
+    if (jukeList_.empty() && lib) {   // the themes with files first, in the catalogue's order
+        for (int pass = 0; pass < 2; ++pass)
+            for (size_t i = 0; i < lib->entries().size(); ++i)
+                if (lib->entries()[i].present() == (pass == 0)) jukeList_.push_back(static_cast<int>(i));
+    }
+    int nPresent = 0;
+    for (const int i : jukeList_) {
+        const MusicEntry* e = music_->entry(i);
+        if (e && e->present()) ++nPresent;
+    }
+    const int rowStop = nPresent + 1, rowBack = nPresent + 2, nRows = nPresent + 3;
+    auto rowOfPlaying = [&]() {
+        if (jukeIdx_ == -1) return 0;
+        if (jukeIdx_ < 0) return -1;
+        for (int k = 0; k < nPresent; ++k)
+            if (jukeList_[static_cast<size_t>(k)] == jukeIdx_) return k + 1;
+        return -1;
+    };
+    if (!jukeSelInit_) {
+        jukeSelInit_ = true;
+        if (jukePlayOnOpen_ > 0 && nPresent > 0) {   // smoke tests: ZDROID_GALLERY_JUKE=<row>
+            jukeSel_ = std::min(jukePlayOnOpen_, nPresent);
+            playJuke(jukeList_[static_cast<size_t>(jukeSel_ - 1)]);
+            jukePlayOnOpen_ = 0;
+        } else {
+            const int pr = rowOfPlaying();
+            jukeSel_ = pr >= 0 ? pr : (jukeIdx_ == -2 ? rowStop : 0);
+        }
+    }
+
+    auto stepTrack = [&](int dir) {   // previous / next theme with a file, playing it
+        if (nPresent <= 0) return;
+        const int pr = rowOfPlaying();
+        int cur = jukeSel_ >= 1 && jukeSel_ <= nPresent ? jukeSel_ : (pr >= 1 ? pr : (dir > 0 ? 0 : nPresent + 1));
+        cur = ((cur - 1 + dir) % nPresent + nPresent) % nPresent + 1;
+        jukeSel_ = cur;
+        playJuke(jukeList_[static_cast<size_t>(cur - 1)]);
+        L.flashArrow(dir);
+    };
+    auto activate = [&](int row) {
+        if (row == 0) jukeIdx_ = -1;
+        else if (row <= nPresent) playJuke(jukeList_[static_cast<size_t>(row - 1)]);
+        else if (row == rowStop) jukeIdx_ = jukeIdx_ == -2 ? -1 : -2;
+        else leave = true;
+    };
+    jukeSel_ = std::clamp(jukeSel_, 0, nRows - 1);
+    if (in.keyDown) jukeSel_ = (jukeSel_ + 1) % nRows;
+    if (in.keyUp) jukeSel_ = (jukeSel_ + nRows - 1) % nRows;
+    if (in.wheel != 0) {
+        L.scroll(in.wheel > 0 ? -1 : 1);
+        jukeSel_ = std::clamp(L.selected(), 0, nRows - 1);
+    }
+    if (in.left) stepTrack(-1);
+    if (in.right) stepTrack(+1);
+    if (in.enter) activate(jukeSel_);
+    if (in.pressed) {
+        const int hit = L.rowAt(static_cast<float>(in.pmx) * 2.0f, static_cast<float>(in.pmy) * 2.0f);   // the 640 x 360 canvas -> the scene's 1280 x 720
+        if (hit >= 0 && hit < nRows) {
+            jukeSel_ = hit;
+            activate(hit);
+        }
+    }
+
+    using Row = OtterList::Row;
+    std::vector<Row> rows;
+    const int pr = rowOfPlaying();
+    Row g;
+    g.label = zloc::tr("Gallery theme", "Tema de la galería");
+    g.value = pr == 0 ? zloc::tr("Playing", "Sonando") : std::string();
+    rows.push_back(g);
+    for (int k = 0; k < nPresent; ++k) {
+        const MusicEntry* e = music_->entry(jukeList_[static_cast<size_t>(k)]);
+        Row t;
+        t.label = e ? e->title : std::string("?");
+        t.value = pr == k + 1 ? zloc::tr("Playing", "Sonando") : std::string();
+        rows.push_back(t);
+    }
+    Row st;
+    st.kind = Row::Kind::Action;
+    st.label = jukeIdx_ == -2 ? zloc::tr("Play music", "Reanudar música") : zloc::tr("Stop music", "Detener música");
+    rows.push_back(st);
+    Row bk;
+    bk.kind = Row::Kind::Action;
+    bk.label = zloc::tr("Back", "Atrás");
+    rows.push_back(bk);
+    L.setRows(rows);
+    L.setSelected(jukeSel_);
+    L.update(dtMs);
+    L.draw(0, 0, 0.5f);
+
+    const MusicEntry* np = lib ? (jukeIdx_ >= 0 ? music_->entry(jukeIdx_) : (jukeIdx_ == -1 ? music_->entry(lib->gallery()) : nullptr)) : nullptr;
+    const std::string now = np ? zloc::tr("Now playing: ", "Sonando: ") + np->title : (jukeIdx_ == -2 ? zloc::tr("Music stopped", "Música detenida") : std::string("-"));
+    L.drawNote(now, 640, 650, 0xFFFFD060, 0.75f, true);
+    L.drawNote(zloc::tr("UP / DOWN pick   ENTER play   LEFT / RIGHT previous / next   START or ESC back",
+                        "ARRIBA / ABAJO elegir   ENTER reproducir   IZQ / DER anterior / siguiente   START o ESC atrás"),
+               640, 684, 0xFFA8A8A8, 0.65f);
+    playUiSounds();
+    return true;
+}
+
+#else
+
+bool GalleryScreen::ensureJukeList(SDL_Renderer*) { return false; }
+void GalleryScreen::playUiSounds() {}
+bool GalleryScreen::drawJukeboxList(Ui&, SDL_Renderer*, bool&, int) { return false; }
+
+#endif
 
 void GalleryScreen::playJuke(int entry) {
     const MusicEntry* e = music_ ? music_->entry(entry) : nullptr;

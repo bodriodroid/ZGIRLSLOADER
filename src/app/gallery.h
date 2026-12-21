@@ -14,6 +14,8 @@
 #pragma once
 #include <SDL.h>
 
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -29,6 +31,7 @@
 #include "zg_progress.h"
 
 namespace zengine {
+class OtterList;   // the game's own option list (otter_list.h); an incomplete type here, the .cpp includes it
 namespace gallery {
 
 struct Item {
@@ -43,11 +46,14 @@ struct Item {
 
 class GalleryScreen {
 public:
+    GalleryScreen();
+    ~GalleryScreen();
     // Call after every (re)scan of the data folder.
     void setGameData(const GameData* gd);
     void setPrefsDir(const std::string& dir) { prefsDir_ = dir; }
-    // Music: the gallery plays the data's gallery theme (else the menu's), and its MUSIC button opens a jukebox over every
-    // theme the data has (fights, cutscenes, menu ...).
+    // Music: the gallery plays the data's gallery theme (else the menu's).  Start / M (the game's help line says "Start = BGM") opens
+    // "Music Select": the game's own option list (Options.gbs MediumOptions) with a row per theme the data has (fights, cutscenes, menu ...).
+    // When that scene is not mounted a plain hand-drawn list takes its place.
     void setMusic(MusicPlayer* m) { music_ = m; }
     void begin(const std::string& lang);
     // false = leave the gallery (back to the menu).
@@ -73,8 +79,13 @@ private:
     void drawViewer(Ui& ui, SDL_Renderer* r);                   // the game's ArtGallery_Viewer view
     void drawGridPlain(Ui& ui, SDL_Renderer* r, bool& leave);   // fallbacks when ArtGallery.gbs is not mounted
     void drawViewerPlain(Ui& ui, SDL_Renderer* r);
-    void drawJukebox(Ui& ui, SDL_Renderer* r, bool& leave);   // the music selector
+    void drawJukebox(Ui& ui, SDL_Renderer* r, bool& leave);   // the plain music selector (fallback)
+    bool drawJukeboxList(Ui& ui, SDL_Renderer* r, bool& leave, int dtMs);   // "Music Select" in the game's list; false = not available
+    bool ensureJukeList(SDL_Renderer* r);
+    void drawHelpLine();   // HelpTXT_Thumb under the ribbon, with the button icons
+    void playUiSounds();
     void openJukebox();
+    void closeJukebox();
     void playJuke(int entry);
     void bindViews(SDL_Renderer* r);
     void stepAnims(int dtMs);
@@ -96,6 +107,11 @@ private:
     int jukeDragY_ = 0;
     bool jukeDragging_ = false;
     int jukePlayOnOpen_ = 0;         // smoke tests
+    std::unique_ptr<OtterList> jukeUi_;   // the game's list for "Music Select"
+    bool jukeUiTried_ = false;
+    std::map<std::string, int> uiSfx_;    // the list's UI sounds, loaded once (-1 = the file is not there)
+    bool jukeSelInit_ = false;       // the selection of the list was placed on the playing row
+    bool prevStart_ = false, prevL1_ = false, prevR1_ = false;   // pad edges
     std::string prefsDir_, lang_ = "en";
     void emptyNotice(Ui& ui, int y);
     Localization loc_;

@@ -87,7 +87,7 @@ struct OtterList::Impl {
             s.label = byName(clone, "AdvTxt");
         }
         host.setText(s.label, r.label);
-        if (choice) host.setText(s.value, r.value);
+        if (choice) host.setText(s.value, r.value.empty() ? std::string(" ") : r.value);   // an empty text would leave the template's own placeholder showing
         slots.push_back(s);
         return true;
     }
@@ -282,7 +282,7 @@ void OtterList::setRows(const std::vector<Row>& rows) {
     for (Impl::Slot& s : d.slots) {
         const Row& r = d.rows[static_cast<size_t>(s.row)];
         d.host.setText(s.label, r.label);
-        if (s.kind == Row::Kind::Choice) d.host.setText(s.value, r.value);
+        if (s.kind == Row::Kind::Choice) d.host.setText(s.value, r.value.empty() ? std::string(" ") : r.value);
     }
     d.applyStates();
 }
