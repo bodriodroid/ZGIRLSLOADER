@@ -8,5 +8,5 @@ inline constexpr const char* kAppName = "ZGirlsMobile";
 #else
 inline constexpr const char* kAppName = "ZGirlsLoader";
 #endif
-inline constexpr const char* kAppVersion = "0.0.0.8-Dev";   // 1.0.0.0 will be the main release; until then 0.0.0.N-Dev, no dates in the name
+inline constexpr const char* kAppVersion = "0.0.0.9-Dev";   // 1.0.0.0 will be the main release; until then 0.0.0.N-Dev, no dates in the name
 }

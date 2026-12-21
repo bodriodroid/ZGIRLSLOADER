@@ -32,7 +32,7 @@ struct Team {
 
 struct Header {
     int version = kVersion;
-    std::string loader;                 // the build that recorded it ("ZGirlsLoader 0.0.0.8-Dev")
+    std::string loader;                 // the build that recorded it ("ZGirlsLoader 0.0.0.9-Dev")
     std::string stamp;                  // when ("2026-12-19 14:03")
     std::string stage;                  // the level's name
     int roundsToWin = 2;

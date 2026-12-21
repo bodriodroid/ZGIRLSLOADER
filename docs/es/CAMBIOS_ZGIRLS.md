@@ -662,7 +662,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
   `zdroid_pchost_tests` (SDL con el driver de video falso: archivo guardado, hub sin mandos, tamaño de ventana y escala entera aplicados, captura F12 a PNG, contador de FPS).
   **No probado con un mando físico ni en una R36H real** (aquí no hay ninguno): la lectura de mandos y la disposición cruda se comprobaron solo con las reglas y el hub sin dispositivos.
 
-## Build 0.0.0.8-Dev (en curso) - Logos de inicio, pantalla de carga e ícono "Original" (Modo Original)
+## Build 0.0.0.8-Dev - Logos de inicio, pantalla de carga e ícono "Original" (Modo Original)
 
 - **Versión** `0.0.0.8-Dev` (`versionCode 31`). Sigue siendo "medio jugable".
 - **Opciones de desarrollador nuevas** (tabla de `src/core/dev_options.cpp`, también en la página del menú principal):
@@ -681,7 +681,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - **Arreglo en C++** (`src/core/dds.cpp`): en un bloque DXT1 de 3 colores el tercer color es el punto medio `(c0+c1)/2` (antes `(2*c0+c1)/3`, que es el de los bloques de 4 colores).
 - **Verificación**: el Kotlin **no se pudo compilar en la máquina donde se escribió** (la herramienta de compilación fue bloqueada por una comprobación automática y Maven/Gradle no son accesibles), así que el build es la CI (`sdk.yml`, se lanza a mano desde Actions). Primera ejecución completa en verde: pruebas unitarias de `:core` y `:pc` (incluido que el codificador `.dds` de Kotlin escribe los mismos bytes que la referencia en C++), el jar, una comparación contra el decodificador `.dds` del juego (`sdk/tools/crosscheck.py`: dds, convert y fondo de nivel), el APK de Android (debug) y las carpetas portables de Windows y Linux. **Sin probar**: la app de Android y la ventana Swing en un teléfono / pantalla reales (la CI solo las compila). Detalles en `sdk/README.md`.
 
-## 0.0.0.8-Dev (en curso) - Modo Supervivencia (Survival)
+## 0.0.0.8-Dev - Modo Supervivencia (Survival)
 
 - **Qué es**: `ACT_SURVIVAL` ya está implementado en ZGirlsMobile y ZGirlsLoader (Single Player → Survival; si los datos no traen la entrada en `singlePlayer.ini`, el menú propio la añade). 18 peleas seguidas de un solo asalto, leídas de los datos del juego: `arcade/random/survival.ini` → `SurvivalMain.stm` (nodos con `TimelinePos` 1, 20, 30 … 170, jefe rojo en 100 y la última en 180). Si esos archivos faltan se usa una copia del mismo esquema. Código: `src/core/survival.{h,cpp}` (sin SDL, con pruebas) + `Mode::Survival` en `play.cpp`.
 - **Lo que se leyó del exe** (`SkullGirls.exe`, función grande de partida `0x58a190`, solo para estudiar; ver `EXE_RENDER_NOTAS.md`): en este modo la vida de los peleadores del jugador pasa de una pelea a la siguiente (tabla de fracciones de vida por miembro, -1 = llena); la vida y las barras iniciales del rival salen del `.ini` de la pelea (`StartingHealthByPercent 150/100` = 1,5 veces la vida, `StartingMeter 5`); los rivales de `TimelinePos` 100 y 180 llevan los efectos de paleta `Survival_Boss_Red` y `Survival_Boss_Gold`.
@@ -692,7 +692,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - **Verificado**: pruebas nuevas en `zdroid_tests` (plan de 18 peleas con y sin datos, mismos resultados con la misma semilla, vida 1,5 y 5 barras del jefe rojo, `150/100`, bucle del tinte; con datos reales: vida inicial 0,4 y 1,5 en `FoitDuel`) y capturas headless del visor: pelea 1 → 2 con 40 % de vida simulado arrastrado, pelea 10 (Robo-Fortune roja, 5 barras, etiqueta BOSS), pelea 18 (Boss Marie dorada), recorrido completo de 18 peleas hasta los créditos. **Sin probar** con mando en una R36H ni en un teléfono; el escenario sale generado porque aquí no hay `.lvl`.
 - Ayudas de captura (solo pruebas): `ZDROID_PLAY_SURVIVAL=1`, `ZDROID_SURVIVAL_START=N`, `ZDROID_SURVIVAL_FAKECARRY=0.4`, `ZDROID_PLAY_AUTOCONT=1`, `--smoke-secs N`.
 
-## 0.0.0.8-Dev (en curso) - Opciones de entrenamiento (Training Options)
+## 0.0.0.8-Dev - Opciones de entrenamiento (Training Options)
 
 - **Qué es**: en Training, el menú de pausa cambia la fila deshabilitada «Leaderboards» por **«Training Options...»**, que abre una página con el marco de `MediumOptions1P` (el mismo de las opciones del juego, sacado de `Options.gbs`). Filas: **Maniquí** (CPU / quieto / agachado / salta / bloquea de pie / bloquea agachado), **Dificultad de la CPU** (fácil / normal / difícil), **Barra de super** (normal / J1 llena / ambos llenas), **Entradas en pantalla** (historial del J1 en notación numpad con los botones y los frames de cada entrada) y **Cajas de golpe**. Todo se guarda en `[training]` de `savini` y vuelve al abrir el entrenamiento.
 - **Lo que se leyó del exe** (solo para estudiar): las cadenas `OPT_STR_TRAINING_CPU_DIFFICULTY`, `TrainingKeepMeter` y las páginas `trainingopt.ini` / `trainingoptInGame.ini` existen; esos `.ini` no vienen en los datos locales, así que **la página es propia** y solo ofrece lo que se puede hacer con el motor de peleas tal cual.
@@ -701,7 +701,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - **Verificado en capturas sin cabeza** (`--smoke`): con el maniquí quieto la barra de Marie baja (queda roja); con «bloquea (de pie)» queda llena tras ~700 frames con Annie atacando (IA como J1); agachado y salta se ven en pantalla; con el super de ambos lleno salen las 5 barras a los dos lados; el historial muestra `5 / 6 / LP / MP / LK` con sus frames. Pruebas: `ctest -E overlay` 38/38 y `zdroid_tests` 3132 comprobaciones sin fallos (esta parte es de interfaz, no se puede probar sin ventana).
 - Ayudas de captura (solo pruebas): `ZDROID_PLAY_TRAINING=1`, `ZDROID_PLAY_OVERLAY=training`, `ZDROID_TRAIN_DUMMY=0..5`, `ZDROID_TRAIN_METER=0..2`, `ZDROID_TRAIN_INPUTS=0|1`.
 
-## 0.0.0.8-Dev (en curso) - Replays locales (Extras → Replays)
+## 0.0.0.8-Dev - Replays locales (Extras → Replays)
 
 - **Qué se leyó del exe** (solo para estudiar): guarda `/Replays/round_%04d.rnd` junto a `/Replays/round_%04d.ini` (campos `Version`, `Player`, `Fighter`, `P1Name`, `P2Name`), abre la lista con `ACT_LOAD_REPLAY` (Extras) y la carga con el mensaje «Load Which Replay?». Los nombres de archivo se copian; **el contenido es propio** (el loader no lee ni escribe los archivos del exe).
 - **Cómo funciona**: el motor de peleas es determinista (posiciones en punto fijo, semilla fija, sin reloj), así que un replay no guarda la pelea sino lo que la alimentó: la preparación (escenario, rondas, reloj, intro, equipos con luchadores, colores, asistencias, vida y super iniciales) y los botones de los dos jugadores en cada tick.
@@ -715,7 +715,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - **Sin hacer**: avance rápido / cámara lenta, compartir un replay, grabar Arcade / Survival, el orden «Load Which Replay?» por número.
 - Ayudas de captura: `--replay N` (reproduce `round_N`), `--screen replays` (la lista), `ZDROID_PLAY_ROUNDS=n` y `ZDROID_PLAY_TIME=s` (combate corto en `--fight`).
 
-## 0.0.0.8-Dev (en curso) - Traducciones del cargador (`mods/LangZLoader/`)
+## 0.0.0.8-Dev - Traducciones del cargador (`mods/LangZLoader/`)
 
 - **Qué es**: los textos del juego salen de `core/localization/<idioma>_loc.json`, pero todo lo que añade el cargador (Replays, Mods, Controles, Controles táctiles, Combate libre, Training Options, el menú de pausa, las opciones de desarrollador, el aviso...) no está en esos archivos. Ahora tiene los suyos: **`<juego>/mods/LangZLoader/Z_<código>_loc.json`**, con **el mismo formato y la misma convención de `es_loc.json`** del core: un JSON plano `{ "texto en inglés": "traducción" }` (la clave es el texto en inglés tal cual lo escribe el código, igual que `"{1} Art": "{1} Arte"`).
 - **Cadena de búsqueda** (`src/core/zloc.h/.cpp`): `Z_<idioma>_loc.json` → español incluido en el programa (solo con idioma `es`) → `Z_en_loc.json` → el texto en inglés. Un archivo del jugador siempre gana, y una línea que falte (o una cadena añadida en una versión nueva) cae al texto incluido, así que **un archivo editado nunca se sobrescribe ni se queda cojo**.
@@ -726,23 +726,28 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - **Verificado**: `zdroid_tests` 3249 comprobaciones sin fallos (la plantilla se parsea y tiene todas las claves; el archivo del jugador gana; las líneas que faltan caen bien; un idioma `ca` con nombre `Català` y un `Z_xx_loc.json` roto no rompen nada; un puntero devuelto antes de cambiar de idioma sigue siendo válido), `ctest -E overlay` 39/39. Capturas sin cabeza: Controles en español (todo traducido), con un `Z_ca_loc.json` de prueba (solo las líneas traducidas; el resto en inglés) y la fila **Idioma** con «Català» como opción extra; la consola dice `[menu] language en, ... loader text ca`.
 - **Sin hacer**: frases de depuración troceadas (p. ej. las del escenario que falta) se traducen por fragmentos; las pantallas de diagnóstico del visor (Home, Steam) siguen en inglés; un idioma con alfabeto no latino necesita la fuente del juego (`jp` ya cae a inglés sin ella).
 
-## 0.0.0.8-Dev (en curso) - Barra de Drama / aturdimiento (HUD)
+## 0.0.0.8-Dev - Barra de Drama / aturdimiento (HUD)
 - El juego la llama **Drama** (`Undizzy`): la barra negra fina bajo cada barra de salud. Empieza **vacía**, se llena con los golpes que recibe ese personaje (ligero 15, medio 20, fuerte 30; el especial cuenta como medio y el blockbuster no suma; así lo dice la lección «Undizzy» del propio juego), se considera **llena a 240** y puede pasarse de 240 hasta que sale del aturdimiento (los scripts de cada personaje la bajan).
 - El `240` que traen los datos del personaje en `TOTALSTUN` es la marca de «lleno» (el HUD del exe divide `|TOTALSTUN|` entre ese valor), no el valor de arranque: al empezar el combate `TOTALSTUN` vale 0.
 - El HUD (`InGame.gbs`) la pinta como el exe: `P1_/P2_Stun_Anim_On` (cubierta de 216 a 0 en 1000 ticks, tick = `max(1, int(fracción*1000))`), `Stun_Anim_Off` mientras el valor es negativo, y `Stun_Glow_On` (el destello) cuando está llena y no es negativa.
 - La tabla de golpes es la de tu `characters/_dizzy_values.ini` si existe (formato del exe: `Light 15 Medium 20 Heavy 30`); si no, esos mismos 15/20/30.
 - Pendiente: el juego no empieza a llenarla hasta la etapa 3 del combo (IPS); aún se llena desde el primer golpe.
 
-## 0.0.0.8-Dev (en curso) - Equipos guardados («Entourage»)
+## 0.0.0.8-Dev - Equipos guardados («Entourage»)
 - En el selector de personaje (paso de luchador, no en Historia) **T** (o el botón Select del mando, o tocar la etiqueta «T: equipos guardados» abajo a la derecha) abre el aviso del propio juego «Pulsa Macro 1 o 2 para cargar equipo»; **T** otra vez pasa a «… para guardar equipo»; **Atrás** lo cierra. **Macro 1 / Macro 2** = tecla `1` / `2`, mando X / Y, o tocar el botón.
 - Son los seis huecos del exe (`OPT_STR_SAVEDTEAM_ONE … SIX`): tamaño de equipo (1, 2, 3 luchadores) × Macro 1/2. Se guardan en tu `.savini`, sección `[options]`, con una línea legible: `T1 annie/1p blackdahlia/1p eliza/1p` (luchador/colores; los colores de `mods/pal` o favoritos se guardan por su etiqueta y, si ya no existen, vuelven al color 1).
 - **Guardar**: sitúate sobre el último luchador del equipo (con su color elegido) y guarda; avisa con el texto del juego «¡Equipo guardado en Macro N!». **Cargar**: en la primera elección del jugador, con el tamaño ya elegido; el cursor salta al primer luchador, sigue el paso de escenario (jugador 1) y los demás entran solos. Si algún luchador ya no existe, está bloqueado o el hueco está vacío, lo dice y no cambia nada.
 - Nota honesta: el formato exacto del texto que escribe el exe no está en los datos locales; este es propio, en el mismo sitio y con la misma lógica de seis huecos. La asistencia (assist) por luchador sigue sin existir en el cargador, así que no se guarda.
 
-## 0.0.0.8-Dev (en curso) - Selector de música de la Galería de Arte («Music Select»)
+## 0.0.0.8-Dev - Selector de música de la Galería de Arte («Music Select»)
 - La línea de ayuda de la Galería del propio juego (`HelpTXT_Thumb`) termina en «**{srtg} BGM**»: **Start = música**, y el exe tiene una página de menú para ello (`ArtGalleryBGM` → `bgmselect.ini`, título `MusicSelect` = «Music Select»). Antes el cargador tenía un jukebox dibujado a mano con un botón «MUSIC»; ahora **Start (mando) o `M` (teclado)** abre «Music Select» con **la lista real del juego** (la vista `MediumOptions` de `Options.gbs`, la misma de Controles, con su título, sus sonidos y su animación de entrada), y el botón táctil «MUSICA» sigue para el móvil.
 - Filas: **Tema de la galería** (el de serie), una por cada tema que tiene archivo en tus datos (los que no tienen archivo no salen), **Detener / Reanudar música** y **Atrás**. Arriba/Abajo elige, Enter reproduce, Izquierda/Derecha pasa al tema anterior/siguiente y lo reproduce, rueda y toque funcionan, Start / `M` / Esc cierran. Debajo: «Sonando: <tema>» y la ayuda de teclas. Si la escena `Options.gbs` no está montada, se usa la lista sencilla de antes.
 - **Línea de ayuda de la Galería**: se dibuja la cadena `HelpTXT_Thumb` del juego con **los iconos de botón del propio juego** (`Textures/Buttons`: Start, A/X, B/Y, hombros) bajo la cinta con el nombre del cuadro (en el idioma del juego; sin música en los datos se quita el «BGM»). Se oculta mientras se toca la pantalla. Nuevo: **L1/R1** (o Tab) pasan de página, como dice esa línea. Start ya no abre la imagen (es BGM).
 - Código: `src/app/glyph_line.{h,cpp}` (la línea de iconos, antes dentro de `menu_scene.cpp`), `GalleryScreen::drawJukeboxList / drawHelpLine`. Arreglo de paso en `OtterList`: un valor vacío dejaba visible el texto de plantilla de la escena.
 - Verificado con capturas sin cabeza (datos de prueba con 8 temas): la lista con 11 filas, el tema que suena resaltado con «Playing/Sonando», la línea de ayuda con iconos; `ctest -E overlay` 39/39, `zloc_table` al día (411 cadenas).
 
+
+## Build 0.0.0.9-Dev (en curso)
+
+- **Versión** `0.0.0.9-Dev` (`versionCode 32`). Sigue siendo "medio jugable". La 0.0.0.8-Dev queda con: Survival, Training Options, Replays, traducciones `LangZLoader`, barra de Drama, equipos guardados y Music Select.
+- Entra en esta versión: voces por personaje y las variantes del menú de pausa por modo (ver abajo según se vayan cerrando).
