@@ -758,3 +758,12 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - El volumen de voces también está en las opciones del menú de pausa y controla el canal de voz (frases de historia y el anunciador de la selección).
 - **Lo que NO hace todavía:** en los datos que hay solo existen las frases alternativas de la pantalla de selección (`UISound/charconfirm.<nombre>.alt.pN.wav`). Las voces dentro del combate (golpes, frases) no existen aún en el cargador, así que el paquete alternativo no se oye en la pelea.
 - Código: `src/core/char_voices.{h,cpp}` (qué luchadores, clave del ajuste, archivo que toca; con pruebas), `CharSelect::setAltVoiceHooks/toggleAltVoice`, `MenuScreen::submenuPage`, `Audio::setVolumes(..., voice)`.
+
+### Menú de pausa por tipo de combate
+- El juego tiene un menú de pausa distinto según el modo (su `.exe` elige `pausemenu.ini` en Arcade/Historia, `pausemenuvs.ini` en Versus y `pausemenutr.ini` en Entrenamiento). Ahora el cargador hace lo mismo:
+  - **Versus / contra la CPU:** Continuar, Ayuda y opciones, Lista de comandos, **Cambiar personajes**, **Cambiar escenario**, Volver al menú principal.
+  - **Entrenamiento:** Continuar, Ayuda y opciones, Lista de comandos, **Opciones de entrenamiento**, **Cambiar personajes**, Volver al menú principal.
+  - **Arcade, Survival e Historia:** Continuar, Ayuda y opciones, Lista de comandos, Volver al menú principal.
+  - **Tutoriales/pruebas:** Continuar, Ayuda y opciones, Lista de comandos, Salir. **Replays:** …, Volver a los replays.
+- Cambiar personajes y Cambiar escenario preguntan antes. **Cambiar personajes ahora vuelve a la selección de personaje del mismo modo** (también desde la pantalla de resultado; antes iba al menú principal). Se quitaron las filas atenuadas de Clasificaciones y Logros.
+- Aviso: los `.ini` de pausa del juego no están en los datos locales; las filas son las que corresponden a cada modo según las cadenas del juego (`ChangeCharacter`, `ChangeStage`, `BackToMain`). «Cambiar escenario» pasa al escenario siguiente y reinicia la pelea, no abre el selector.

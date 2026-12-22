@@ -1000,6 +1000,14 @@ void MenuScreen::entourageSave(int macro) {
     entourageNote(loc_.trOr(macro == 1 ? "EntourageSavedSlot1" : "EntourageSavedSlot2", macro == 1 ? "Entourage saved to Macro 1!" : "Entourage saved to Macro 2!"));
 }
 
+void MenuScreen::reselectFighters() {
+    pickingP2_ = false;
+    partnerPass_ = false;
+    twoPicks_ = fightMode_ != play::Mode::Arcade && fightMode_ != play::Mode::Survival;
+    resetTeams();
+    requestCharSelect(false, 0);   // the menu's art may not be loaded yet (a match started straight from the command line)
+}
+
 bool MenuScreen::showCharSelect(bool story, int firstStep) {
     if (!sceneOk_ || !charSel_.ready()) return false;
     state_ = State::CharSelect;

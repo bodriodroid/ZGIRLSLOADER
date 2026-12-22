@@ -125,12 +125,22 @@ int PlayScreen::menuInput(Ui& ui, int n, float x, float y, float w, const std::v
 void PlayScreen::drawPause(Ui& ui, SDL_Renderer* r) {
     hudInit(r);
     const GbsSceneView* v = hudOk_ && hud_.scene() ? hud_.scene()->view("PauseOptions") : nullptr;
-    const bool trainRow = training_ && !lessonMode_;   // Training Mode: the Leaderboards row (nothing to show offline) is the Training Options page
-    const std::vector<std::string> rows = {tr("ResumeGame", "Resume Game"), tr("Options", "Help & Options") + "...",
-                                           std::string("Command Lists..."),
-                                           trainRow ? std::string(zloc::tr("Training Options...", "Opciones de entrenamiento...")) : tr("Leaderboards", "Leaderboards"),
-                                           tr("Achievements", "Achievements") + "...", tr("Exit", "Exit Game")};
-    const std::vector<char> enabled = {1, 1, 1, static_cast<char>(trainRow ? 1 : 0), 0, 1};   // Command Lists works (the P1 character's list; none = a toast)
+    // The game has one pause menu per kind of match (its pausemenu.ini for arcade and story, pausemenuvs.ini for versus, pausemenutr.ini for
+    // training).  The first three rows are the same everywhere (their indices are used to come back from those pages).
+    enum PauseAct { kResume, kOptions, kCommands, kTraining, kCharacters, kStage, kMainMenu, kReplays };
+    std::vector<std::string> rows = {tr("ResumeGame", "Resume Game"), tr("Options", "Help & Options") + "...", std::string("Command Lists...")};
+    std::vector<PauseAct> acts = {kResume, kOptions, kCommands};
+    const auto row = [&](PauseAct a, const std::string& label) { rows.push_back(label); acts.push_back(a); };
+    const bool ladder = storyMode_ || arcadeMode_;
+    if (replay_) row(kReplays, zloc::tr("Back to Replays", "Volver a los replays"));
+    else if (lessonMode_) row(kMainMenu, tr("Exit", "Exit Game"));   // back to the lesson list
+    else {
+        if (training_) row(kTraining, zloc::tr("Training Options...", "Opciones de entrenamiento..."));
+        if (!ladder) row(kCharacters, tr("ChangeCharacter", "Change Characters"));
+        if (!ladder && !training_) row(kStage, tr("ChangeStage", "Change Stage"));
+        row(kMainMenu, tr("BackToMain", "Return to Main Menu"));
+    }
+    const std::vector<char> enabled(rows.size(), 1);
     // frame + plate + title + wings: the scene (final size), with our texts
     float fx = 354, fy = 184, rowX = 388, rowY = 258, rowW = 507;
     if (v) {
@@ -162,14 +172,20 @@ void PlayScreen::drawPause(Ui& ui, SDL_Renderer* r) {
     else
         for (size_t i = 0; i < rows.size(); ++i)
             ui.text(190, 108 + static_cast<int>(i) * 20, (static_cast<int>(i) == menuSel_ ? "> " : "  ") + rows[i], enabled[i] ? kText : kDim);
-    if (act == 0) overlay_ = Overlay::None;
-    else if (act == 1) openOverlay(Overlay::Options);
-    else if (act == 2) {
-        if (loadMovelist()) openOverlay(Overlay::Movelist);
-        else showToast(tr("NotAvailableOffline", "Not available in this version"));
-    } else if (act == 3 && trainRow) {
-        openOverlay(Overlay::Training);
-    } else if (act == 5) askConfirm(ConfirmAct::ExitMatch);
+    if (act < 0) return;
+    switch (acts[static_cast<size_t>(act)]) {
+        case kResume: overlay_ = Overlay::None; break;
+        case kOptions: openOverlay(Overlay::Options); break;
+        case kCommands:
+            if (loadMovelist()) openOverlay(Overlay::Movelist);
+            else showToast(tr("NotAvailableOffline", "Not available in this version"));
+            break;
+        case kTraining: openOverlay(Overlay::Training); break;
+        case kCharacters: askConfirm(ConfirmAct::ChangeCharacters); break;
+        case kStage: askConfirm(ConfirmAct::ChangeStage); break;
+        case kMainMenu: askConfirm(ConfirmAct::ExitMatch); break;
+        case kReplays: askConfirm(ConfirmAct::ExitMatch); break;
+    }
 }
 
 // ---- Command Lists (Options.gbs "Movelist") ---------------------------------------------------------------------------------
@@ -316,6 +332,12 @@ void PlayScreen::doConfirmed(ConfirmAct act) {
             break;
         case ConfirmAct::ReturnToMenu: overlay_ = Overlay::None; leaveMatch(); break;
         case ConfirmAct::GiveUp: openOverlay(Overlay::GameOver); break;
+        case ConfirmAct::ChangeCharacters: overlay_ = Overlay::None; reselect_ = true; leaveMatch(); break;
+        case ConfirmAct::ChangeStage:
+            overlay_ = Overlay::None;
+            if (!levels_.empty()) stageIdx_ = (stageIdx_ + 1) % static_cast<int>(levels_.size());
+            startMatch();
+            break;
     }
 }
 
@@ -933,7 +955,7 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
     if (act < 0) return;
     switch (ids[static_cast<size_t>(act)]) {
         case 0: overlay_ = Overlay::None; startMatch(); break;
-        case 1: overlay_ = Overlay::None; leaveMatch(); break;
+        case 1: overlay_ = Overlay::None; reselect_ = true; leaveMatch(); break;   // "Change Characters": back to the Character Select
         case 2:   // next stage, same fighters
             overlay_ = Overlay::None;
             if (!levels_.empty()) stageIdx_ = (stageIdx_ + 1) % static_cast<int>(levels_.size());

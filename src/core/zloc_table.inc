@@ -307,13 +307,13 @@
 {" (wants ", " (pide "},
 {": generated stage", ": escenario generado"},
 // app/play_menu.cpp
+{"Back to Replays", "Volver a los replays"},
 {"Training Options...", "Opciones de entrenamiento..."},
 {"FINAL BOSS", "JEFE FINAL"},
 {"  BOSS", "  JEFE"},
 {"DEVELOPER", "DESARROLLADOR"},
 {"DEVELOPER OPTIONS", "DESARROLLADOR"},
 {"Watch Again", "Ver de nuevo"},
-{"Back to Replays", "Volver a los replays"},
 {"Retry", "Reintentar"},
 // app/play_replay.cpp
 {"This replay does not play back the way it was recorded", "Este replay no se reproduce como se grabó"},

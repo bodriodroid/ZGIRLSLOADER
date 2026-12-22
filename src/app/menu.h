@@ -116,6 +116,7 @@ public:
     // user's data has no such scene.
     void resetTeams();
     bool showCharSelect(bool story = false, int firstStep = 0);   // firstStep 0 size / 1 fighter / 2 stage (smoke runs)
+    void reselectFighters();   // "Change Characters" after a match: the same fight mode's Character Select again (opened on the next frame)
     // Same, but waits until the UI scenes are loaded (they are decoded on the first drawn frame): smoke runs / --screen.
     void requestCharSelectP2(const std::string& firstPick) {   // smoke runs: the second pass of the selector, with player 1 already on "firstPick"
         pick1_ = firstPick;

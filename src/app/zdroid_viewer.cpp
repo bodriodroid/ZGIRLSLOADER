@@ -2081,6 +2081,7 @@ int main(int argc, char** argv) {
                         app.screen = Screen::Replays;
                     } else {
                         app.screen = Screen::Menu;   // match over: back to the menu
+                        if (app.play.takeReselect()) app.menu.reselectFighters();   // "Change Characters": the same mode's Character Select
                     }
                 }
                 break;

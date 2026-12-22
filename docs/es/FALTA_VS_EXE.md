@@ -7,7 +7,7 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 |---|---|---|
 | Survival (`ACT_SURVIVAL`, `survival.ini`, `SurvivalMain.stm`) | 18 peleas, vida arrastrada, jefes rojo/dorado | ✔ (ver `CAMBIOS_ZGIRLS.md`, incluido el cierre con la tarjeta `SurvivalEnd.stm`); ✘ récords |
 | Arcade, Versus local, Quick Match, Story, Tutorial, Trials, Desafíos, Galería, Movelists, Opciones, Controles | sí | ✔ / ◐ (según las filas de la tabla de acciones de `menu.cpp`) |
-| Menú de pausa por modo (`pausemenu*.ini`, `pausemenutr`, `pausemenuvs`, variantes `_trial`) | uno por modo | ◐ un solo menú de pausa propio |
+| Menú de pausa por modo (`pausemenu*.ini`, `pausemenutr`, `pausemenuvs`, variantes `_trial`) | uno por modo | ◐ filas por modo (versus, entrenamiento, arcade/historia, lecciones, replays); los `.ini` exactos no están en los datos locales y faltan las variantes `_trial` |
 | Opciones de entrenamiento (`trainingopt.ini`, `trainingoptInGame.ini`): hitboxes, entradas, bloqueo/tech/contra-golpe del maniquí, undizzy, hambre, barra de aturdimiento, macros, atajos | amplio | ◐ página «Training Options...» (maniquí quieto/agachado/salta/bloquea, dificultad CPU, super llena, historial de entradas, hitboxes); ✘ tech/contra-golpe, regeneración de vida, hambre/munición, macros, atajos |
 | Barra de Drama / aturdimiento (Stun bar) en el HUD | sí | ✔ (animación del HUD del juego; tabla de `_dizzy_values.ini` o 15/20/30; ✘ solo llena desde la etapa 3 del combo) |
 | Replays (`/Replays/round_%04d.rnd`, Replay Theater) | grabar y reproducir | ✔ local (Extras → Replays; no lee ni escribe los archivos del exe; falta: velocidad, compartir, grabar Arcade/Survival) |
@@ -22,4 +22,4 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 
 Notas:
 - Los inventarios por función (qué hace cada función del exe, por carpetas) están en el `.zip` privado que se entregó aparte; esta tabla sale de ahí.
-- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento (hecho en parte) → replays locales (hecho) → barra de aturdimiento (hecho) → equipos guardados (hecho) → selector de música (hecho) → voces por personaje (hecho, menos las voces en combate) → variantes del menú de pausa.
+- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento (hecho en parte) → replays locales (hecho) → barra de aturdimiento (hecho) → equipos guardados (hecho) → selector de música (hecho) → voces por personaje (hecho, menos las voces en combate) → variantes del menú de pausa (hecho, sin `_trial`).

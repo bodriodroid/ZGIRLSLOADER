@@ -1612,6 +1612,7 @@ void PlayScreen::finishLoad() {
         }
         else if (w == "gameover") openOverlay(Overlay::GameOver);
         else if (w == "confirm") { openOverlay(Overlay::Pause); menuSel_ = 5; askConfirm(ConfirmAct::ExitMatch); }
+        else if (w == "reselect") doConfirmed(ConfirmAct::ChangeCharacters);   // "Change Characters" answered Yes
         else if ((w == "end" && (!arcadeMode_ || ladder_.index() == 0)) || w == "endall") {   // in a ladder "end" cuts only the first fight short; "endall" every one
             phase_ = Phase::MatchEnd;
             lastWinner_ = 0;

@@ -338,6 +338,12 @@ public:
         exitToMenu_ = false;
         return e;
     }
+    // True once after "Change Characters" (pause or result screen) left the match: the menu opens the Character Select of the same fight mode again.
+    bool takeReselect() {
+        const bool e = reselect_;
+        reselect_ = false;
+        return e;
+    }
     // ---- Replays (play_replay.cpp): every non-ladder match is recorded (the set-up + both pads on every tick) and saved when it ends
     // (core/replay_store.h); enterReplay plays one back through the same engine.  False = a fighter of the replay is not in the mounted data.
     bool enterReplay(SDL_Renderer* r, const replay::Header& head, std::vector<replay::Frame> frames);
@@ -417,6 +423,7 @@ private:
     int timeLimitSec_ = 99;        // 0 = no clock
     std::string palPath_[2];       // colours picked in the Character Select ("" = default by player number)
     bool exitToMenu_ = false;
+    bool reselect_ = false;   // takeReselect()
 
     // ---- gameplay
     fight::MatchState st_{};
@@ -759,7 +766,7 @@ private:
     void openOverlay(Overlay o);
     // The game's "WARNING / Are you sure?" window before something is thrown away (Exit Game, Return to Main Menu, Give Up).
     // It opens over the menu that asked (which keeps drawing underneath, deaf to input); "No" / back just closes it.
-    enum class ConfirmAct { ExitMatch, ReturnToMenu, GiveUp };
+    enum class ConfirmAct { ExitMatch, ReturnToMenu, GiveUp, ChangeCharacters, ChangeStage };
     ConfirmDialog confirm_;
     ConfirmAct confirmAct_ = ConfirmAct::ExitMatch;
     void askConfirm(ConfirmAct act);
