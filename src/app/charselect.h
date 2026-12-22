@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -116,6 +117,15 @@ public:
     // Draws the whole screen (canvas 1280x720 -> 640x360 logical).  `restore` is the scene to switch back to afterwards.
     void draw(GameUi& gfx, const Localization& loc, const std::string& lang, int nowMs, const std::string& restore);
 
+    // The voice pack of a fighter (core/char_voices.h): get = "this fighter uses the alternate pack", set = the player chose one with V / pad Y on the
+    // fighter step.  Without them the screen keeps the original line and shows no pack label.
+    void setAltVoiceHooks(std::function<bool(const std::string&)> get, std::function<void(const std::string&, bool)> set) {
+        altGet_ = std::move(get);
+        altSet_ = std::move(set);
+    }
+
+    bool toggleAltVoice();   // V / pad Y / the chip: flips the pack of the fighter under the cursor (false = it has none, or is locked)
+
     // Sounds the animations crossed since the last call: {"UISound/....wav", volume 0..1}.
     std::vector<std::pair<std::string, float>> takeSounds();
 
@@ -195,6 +205,9 @@ private:
     double acc_ = 0;
     int lastMs_ = -1;
     std::vector<std::pair<std::string, float>> sounds_;
+    std::function<bool(const std::string&)> altGet_;
+    std::function<void(const std::string&, bool)> altSet_;
+    bool prevY_ = false;
 
     // a fighter that comes from a mod; its pose stands on the pedestal and its pictures are in the GameUi cache under the scene's names
     struct Extra {

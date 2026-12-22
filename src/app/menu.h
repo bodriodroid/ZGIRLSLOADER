@@ -291,6 +291,9 @@ private:
 
     Result activate(Page& p, int visIdx, int tapX, const Rect& row);
     bool optionUsable(const MenuOption& o) const;
+    // The page a Submenu row opens: its keyword when that names a page (the game's .ini or a built-in one), the built-in Voice Settings for the
+    // row the game calls VoiceSettings; "" = nothing to open.
+    std::string submenuPage(const MenuOption& o) const;
     // Desktop: the game's own "choose controllers" / "video settings" entries are dimmed in ZDroid.  Those two are recognised by their keyword or
     // label and run ZDroid's own screens instead (the controls screen's gamepad page, the video page).  None on Android.
     enum class GameEntry { None, Video, Controllers };
@@ -367,7 +370,8 @@ private:
     void entourageNote(const std::string& m) { entMsg_ = m; entMsgMs_ = 2800; }
     std::string labelOfPath(const std::string& name, const std::string& path) const;
     void sceneEntourage();
-    static Rect entChipRect();            // the "saved teams" chip of the fighter step (logical pixels)
+    static Rect entChipRect();
+    static Rect voiceChipRect();   // "V: voice" above it, for the fighters that have an alternate voice pack            // the "saved teams" chip of the fighter step (logical pixels)
     static Rect entMacroRect(int macro);  // the Macro 1 / Macro 2 buttons of the prompt
     // ---- the player's own colours (hold the character in the selector): favourites live in <prefs>/favcolours, not in the mod folders
     ColourEditor colourEd_;

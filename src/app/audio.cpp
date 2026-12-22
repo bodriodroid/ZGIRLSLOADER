@@ -405,11 +405,12 @@ void Audio::stopVoice() {
     if (dev_) SDL_UnlockAudioDevice(dev_);
 }
 
-void Audio::setVolumes(float master, float music, float effects) {
+void Audio::setVolumes(float master, float music, float effects, float voice) {
     if (dev_) SDL_LockAudioDevice(dev_);
     masterVol_ = std::clamp(master, 0.0f, 1.0f);
     musicVol_ = std::clamp(music, 0.0f, 1.0f);
     sfxVol_ = std::clamp(effects, 0.0f, 1.0f);
+    voiceVol_ = std::clamp(voice, 0.0f, 1.0f);
     if (dev_) SDL_UnlockAudioDevice(dev_);
 }
 
@@ -480,7 +481,7 @@ void Audio::mix(int16_t* out, int frames) {
             if (voiceCh_.pos >= c.frames) {
                 voiceCh_.clip = -1;
             } else {
-                const float g = voiceCh_.gain * sg * (1.0f / 32768.0f);
+                const float g = voiceCh_.gain * sg * voiceVol_ * (1.0f / 32768.0f);
                 l += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2]) * g;
                 r += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2 + 1]) * g;
                 ++voiceCh_.pos;

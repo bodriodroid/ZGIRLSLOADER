@@ -25,6 +25,7 @@
 #include "palmod.h"
 #include "vfs.h"
 #include "boot_splash.h"
+#include "char_voices.h"
 #include "dev_options.h"
 #include "pc_input.h"
 #include "saved_teams.h"
@@ -134,11 +135,24 @@ const char* builtinIni(const std::string& name) {
         return "TopText: Help\n"
                "Option:\nType: Advance\nText: Controls\nDescription: null\nKeyword: ACT_BUTTONCONFIG\n"
                "Option:\nType: Advance\nText: Settings\nDescription: null\nKeyword: ACT_OPTIONS\n";
+    if (name == "voiceSettings.ini") {   // the game's Voice Settings page when its own file is not in the data: volume + one row per fighter with an alternate pack
+        static const std::string vs = [] {
+            std::string ini = "TopText: @own:voice.title\nOption:\nType: Setting\nText: VoiceVolume\nDescription: null\nKeyword: OPT_INT_VOICE\n";
+            for (int v = 0; v <= 100; ++v) ini += (v == 100 ? "DefaultChoice: " : "Choice: ") + std::to_string(v) + "\n";
+            for (const charvoice::Pack& p : charvoice::packs()) {
+                ini += std::string("Option:\nType: Setting\nText: @own:voice.") + p.id + "\nDescription: @own:voice.desc\nDefaultChoice: Default\nChoice: " + p.locKey +
+                       "\nKeyword: " + charvoice::settingKey(p.id) + "\n";
+            }
+            return ini;
+        }();
+        return vs.c_str();
+    }
     if (name == "options.ini")
         return "TopText: Settings\n"
                "Option:\nType: Setting\nText: Number of Rounds\nDescription: null\nChoice: 1\nDefaultChoice: 3\nChoice: 5\nChoice: 7\nKeyword: OPT_INT_NUM_ROUNDS\n"
                "Option:\nType: Setting\nText: Round Time Limit\nDescription: null\nChoice: 30\nChoice: 60\nDefaultChoice: 99\nChoice: Infinity\nKeyword: OPT_STR_TIME_LIMIT\n"
                "Option:\nType: Setting\nText: Language\nDescription: null\nDefaultChoice: Default\nChoice: English\nChoice: Spanish\nChoice: German\nChoice: French\nChoice: Italian\nChoice: Portuguese\nKeyword: OPT_STR_GAME_LANGUAGE\n"
+               "Option:\nType: Submenu\nText: VoiceSettings\nDescription: null\nKeyword: voiceSettings.ini\n"
                "Option:\nType: Advance\nText: Restore Defaults\nDescription: null\nKeyword: ACT_RESTORE_DEFAULTS\n";
     return nullptr;
 }
@@ -214,6 +228,21 @@ static const zloc::P* ownPair(const std::string& key) {
         {"fighters.desc", ZP("Pick any fighter, including the ones a mod adds, and a colour, a mode and a stage.", "Elige cualquier personaje, también los que añade un mod, con su color, un modo y un escenario.")},
         {"mods.desc", ZP("Resource packs, game mods, custom stages and colours from the mods folder.", "Paquetes de recursos, mods de juego, escenarios y colores personalizados de la carpeta mods.")},
         {"c.On", ZP("On", "Sí")},
+        {"c.Default", ZP("Default", "Original")},
+        {"c.VoiceSettings", ZP("Voice Settings...", "Ajustes de voz...")},
+        {"c.VoiceVolume", ZP("Voice Volume %", "Volumen de voces %")},
+        {"c.BigBandVoice_ALT", ZP("Saxploitation", "Saxploitation")},
+        {"c.DoubleVoice_ALT", ZP("Politician", "Político")},
+        {"c.PainwheelVoice_ALT", ZP("Valley Girl", "Chica de Valle")},
+        {"c.ParasoulVoice_ALT", ZP("Salty", "Malhumorada")},
+        {"c.PeacockVoice_ALT", ZP("Anime", "Anime")},
+        {"voice.title", ZP("Voice Settings", "Ajustes de voz")},
+        {"voice.bigband", ZP("Big Band Voice", "Voz de Big Band")},
+        {"voice.double", ZP("Double Voice", "Voz de Double")},
+        {"voice.painwheel", ZP("Painwheel Voice", "Voz de Painwheel")},
+        {"voice.parasoul", ZP("Parasoul Voice", "Voz de Parasoul")},
+        {"voice.peacock", ZP("Peacock Voice", "Voz de Peacock")},
+        {"voice.desc", ZP("Original or Alternate Voice Pack for this fighter. It also changes the line the character select announces.", "Paquete de voz original o alternativo de este luchador. También cambia la frase que anuncia la selección de personaje.")},
         {"c.Off", ZP("Off", "No")},
         {"c.Window", ZP("Window", "Ventana")},
         {"c.Fullscreen", ZP("Fullscreen", "Pantalla completa")},
@@ -531,9 +560,18 @@ bool MenuScreen::optionUsable(const MenuOption& o) const {
     bool usable = true;
     if (o.type == MenuOptType::Setting) usable = settingImplemented(o.keyword);
     else if (o.type == MenuOptType::Advance) usable = actionImplemented(o.keyword.rfind("@page:", 0) == 0 ? "@page" : o.keyword);
-    else if (o.type == MenuOptType::Submenu) usable = false;  // e.g. voice settings: nothing to configure without audio
+    else if (o.type == MenuOptType::Submenu) usable = !submenuPage(o).empty();   // Voice Settings has a page of its own; any other submenu is still dim
     if (startsWith(o.keyword, "ACT_ONLINE") || startsWith(o.keyword, "ACT_LOBBY")) usable = false;
     return usable;
+}
+
+std::string MenuScreen::submenuPage(const MenuOption& o) const {
+    MenuScreen* self = const_cast<MenuScreen*>(this);   // def() only fills its cache
+    if (!o.keyword.empty() && !self->def(o.keyword).options.empty()) return o.keyword;
+    std::string t = o.keyword + " " + o.text;
+    for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (t.find("voice") != std::string::npos && !self->def("voiceSettings.ini").options.empty()) return "voiceSettings.ini";
+    return std::string();
 }
 
 std::vector<std::pair<std::string, int>> MenuScreen::descriptionLines(const Page& p) const {
@@ -622,7 +660,7 @@ void MenuScreen::applyAudio() {
         const std::string v = settingValue(key);
         return v.empty() ? 1.0f : std::clamp(static_cast<float>(std::atoi(v.c_str())) / 100.0f, 0.0f, 1.0f);
     };
-    audio_->setVolumes(vol("OPT_INT_MASTER_VOL"), vol("OPT_INT_MUSIC"), vol("OPT_INT_EFFECTS"));
+    audio_->setVolumes(vol("OPT_INT_MASTER_VOL"), vol("OPT_INT_MUSIC"), vol("OPT_INT_EFFECTS"), vol("OPT_INT_VOICE"));
 }
 
 void MenuScreen::setPrefsDir(const std::string& dir) {
@@ -688,7 +726,7 @@ play::Rules MenuScreen::rules() const {
 
 bool MenuScreen::settingImplemented(const std::string& k) const {
     return k.rfind("ZD_DEV_", 0) == 0 || k.rfind("ZD_PC_", 0) == 0 || k.rfind("MOD:", 0) == 0 || k == "OPT_STR_SPDIFFICULTY" || k == "OPT_INT_NUM_ROUNDS" || k == "OPT_STR_TIME_LIMIT" || k == "OPT_STR_GAME_LANGUAGE" ||
-           k == "OPT_INT_MASTER_VOL" || k == "OPT_INT_MUSIC" || k == "OPT_INT_EFFECTS";
+           k == "OPT_INT_MASTER_VOL" || k == "OPT_INT_MUSIC" || k == "OPT_INT_EFFECTS" || k == "OPT_INT_VOICE" || k.rfind("OPT_STR_CHARVOICE_", 0) == 0;
 }
 
 bool MenuScreen::isFightAction(const std::string& k) {
@@ -834,6 +872,7 @@ void MenuScreen::resetTeams() {
 
 // where the touch targets are drawn (logical pixels, the same space as the selector's own hit tests)
 Rect MenuScreen::entChipRect() { return Rect{398, 326, 234, 26}; }
+Rect MenuScreen::voiceChipRect() { return Rect{398, 296, 234, 26}; }
 Rect MenuScreen::entMacroRect(int macro) { return macro == 1 ? Rect{212, 296, 100, 26} : Rect{328, 296, 100, 26}; }
 
 namespace {
@@ -966,6 +1005,9 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
     state_ = State::CharSelect;
     csStory_ = story;
     charSel_.setLang(langCode_);
+    charSel_.setAltVoiceHooks(   // the voice pack of each fighter is the Voice Settings row; V / pad Y on the select screen flips it
+        [this](const std::string& who) { return charvoice::isAlt(who, settingValue(charvoice::settingKey(who))); },
+        [this](const std::string& who, bool alt) { setSetting(charvoice::settingKey(who), alt ? charvoice::altValue(who) : std::string(charvoice::kOriginalValue)); });
     charSel_.setTeamSizeLocked(story || partnerPass_ || !kFightEnabled);   // the size step belongs to a player's first pass only
     charSel_.setPlayer(pickingP2_ ? 1 : 0);
     charSel_.setSkipStage(pickingP2_ || partnerPass_);   // player 2's pass and the extra fighters only pick the fighter: the stage was chosen in player 1's
@@ -1268,7 +1310,12 @@ Result MenuScreen::activate(Page& p, int visIdx, int tapX, const Rect& row) {
         case MenuOptType::Setting:
             stepSetting(o, (tapX >= 0 && tapX < (tapSplitX_ > 0 ? tapSplitX_ : row.x + row.w * 2 / 5)) ? -1 : +1);
             return res;
-        case MenuOptType::Submenu: push(k); return res;
+        case MenuOptType::Submenu: {
+            const std::string page = submenuPage(o);
+            if (page.empty()) say(own("notimpl"));
+            else push(page);
+            return res;
+        }
         case MenuOptType::Confirm: say(own("notimpl")); return res;
         default: break;
     }
@@ -1508,6 +1555,9 @@ Result MenuScreen::handleInput(Ui& ui) {
         Input blank;   // the saved-team prompt owns the keys while it is up: the selector only keeps its clock running
         blank.mx = in.mx, blank.my = in.my, blank.pmx = in.pmx, blank.pmy = in.pmy, blank.touchPointer = in.touchPointer;
         const bool entOwns = entourageInput(in);
+        if (!entOwns && kFightEnabled && !csStory_ && charSel_.step() == CharSelect::Step::Fighter && charvoice::hasAlt(charSel_.cursorName()) &&
+            tappedIn(in, voiceChipRect()))
+            charSel_.toggleAltVoice();
         const CharSelect::Out o = charSel_.update(entOwns ? blank : in, timeMs_);
         if (charSel_.step() == CharSelect::Step::Fighter && o.kind != CharSelect::Out::Kind::Confirm) entLoad_[0].clear(), entLoad_[1].clear();   // the loaded team did not go on to the stage: it is not wanted any more
         if (audio_ && gd_) {   // the sounds the screen's own animations cross (CharSelectSnd_*, stage arrows ...)
@@ -1518,7 +1568,10 @@ Result MenuScreen::handleInput(Ui& ui) {
                     if (id < 0) std::printf("[charselect] sound not found: %s\n", snd.first.c_str());
                     it = sfxByName_.emplace(snd.first, id >= 0 ? id : -2).first;
                 } 
-                if (it->second >= 0) audio_->playSfx(it->second, snd.second);
+                if (it->second >= 0) {
+                    if (snd.first.rfind("UISound/charconfirm.", 0) == 0 || snd.first.rfind("UISound/JP_chars/", 0) == 0) audio_->playVoice(it->second, snd.second);   // the announcer is a voice
+                    else audio_->playSfx(it->second, snd.second);
+                }
             }
         }
         switch (o.kind) {

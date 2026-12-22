@@ -17,6 +17,7 @@
 #include "zloc.h"
 #include "zd_features.h"
 #include "menu_list_anim.h"
+#include "char_voices.h"
 #include "glyph_line.h"
 #include "movelist_dialog.h"
 #ifdef ZDROID_OTTERUI
@@ -907,6 +908,13 @@ void MenuScreen::sceneEntourage() {
         const Rect chip = entChipRect();
         pill(chip, 0, 215);
         text(zloc::tr("T: saved teams", "T: equipos guardados"), chip, kWarm, 0.55f);
+    }
+    if (fighter && entPrompt_ == 0 && charvoice::hasAlt(charSel_.cursorName()) && !charSel_.cursorLocked()) {   // the voice pack: the game's labels say Original / Alternate
+        const std::string who = charSel_.cursorName();
+        const bool alt = charvoice::isAlt(who, settingValue(charvoice::settingKey(who)));
+        const Rect chip = voiceChipRect();
+        pill(chip, 0, 215);
+        text(std::string(zloc::tr("V: voice", "V: voz")) + " - " + (alt ? loc_.trOr(charvoice::altValue(who), L(charvoice::altValue(who))) : loc_.trOr("Default", "Default")), chip, kWarm, 0.55f);
     }
     if (fighter && entPrompt_ != 0) {
         const Rect panel{110, 258, 420, 92};

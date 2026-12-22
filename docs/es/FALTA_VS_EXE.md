@@ -12,7 +12,7 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 | Barra de Drama / aturdimiento (Stun bar) en el HUD | sí | ✔ (animación del HUD del juego; tabla de `_dizzy_values.ini` o 15/20/30; ✘ solo llena desde la etapa 3 del combo) |
 | Replays (`/Replays/round_%04d.rnd`, Replay Theater) | grabar y reproducir | ✔ local (Extras → Replays; no lee ni escribe los archivos del exe; falta: velocidad, compartir, grabar Arcade/Survival) |
 | Equipos guardados «Entourage» (`OPT_STR_SAVEDTEAM_*`, 6 huecos) | sí | ✔ (texto propio en el mismo sitio; sin assist) |
-| Voces por personaje (`OPT_STR_CHARVOICE_*`, `voiceSettings*.ini`) | sí | ✘ |
+| Voces por personaje (`OPT_STR_CHARVOICE_*`, `voiceSettings*.ini`) | sí | ◐ página Voice Settings, volumen y elección por luchador; el paquete alternativo solo suena en la selección (no hay voces de combate en el cargador) |
 | Selector de música (`bgmselect.ini`) | sí | ✔ «Music Select» en la lista del juego (Start / M en la Galería); el `bgmselect.ini` exacto no está en los datos locales, las filas son las del catálogo de música |
 | Pantallas de logros / marcadores (`achievementsQuit.ini`, `leaderboard*.ini`) | Steam | ⛔ / ✘ logros locales |
 | Notas de parche, ayuda, `alphainfo.ini`, `patchnotes.ini`, `tags.ini`, `opponentinfo.ini` | sí | ✘ |
@@ -22,4 +22,4 @@ Solo se estudia el comportamiento del exe; el código del cargador es propio. Es
 
 Notas:
 - Los inventarios por función (qué hace cada función del exe, por carpetas) están en el `.zip` privado que se entregó aparte; esta tabla sale de ahí.
-- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento (hecho en parte) → replays locales (hecho) → barra de aturdimiento (hecho) → equipos guardados (hecho) → selector de música (hecho) → voces por personaje.
+- Orden de trabajo propuesto (verificable con los datos locales): Survival (hecho) → opciones de entrenamiento (hecho en parte) → replays locales (hecho) → barra de aturdimiento (hecho) → equipos guardados (hecho) → selector de música (hecho) → voces por personaje (hecho, menos las voces en combate) → variantes del menú de pausa.

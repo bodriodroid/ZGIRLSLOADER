@@ -86,7 +86,8 @@ public:
     float sfxSeconds(int id) const { return (id >= 0 && static_cast<size_t>(id) < sfx_.size() && rate_ > 0) ? static_cast<float>(sfx_[static_cast<size_t>(id)].frames) / static_cast<float>(rate_) : 0.0f; }
 
     // 0..1 each; master scales both.
-    void setVolumes(float master, float music, float effects);
+    // voice = the voice channel (spoken lines and the select screen's announcer), on top of master and effects
+    void setVolumes(float master, float music, float effects, float voice = 1.0f);
 
     // Introspection (tests / smoke output)
     uint64_t framesMixed() const { return mixed_.load(); }
@@ -130,7 +131,7 @@ private:
     Voice voices_[8];
     Voice voiceCh_;   // the dedicated spoken-line channel (see playVoice)
     bool wantMusic_ = false;
-    float masterVol_ = 1, musicVol_ = 1, sfxVol_ = 1;
+    float masterVol_ = 1, musicVol_ = 1, sfxVol_ = 1, voiceVol_ = 1;
     float musicGain_ = 0;  // current fade gain
     uint32_t musicPos_ = 0;
     std::atomic<uint64_t> mixed_{0};

@@ -10,6 +10,7 @@
 #include <map>
 
 #include "art.h"
+#include "char_voices.h"
 #include "vfs.h"
 
 namespace zengine {
@@ -407,7 +408,7 @@ std::set<std::string> CharSelect::parseLocked(const std::string& text) {
 
 // The scene's confirm cue names the announcer's sound event ("UISound/charconfirm.a.filia.txt": slot AnnouncerFilia_P1, pan left);
 // the recording itself is "UISound/charconfirm.filia.p1.wav" ("charconfirm.b." = player 2), with its own folder for Japanese.
-std::string voiceFile(const std::string& cue, bool jp) {
+std::string voiceFile(const std::string& cue, bool jp, const std::function<bool(const std::string&)>& altOf) {
     const std::string pre = "UISound/charconfirm.";
     if (cue.rfind(pre, 0) != 0 || cue.size() < 4 || cue.compare(cue.size() - 4, 4, ".txt") != 0) return cue;
     std::string rest = cue.substr(pre.size(), cue.size() - pre.size() - 4);   // "a.filia", "b.marie.playable"
@@ -418,7 +419,28 @@ std::string voiceFile(const std::string& cue, bool jp) {
         const std::string t = tag;
         if (rest.size() > t.size() && rest.compare(rest.size() - t.size(), t.size(), t) == 0) rest.resize(rest.size() - t.size());
     }
-    return std::string(jp ? "UISound/JP_chars/" : "UISound/") + "charconfirm." + rest + (side == 'b' ? ".p2.wav" : ".p1.wav");
+    // the fighters with an alternate voice pack play its recording when the player chose it (the Japanese folder has none)
+    return charvoice::confirmWav(rest, side == 'b' ? 1 : 0, !jp && altOf && altOf(rest), jp);
+}
+
+// "{u}Original Voice Pack {d}": the game draws arrow glyphs for the tokens (up / down: here the pack is flipped with V instead), so they are dropped.
+std::string packLabel(std::string s) {
+    for (const char* tok : {"{u}", "{d}"})
+        for (size_t at = s.find(tok); at != std::string::npos; at = s.find(tok)) s.erase(at, 3);
+    while (!s.empty() && s.front() == ' ') s.erase(s.begin());
+    while (!s.empty() && s.back() == ' ') s.pop_back();
+    return s;
+}
+
+bool CharSelect::toggleAltVoice() {
+    const std::string name = nameAt(cur_);
+    if (!altGet_ || !altSet_ || !charvoice::hasAlt(name) || lockedAt(cur_)) return false;
+    const bool alt = !altGet_(name);
+    altSet_(name, alt);
+    const int pl = player_ == 1 ? 1 : 0;
+    if (alt) sounds_.emplace_back(charvoice::altChime(pl), 1.0f);
+    sounds_.emplace_back(charvoice::confirmWav(name, pl, alt, jpVoice_), 1.0f);   // the pack's line, as a preview
+    return true;
 }
 
 bool CharSelect::load(GameUi& gfx, const std::string& restore) {
@@ -676,7 +698,7 @@ void CharSelect::tickClock(int nowMs) {
     for (Layer* l : layers) {
         if (!l->v) continue;
         for (const GbsSoundCue& c : l->p.takeCues()) {
-            const std::string nm = scene_ ? voiceFile(scene_->soundName(c.soundId), jpVoice_) : std::string();
+            const std::string nm = scene_ ? voiceFile(scene_->soundName(c.soundId), jpVoice_, altGet_) : std::string();
             if (!nm.empty()) sounds_.emplace_back(nm, c.volume);
         }
     }
@@ -748,6 +770,8 @@ CharSelect::Out CharSelect::update(const Input& inRaw, int nowMs) {
         return o;
     }
     tickClock(nowMs);
+    const bool yEdge = in.gpY && !prevY_;
+    prevY_ = in.gpY;
     const bool tap = in.released && true;
     // ---------------------------------------------------------------- 1. SELECT SIZE
     if (step_ == Step::Size) {
@@ -917,6 +941,10 @@ CharSelect::Out CharSelect::update(const Input& inRaw, int nowMs) {
         confirm();
         return o;
     }
+    if ((in.text == "v" || in.text == "V" || yEdge) && toggleAltVoice()) {   // "Original / Alternate Voice Pack" of the fighters that have one
+        o.kind = Out::Kind::Moved;
+        return o;
+    }
     if (in.tab && stepPalette(1)) {
         o.kind = Out::Kind::Moved;
         return o;
@@ -1029,6 +1057,16 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
         const std::string& nm = n.name;
         if (nm == pfx() + "F1_Name") {
             st.texName = pedestal;
+        } else if (nm == pfx() + "F1_AltVoice") {   // the pedestal's label of the voice pack, only for the fighters that have an alternate one
+            const bool has = !random && !locked && step_ == Step::Fighter && altGet_ && charvoice::hasAlt(cname);
+            st.hide = !has;
+            if (has) {
+                st.hasText = true;
+                st.text = packLabel(altGet_(cname) ? loc.trOr("AltVOSelection", "{u}Alternate Voice Pack {d}") : loc.trOr("BaseVOSelection", "{u}Original Voice Pack {d}"));
+                fit(n, st);   // the colour is the label's own
+            }
+        } else if (nm.find("_AltVoice") != std::string::npos) {
+            st.hide = true;
         } else if (player_ == 1 && nm == "P1_F1_Name") {   // player 1's pick stays on its pedestal while player 2 chooses
             st.texName = charTex("charselect_pedestal_name_", firstPick_);
         } else if (nm == "P1_F2_Name" || nm == "P1_F3_Name" || (nm.size() > 4 && nm.rfind("P2_F", 0) == 0 && nm.find("_Name") != std::string::npos)) {
@@ -1160,7 +1198,7 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
             } else if (nm == "Demo_Text") {
                 st.hasText = true;
                 st.text = lockedText;
-                st.textColor = Col{255, 244, 214, 255};
+                st.textColor = Col{58, 30, 20, 255};
                 fit(n, st);
             } else if (nm == "Player Number") {
                 st.hasText = true;

@@ -61,6 +61,7 @@
 #include "steam_dl.h"
 #include "steam_proc.h"
 #include "spr_tiles.h"
+#include "char_voices.h"
 #include "saved_teams.h"
 #include "savini.h"
 #include "steam_task.h"
@@ -3324,6 +3325,32 @@ static void testSurvivalClosing() {
 
 // Local replays: the set-up text, the packed inputs and the file names (core/replay.h)
 // mods/LangZLoader: the loader's own text in the player's language (zloc.h)
+// The per-character voice packs (core/char_voices.h): which fighters have one, the setting's key and values, the select screen's recording
+static void testCharVoices() {
+    using namespace charvoice;
+    CHECK(packs().size() == 5);
+    CHECK(hasAlt("bigband") && hasAlt("Double") && hasAlt("PAINWHEEL") && hasAlt("parasoul") && hasAlt("peacock"));
+    CHECK(!hasAlt("filia") && !hasAlt("") && !hasAlt("marie"));
+    CHECK(settingKey("bigband") == "OPT_STR_CHARVOICE_BIGBAND" && settingKey("peacock") == "OPT_STR_CHARVOICE_PEACOCK");
+    CHECK(altValue("parasoul") == "ParasoulVoice_ALT" && altValue("filia").empty());
+    CHECK(isAlt("parasoul", "ParasoulVoice_ALT") && !isAlt("parasoul", "Default") && !isAlt("parasoul", "") && !isAlt("filia", "ParasoulVoice_ALT"));
+    CHECK(isAlt("peacock", "Alternate Voice Pack") && !isAlt("peacock", "Original"));
+    CHECK(std::string(kOriginalValue) == "Default");
+    CHECK(confirmWav("bigband", 0, false, false) == "UISound/charconfirm.bigband.p1.wav");
+    CHECK(confirmWav("bigband", 1, true, false) == "UISound/charconfirm.bigband.alt.p2.wav");
+    CHECK(confirmWav("filia", 0, true, false) == "UISound/charconfirm.filia.p1.wav");   // no alternate pack: the original line
+    CHECK(confirmWav("bigband", 0, true, true) == "UISound/JP_chars/charconfirm.bigband.p1.wav");   // the Japanese folder has no alternates
+    CHECK(altChime(0) == "UISound/selectconfirm.alt.p1.wav" && altChime(1) == "UISound/selectconfirm.alt.p2.wav");
+    // every pack's wav exists in the real data when the tests are given it
+    if (const char* d = std::getenv("ZDROID_TEST_UISOUND")) {
+        for (const Pack& p : packs())
+            for (int pl = 0; pl < 2; ++pl) {
+                const std::string f = std::string(d) + "/" + confirmWav(p.id, pl, true, false);
+                CHECK(std::filesystem::exists(f));
+            }
+    }
+}
+
 static void testSavedTeams() {
     using namespace savedteams;
     CHECK(slotFor(1, 1) == 0 && slotFor(1, 2) == 1 && slotFor(2, 1) == 2 && slotFor(3, 2) == 5);
@@ -5774,6 +5801,7 @@ int main() {
     testReplayFormat();
     testZloc();
     testSavedTeams();
+    testCharVoices();
     testSavIni();
     testOddToneRows();
     testLevelParser();

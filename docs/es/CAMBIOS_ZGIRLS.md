@@ -751,3 +751,10 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 
 - **Versión** `0.0.0.9-Dev` (`versionCode 32`). Sigue siendo "medio jugable". La 0.0.0.8-Dev queda con: Survival, Training Options, Replays, traducciones `LangZLoader`, barra de Drama, equipos guardados y Music Select.
 - Entra en esta versión: voces por personaje y las variantes del menú de pausa por modo (ver abajo según se vayan cerrando).
+
+### Voces por personaje (Voice Settings)
+- **Ayuda y opciones → Settings → «Voice Settings...»** abre la página de voces (en la lista de opciones del juego): **volumen de voces** (`OPT_INT_VOICE`, 0-100) y una fila por cada luchador que tiene paquete alternativo según el propio juego: **Big Band** (Saxploitation), **Double** (Politician), **Painwheel** (Valley Girl), **Parasoul** (Salty) y **Peacock** (Anime). La fila antes salía atenuada. Si tus datos traen su propio `voiceSettings.ini`, se usa ese.
+- **En la selección de personaje**: con uno de esos cinco bajo el cursor, **V** (teclado), **Y** (mando) o tocar el chip «V: voice - …» cambia entre original y alternativa; suena el aviso de la alternativa y una muestra de la frase. El pedestal usa la etiqueta del juego (`P1_F1_AltVoice`, «Original / Alternate Voice Pack»).
+- El volumen de voces también está en las opciones del menú de pausa y controla el canal de voz (frases de historia y el anunciador de la selección).
+- **Lo que NO hace todavía:** en los datos que hay solo existen las frases alternativas de la pantalla de selección (`UISound/charconfirm.<nombre>.alt.pN.wav`). Las voces dentro del combate (golpes, frases) no existen aún en el cargador, así que el paquete alternativo no se oye en la pelea.
+- Código: `src/core/char_voices.{h,cpp}` (qué luchadores, clave del ajuste, archivo que toca; con pruebas), `CharSelect::setAltVoiceHooks/toggleAltVoice`, `MenuScreen::submenuPage`, `Audio::setVolumes(..., voice)`.

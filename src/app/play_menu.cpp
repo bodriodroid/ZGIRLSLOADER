@@ -363,6 +363,7 @@ const OptRow kOptRows[] = {
     {"MasterVolume", "Master Volume %", "OPT_INT_MASTER_VOL", 0, 100, 5, 100, ""},
     {"MusicVolume", "Music Volume %", "OPT_INT_MUSIC", 0, 100, 5, 100, ""},
     {"EffectsVolume", "Effects Volume %", "OPT_INT_EFFECTS", 0, 100, 5, 100, ""},
+    {"VoiceVolume", "Voice Volume %", "OPT_INT_VOICE", 0, 100, 5, 100, ""},
     {"", "Touch Controls Size", "ZD_TOUCH_SCALE", 60, 150, 10, 100, "%"},
     {"", "Touch Controls Opacity", "ZD_TOUCH_OPACITY", 20, 100, 10, 60, "%"},
     {"", "Developer Options", "", 0, 0, 0, 0, ""},
@@ -384,7 +385,8 @@ void PlayScreen::applyOptions() {
     if (audio_)
         audio_->setVolumes(static_cast<float>(val("OPT_INT_MASTER_VOL", 0, 100, 100)) / 100.0f,
                            static_cast<float>(val("OPT_INT_MUSIC", 0, 100, 100)) / 100.0f,
-                           static_cast<float>(val("OPT_INT_EFFECTS", 0, 100, 100)) / 100.0f);
+                           static_cast<float>(val("OPT_INT_EFFECTS", 0, 100, 100)) / 100.0f,
+                           static_cast<float>(val("OPT_INT_VOICE", 0, 100, 100)) / 100.0f);
     chordWindow_ = val("ZD_CHORD_ASSIST", 0, 6, 3);
     touch::Layout lay = touchPad_.layout();
     const float sc = static_cast<float>(val("ZD_TOUCH_SCALE", 60, 150, 100)) / 100.0f;
