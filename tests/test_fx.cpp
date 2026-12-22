@@ -598,8 +598,10 @@ static void testStore() {
     // damaged, or sealed with another key: rebuilt
     {
         std::fstream f(store / kFxPackFile, std::ios::in | std::ios::out | std::ios::binary);
+        f.seekg(200);
+        const int was = f.get();
         f.seekp(200);
-        f.put('\x5a');
+        f.put(char(was ^ 0xFF));   // the bytes are random (sealed with a random key): a fixed value could be the one already there
     }
     FxPack fixed;
     CHECK(loadOrBuildFxPack(store.string(), core.string(), fixed, &inf, &err));
