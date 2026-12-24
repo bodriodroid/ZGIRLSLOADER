@@ -124,6 +124,9 @@ public:
         altSet_ = std::move(set);
     }
 
+    // get = "this fighter speaks Japanese" (Voice Settings): its confirm line is the Japanese recording.
+    void setJapaneseHook(std::function<bool(const std::string&)> get) { jpGet_ = std::move(get); }
+
     bool toggleAltVoice();   // V / pad Y / the chip: flips the pack of the fighter under the cursor (false = it has none, or is locked)
 
     // Sounds the animations crossed since the last call: {"UISound/....wav", volume 0..1}.
@@ -205,7 +208,7 @@ private:
     double acc_ = 0;
     int lastMs_ = -1;
     std::vector<std::pair<std::string, float>> sounds_;
-    std::function<bool(const std::string&)> altGet_;
+    std::function<bool(const std::string&)> altGet_, jpGet_;
     std::function<void(const std::string&, bool)> altSet_;
     bool prevY_ = false;
 

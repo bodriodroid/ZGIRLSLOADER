@@ -61,5 +61,24 @@ std::string confirmWav(const std::string& charId, int player, bool alt, bool jap
 
 std::string altChime(int player) { return std::string("UISound/selectconfirm.alt.") + (player == 1 ? "p2" : "p1") + ".wav"; }
 
+bool isJapanese(const std::string& settingValue) {
+    const std::string v = lower(settingValue);
+    return v.find("japan") != std::string::npos || (v.size() >= 2 && v.compare(v.size() - 2, 2, "jp") == 0);
+}
+
+std::vector<std::string> bankFiles(const std::string& charId, bool alt, bool japanese) {
+    const std::string id = lower(charId);
+    std::vector<std::string> stems;
+    if (alt) stems.push_back(id + "_alt1");
+    stems.push_back(id);
+    std::vector<std::string> out;
+    for (const std::string& stem : stems) {
+        if (japanese) out.push_back(stem + ".snd-wav_jpvoice");
+        out.push_back(stem + ".snd-wav");
+    }
+    if (!japanese) out.push_back(id + ".snd-wav_jpvoice");
+    return out;
+}
+
 }  // namespace charvoice
 }  // namespace zengine

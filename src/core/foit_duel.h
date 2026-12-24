@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fight.h"
@@ -173,6 +174,11 @@ public:
     int memberTeamPos(int side, int idx) const;         // 0 = the point, 1 / 2 = the member the first / second tag button (and assist button) calls
     // Presentation events raised by the last step (hit sparks, node effects, phase changes); replaced by every step.
     const std::vector<rt::Event>& events() const { return events_; }
+    // For the sound banks: which fighter (side 0 / 1, team member) a node event belongs to, and whether a condition of its bank holds
+    // for the object that raised it (the fighter itself when that object is already gone).  `extra` = slots the engine fills only for
+    // such a condition (slot number, raw bits: a name's hash), set while it is tested and put back afterwards.  Read only.
+    bool eventOwner(const rt::Event& e, int& side, int& member) const;
+    bool eventHolds(const rt::Event& e, const foit::Chain& c, const std::vector<std::pair<int, uint32_t>>& extra = {});
     // Hits the last step connected / blocked (for the hit flash / shake the HUD does).
     int lastHits() const { return lastHits_; }
 

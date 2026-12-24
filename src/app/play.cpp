@@ -10,6 +10,7 @@
 
 #include "app_paths.h"
 #include "boot_splash.h"
+#include "char_voices.h"
 #include "fx_store.h"
 #include "dds.h"
 #include "image_any.h"
@@ -1134,6 +1135,7 @@ void PlayScreen::arcadeNext() {
 }
 
 void PlayScreen::leaveStory() {
+    sound_.stop();
     job_.reset();
     overlay_ = Overlay::None;
     storyMode_ = false;
@@ -2030,7 +2032,41 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     if (lessonMode_) beginLessonScript();
     sparks_.reset();
     if (gd_ && !zgFlag("ZDROID_PLAY_NOSPARKS", "nosparks")) sparks_.load(gd_->vfs());   // hit / block sparks (no hitspark.foit = none)
+    loadFightSounds();
     return true;
+}
+
+// Each fighter's sound bank and the hit sparks' / announcer's, with the voices chosen in Voice Settings (a Japanese game language is
+// the default for the fighters and the announcer that have no choice saved).
+void PlayScreen::loadFightSounds() {
+    sound_.reset(audio_, gd_ ? &gd_->vfs() : nullptr);
+    goLine_ = 0;
+    pauseSaid_ = false;
+    if (!gd_ || !audio_ || zgFlag("ZDROID_PLAY_NOSOUND", "nosound")) return;
+    const auto japanese = [this](const std::string& key) {
+        const std::string v = SavIni::shared().get("options", key, "");
+        return v.empty() ? lang_ == "jp" : charvoice::isJapanese(v);
+    };
+    for (int sd = 0; sd < 2; ++sd)
+        for (int k = 0; k < teamN_[sd] && k < 3; ++k) {
+            const std::string& name = skin_[mateSlot(sd, k)].name;
+            const bool alt = charvoice::isAlt(name, SavIni::shared().get("options", charvoice::settingKey(name), ""));
+            sound_.addFighter(sd, k, name, alt, japanese(charvoice::settingKey(name)));
+        }
+    sound_.addSparks(japanese(charvoice::kAnnouncerKey));
+    for (const std::string& line : sound_.report()) std::printf("[sound] %s\n", line.c_str());
+}
+
+void PlayScreen::announceRound() {
+    const announcer::RoundLines l = announcer::roundLines(round_, roundsToWin_ <= 1, static_cast<uint32_t>(SDL_GetPerformanceCounter()));
+    goLine_ = l.go;
+    sound_.announce(l.card);
+}
+
+void PlayScreen::announcePause(bool paused) {
+    if (paused == pauseSaid_) return;
+    pauseSaid_ = paused;
+    if (phase_ == Phase::Fight || phase_ == Phase::RoundEnd) sound_.announce(paused ? "PauseGame" : "UnpauseGame");
 }
 
 // After every tick of the data driven fight: the world's round flow moves the screen along (cards, banners, wins, end of the match).
@@ -2044,6 +2080,7 @@ void PlayScreen::syncFoitFlow() {
     wins_[0] = foit_->wins(0);
     wins_[1] = foit_->wins(1);
     if (ph != foitPhase_) {
+        const int before = foitPhase_;
         foitPhase_ = ph;
         switch (ph) {
             case M::Intro:   // the entrance poses
@@ -2055,6 +2092,7 @@ void PlayScreen::syncFoitFlow() {
                 introStage_ = 1;
                 introT_ = kTakeTicks;
                 introBound_ = -1;
+                announceRound();
                 break;
             case M::Fight:   // "Action!" after the card; nothing when there was no intro
                 phase_ = Phase::Fight;
@@ -2066,6 +2104,7 @@ void PlayScreen::syncFoitFlow() {
                     introStage_ = 2;
                     introT_ = kActionTicks;
                     introBound_ = -1;
+                    sound_.announce(goLine_);
                 } else {
                     introStage_ = 0;
                 }
@@ -2076,6 +2115,10 @@ void PlayScreen::syncFoitFlow() {
                 endReason_ = 1;
                 endText_ = "K.O.";
                 endTimer_ = 110;
+                {
+                    const bool down0 = foit_->lifeFraction(0) <= 0.0f, down1 = foit_->lifeFraction(1) <= 0.0f;
+                    sound_.announce(announcer::ko(down0 && down1, foit_->lifeFraction(down0 ? 1 : 0) >= 1.0f));
+                }
                 break;
             case M::Ending:   // the poses; a time over arrives here directly
                 introStage_ = 0;
@@ -2085,6 +2128,7 @@ void PlayScreen::syncFoitFlow() {
                 }
                 endReason_ = foit_->roundReason() == 2 ? 2 : 1;
                 endText_ = endReason_ == 2 ? "TIME UP" : "K.O.";
+                if (endReason_ == 2 && before != M::Settle) sound_.announce(announcer::timeOver());
                 beginRoundWin();
                 break;
             case M::Over: {
@@ -2096,6 +2140,7 @@ void PlayScreen::syncFoitFlow() {
                 replayOver();
                 phase_ = Phase::MatchEnd;
                 openOverlay(Overlay::End);
+                if ((arcadeMode_ || storyMode_) && w >= 0 && w < 2 && cpu_[w] && !cpu_[1 - w]) sound_.announce(storyMode_ ? "StoryLose" : "ArcadeLose");
                 break;
             }
             default:
@@ -2107,8 +2152,13 @@ void PlayScreen::syncFoitFlow() {
         if (introStage_ == 2 && --introT_ <= 0) introStage_ = 0;
     }
     if (rwOn_) {   // the result banner: after the K.O. text, its own 60 Hz animation
-        if (rwDelay_ > 0) --rwDelay_;
-        else if (rwBound_) rwAnim_.tick();
+        if (rwDelay_ > 0) {
+            --rwDelay_;
+        } else {
+            if (!rwSaid_) sound_.announce(announcer::result(rwCode_, rwPct_));
+            rwSaid_ = true;
+            if (rwBound_) rwAnim_.tick();
+        }
     }
     if (endTimer_ > 0) --endTimer_;
 }
@@ -2137,8 +2187,13 @@ void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
         superFxTick();
         palFxTick();
         if (simulated > 0) {   // the sparks of the hits this step raised, then one step of every spark already out
-            for (const foit::rt::Event& e : foit_->events()) sparks_.spawn(e);
+            sound_.tick(*foit_);
+            for (const foit::rt::Event& e : foit_->events()) {
+                sparks_.spawn(e);
+                sound_.play(*foit_, e);
+            }
             sparks_.tick();
+            sound_.playSparks(sparks_);
         }
         return;
     }
@@ -2249,7 +2304,9 @@ void PlayScreen::update(Ui& ui, int dtMs) {
         else if (overlay_ == Overlay::Pause && !confirm_.isOpen()) overlay_ = Overlay::None;
     }
     startPrev_ = startBit != 0;
-    if (overlay_ == Overlay::Pause || overlay_ == Overlay::Options || overlay_ == Overlay::Help || overlay_ == Overlay::Dev || overlay_ == Overlay::Movelist || overlay_ == Overlay::Training) return;   // the match is frozen behind the menu
+    const bool paused = overlay_ == Overlay::Pause || overlay_ == Overlay::Options || overlay_ == Overlay::Help || overlay_ == Overlay::Dev || overlay_ == Overlay::Movelist || overlay_ == Overlay::Training;
+    announcePause(paused);
+    if (paused) return;   // the match is frozen behind the menu
 
     if (dtMs > 0) frameMs_ = frameMs_ * 0.92 + std::min(dtMs, 100) * 0.08;
     acc_ += dtMs;

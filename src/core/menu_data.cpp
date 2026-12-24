@@ -105,6 +105,10 @@ MenuDef parseMenuIni(std::string_view text) {
         else if (key == "defaultchoice") {
             cur->defaultChoice = val;
             cur->choices.push_back(val);  // DefaultChoice sits in the choice list at its own position
+        } else if (key == "choice_jpvoice") cur->jpChoices.push_back(val);
+        else if (key == "defaultchoice_jpvoice") {
+            cur->jpDefault = val;
+            cur->jpChoices.push_back(val);
         } else if (key == "p1lock") cur->p1Lock = lowerStr(val) == "true";
         else if (key == "restart") cur->restart = lowerStr(val) == "yes" || lowerStr(val) == "true";
         else if (key == "allowedplatforms") cur->allowedPlatforms = splitWords(val);

@@ -954,7 +954,7 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
     }
     if (act < 0) return;
     switch (ids[static_cast<size_t>(act)]) {
-        case 0: overlay_ = Overlay::None; startMatch(); break;
+        case 0: sound_.announce("MatchAgain"); overlay_ = Overlay::None; startMatch(); break;
         case 1: overlay_ = Overlay::None; reselect_ = true; leaveMatch(); break;   // "Change Characters": back to the Character Select
         case 2:   // next stage, same fighters
             overlay_ = Overlay::None;
@@ -969,6 +969,7 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
             else storyOutcome_ = StoryOutcome::Won;
             break;
         case 11:
+            sound_.announce("MatchAgain");
             overlay_ = Overlay::None;
             if (arcadeMode_) ladder_.retry();   // a continue: the same fight again
             startMatch();
@@ -1145,6 +1146,9 @@ void PlayScreen::beginRoundWin() {
     }
     const bool ko = code == 4 || code == 5;
     rwPerfect_ = ko && perfect;
+    rwCode_ = code;
+    rwPct_ = perfect ? 100 : std::min(pct, 99);
+    rwSaid_ = false;
     switch (code) {
         case 4: case 5:
             rwHeader_ = tr(code == 4 ? "P1Win" : "P2Win", code == 4 ? "PLAYER 1 WINS" : "PLAYER 2 WINS");

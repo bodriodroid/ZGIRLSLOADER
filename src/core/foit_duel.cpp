@@ -91,6 +91,35 @@ int FoitDuel::sideOfObject(const rt::Object* o) const {
     return l && l->slots[kSlotPlayerNum] >= 2.0f ? 1 : 0;
 }
 
+bool FoitDuel::eventOwner(const rt::Event& e, int& side, int& member) const {
+    for (int sd = 0; sd < 2; ++sd)
+        for (int k = 0; k < n_[sd]; ++k)
+            if (mem_[sd][k] && mem_[sd][k].get() == e.owner) {
+                side = sd;
+                member = k;
+                return true;
+            }
+    return false;
+}
+
+bool FoitDuel::eventHolds(const rt::Event& e, const foit::Chain& c, const std::vector<std::pair<int, uint32_t>>& extra) {
+    int side = 0, member = 0;
+    if (!eventOwner(e, side, member)) return false;
+    rt::Object* who = mem_[side][member].get();   // the object that raised it may be gone already: then its fighter answers
+    for (rt::Object* o : w_.objects)
+        if (o->id == e.object && o->leader == e.owner) who = o;
+    std::vector<std::pair<int, float>> saved;
+    saved.reserve(extra.size());
+    for (const auto& [slot, bits] : extra) {
+        if (slot < 0 || static_cast<size_t>(slot) >= foit::kSlotCount) continue;
+        saved.emplace_back(slot, who->slots[slot]);
+        std::memcpy(&who->slots[slot], &bits, sizeof(float));
+    }
+    const bool held = rt::testScript(*who, w_, c);
+    for (auto it = saved.rbegin(); it != saved.rend(); ++it) who->slots[it->first] = it->second;
+    return held;
+}
+
 int FoitDuel::pointIndex(int side) const {
     const int sd = side & 1;
     if (!teams_) return 0;

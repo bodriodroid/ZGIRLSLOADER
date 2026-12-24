@@ -270,6 +270,9 @@ bool decodeImage(const Image& im, const uint8_t* src, size_t srcLen, ArtPlanes& 
 // Same, but only checks that the three planes are decodable and have the expected size (cheap validation).
 bool validateImage(const Image& im, const uint8_t* src, size_t srcLen);
 
+// Reads one script chain (the encoding the .foit and the sound banks share) at `pos` and moves `pos` past it.  false = truncated.
+bool readChainAt(const uint8_t* data, size_t size, size_t& pos, Chain& out);
+
 // Position of the u32 that follows `kids` inside the stored name table - helper for tests/tools.
 std::string describeChain(const Chain& c);
 

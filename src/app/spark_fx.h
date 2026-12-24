@@ -70,6 +70,10 @@ public:
     void spawn(const rt::Event& e);
     // One 60 Hz step of every live effect.
     void tick();
+    // The sound cues the effects raised since the last call (node events of the hitspark character), and whether a bank's condition
+    // holds for the effect that raised one (fight_sound.h).
+    void takeCues(std::vector<rt::Event>& out);
+    bool cueHolds(const rt::Event& e, const foit::Chain& c);
     // Draws every live effect.  Also loads one queued picture per call (the commonest ones are queued by load()), so the first hit
     // does not stall the frame that shows it.
     void draw(SDL_Renderer* r, const Vfs& vfs, const SparkCam& cam);
@@ -104,6 +108,7 @@ private:
     rt::World world_;
     std::unique_ptr<rt::Object> dummy_;   // the "leader" the effects point at (an effect that is its own leader never leaves the world)
     std::vector<std::unique_ptr<Fx>> live_;
+    std::vector<rt::Event> cues_;
     int spawned_ = 0;
 
     std::unordered_map<std::string, Sprite> sprites_;

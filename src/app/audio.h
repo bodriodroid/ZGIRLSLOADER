@@ -83,6 +83,14 @@ public:
     void playVoice(int id, float gain = 1.0f);
     void stopVoice();
     bool voiceActive() const { return voiceCh_.clip >= 0; }
+    // The fight's own sounds (sound banks, fight_sound.h): kept apart from the effects above so a finished fight can drop them all.
+    // `channel` >= 0 = one sound at a time on it (a new one cuts the old: a fighter's voice, its swings); -1 = may pile up.
+    // `spoken` = a voice line: it follows the Voice Volume (not the Effects Volume).
+    int addCue(const std::vector<uint8_t>& wav);   // -1 = not a .wav this build can decode
+    void playCue(int id, int channel, float gain, bool spoken);
+    void stopCues(int keepChannel = -1);   // keepChannel >= 0: whatever plays on it goes on (the announcer across a rematch)
+    void clearCues();
+    size_t cuesPlaying() const;
     float sfxSeconds(int id) const { return (id >= 0 && static_cast<size_t>(id) < sfx_.size() && rate_ > 0) ? static_cast<float>(sfx_[static_cast<size_t>(id)].frames) / static_cast<float>(rate_) : 0.0f; }
 
     // 0..1 each; master scales both.
@@ -106,7 +114,11 @@ private:
         int clip = -1;
         uint32_t pos = 0;
         float gain = 0;
+        bool cue = false;       // `clip` indexes cues_, not sfx_
+        bool spoken = false;    // Voice Volume applies
+        int channel = -1;
     };
+    Voice* freeVoice();
     static void SDLCALL callback(void* user, Uint8* stream, int len);
 
     SDL_AudioDeviceID dev_ = 0;
@@ -128,7 +140,8 @@ private:
     std::atomic<bool> inIntro_{false};
     std::vector<AudioClip> sfx_;
     std::vector<std::string> sfxNames_;
-    Voice voices_[8];
+    std::vector<AudioClip> cues_;
+    Voice voices_[24];
     Voice voiceCh_;   // the dedicated spoken-line channel (see playVoice)
     bool wantMusic_ = false;
     float masterVol_ = 1, musicVol_ = 1, sfxVol_ = 1, voiceVol_ = 1;

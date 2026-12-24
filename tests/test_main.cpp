@@ -64,6 +64,7 @@
 #include "char_voices.h"
 #include "saved_teams.h"
 #include "savini.h"
+#include "snd_bank.h"
 #include "steam_task.h"
 #include "story.h"
 #include "text_formats.h"
@@ -3325,6 +3326,98 @@ static void testSurvivalClosing() {
 
 // Local replays: the set-up text, the packed inputs and the file names (core/replay.h)
 // mods/LangZLoader: the loader's own text in the player's language (zloc.h)
+// The game's sound banks (core/snd_bank.h): cue table, weighted choice, the sounds themselves; a damaged file is refused, not read past.
+static void testSndBank() {
+    using Bytes = std::vector<uint8_t>;
+    auto u32 = [](Bytes& b, uint32_t v) {
+        for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
+    };
+    auto choice = [&](Bytes& b, float weight, uint8_t flags, int volume, uint8_t kind, uint16_t sound, uint32_t layers) {
+        b.insert(b.end(), 40, 0);
+        uint32_t w;
+        std::memcpy(&w, &weight, 4);
+        u32(b, w);
+        b.push_back(flags);
+        if (flags & 2) b.push_back(7);
+        if (flags & 4) b.push_back(static_cast<uint8_t>(volume));
+        b.push_back(kind);
+        u32(b, 1);
+        b.push_back(static_cast<uint8_t>(sound));
+        b.push_back(static_cast<uint8_t>(sound >> 8));
+        u32(b, layers);
+    };
+    Bytes b;
+    u32(b, 2);   // two cues
+    u32(b, 0x1111);
+    u32(b, 0);
+    u32(b, 1);   // one group, one choice with a volume and one layer
+    b.push_back(0);
+    b.push_back(1);
+    choice(b, 1.0f, 4 | 1, 60, 2, 0, 1);
+    choice(b, 1.0f, 0, 100, 0, 1, 0);
+    u32(b, 0x2222);
+    u32(b, 0);
+    u32(b, 2);   // a group with a condition (one link), then the group used when it does not hold
+    b.push_back(1);
+    const Bytes link = {0, 0, 0, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    b.insert(b.end(), link.begin(), link.end());
+    b.push_back(1);
+    choice(b, 1.0f, 0, 100, 0, 1, 0);
+    b.push_back(0);
+    b.push_back(3);   // three lines: never the same one twice in a row
+    choice(b, 0.4f, 0, 100, 1, 0, 0);
+    choice(b, 0.3f, 2, 100, 1, 1, 0);
+    choice(b, 0.3f, 0, 100, 1, 2, 0);
+    u32(b, 3);   // three sounds; the second has bytes after it that are skipped
+    for (int i = 0; i < 3; ++i) {
+        u32(b, 4);
+        u32(b, i == 1 ? 3u : 0u);
+        u32(b, i == 1 ? 2u : 0u);
+        b.insert(b.end(), 4, static_cast<uint8_t>(0xa0 + i));
+        if (i == 1) b.insert(b.end(), 5, 0xff);
+    }
+
+    sndbank::Bank bank;
+    std::string err;
+    CHECK(sndbank::parse(b, bank, &err));
+    CHECK(bank.cues.size() == 2 && bank.sounds.size() == 3);
+    CHECK(bank.wav(0) == Bytes(4, 0xa0) && bank.wav(1) == Bytes(4, 0xa1) && bank.wav(2) == Bytes(4, 0xa2) && bank.wav(3).empty());
+    const sndbank::Cue* one = bank.find(0x1111);
+    CHECK(one && !bank.find(0x9999));
+    uint32_t rng = 1;
+    if (one) {
+        const sndbank::Choice* c = sndbank::pick(*one, nullptr, rng);
+        CHECK(c && c->volume == 60 && c->overlap && c->voice() && !c->silent() && c->sounds.size() == 1 && c->sounds[0] == 0);
+        CHECK(c && c->layers.size() == 1 && c->layers[0].sounds[0] == 1 && !c->layers[0].voice() && !c->layers[0].overlap);
+    }
+    const sndbank::Cue* two = bank.find(0x2222);
+    CHECK(two != nullptr);
+    if (two) {
+        const sndbank::Choice* held = sndbank::pick(*two, [](const foit::Chain&) { return true; }, rng);
+        CHECK(held && held->sounds[0] == 1 && !held->voice());
+        int last = -1, seen[3] = {0, 0, 0};
+        bool repeated = false;
+        for (int i = 0; i < 300; ++i) {
+            const sndbank::Choice* c = sndbank::pick(*two, [](const foit::Chain&) { return false; }, rng);
+            if (!c || c->sounds.empty() || c->sounds[0] > 2) {
+                CHECK(false);
+                break;
+            }
+            repeated = repeated || c->sounds[0] == last;
+            last = c->sounds[0];
+            ++seen[last];
+        }
+        CHECK(!repeated && seen[0] > 20 && seen[1] > 20 && seen[2] > 20);
+    }
+    // every truncation is refused without reading past the end; a huge count is refused without allocating it
+    int accepted = 0;
+    for (size_t n = 0; n < b.size(); ++n) accepted += sndbank::parse(Bytes(b.begin(), b.begin() + static_cast<std::ptrdiff_t>(n)), bank) ? 1 : 0;
+    CHECK(accepted == 0);
+    Bytes huge;
+    u32(huge, 0x7fffffffu);
+    CHECK(!sndbank::parse(huge, bank, &err) && !err.empty() && bank.cues.empty());
+}
+
 // The per-character voice packs (core/char_voices.h): which fighters have one, the setting's key and values, the select screen's recording
 static void testCharVoices() {
     using namespace charvoice;
@@ -5802,6 +5895,7 @@ int main() {
     testZloc();
     testSavedTeams();
     testCharVoices();
+    testSndBank();
     testSavIni();
     testOddToneRows();
     testLevelParser();

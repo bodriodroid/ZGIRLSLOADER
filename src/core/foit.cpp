@@ -569,6 +569,13 @@ static void readMoveList(const uint8_t* data, size_t end, std::vector<MoveRecord
     }
 }
 
+bool readChainAt(const uint8_t* data, size_t size, size_t& pos, Chain& out) {
+    Rd r(data, size, pos);
+    if (!readChain(r, out) || !r.ok) return false;
+    pos = r.o;
+    return true;
+}
+
 bool parse(const uint8_t* data, size_t size, Character& out, std::string* err) {
     auto fail = [&](const std::string& m) {
         if (err) *err = m;

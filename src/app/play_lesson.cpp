@@ -59,6 +59,7 @@ void PlayScreen::enterLesson(SDL_Renderer* r, const LessonRun& run) {
 float PlayScreen::lessonPlayerLife() const { return foit_ ? foit_->lifeFraction(0) : 1.0f; }
 
 void PlayScreen::leaveLesson() {
+    sound_.stop();
     job_.reset();
     lesson_.reset();
     lessonHud_.reset();

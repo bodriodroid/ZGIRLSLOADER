@@ -786,6 +786,15 @@ void runScriptRestoring(Object& o, World& w, const Chain& chain, int mode) {
 
 }  // namespace
 
+bool testScript(Object& o, World& w, const Chain& chain) {
+    Host host;
+    vm::Context cx;
+    makeContext(o, w, host, cx);
+    uint32_t rng = o.rng;   // a random operand must not move the fight's own generator
+    cx.rng = &rng;
+    return vm::testChain(chain, cx);
+}
+
 // The combo a character suffers ends the moment it runs a node of a free (actionable) state: counters back to 0 and the damage
 // scale back to 1 (what the shipped engine does for every record that carries the "free" bit).
 static void comboReset(Object& o) {
@@ -833,7 +842,7 @@ static void execRecord(Object& o, World& w, const NodeProps& R, bool head, int n
     if (f.countUse) ++o.moveUses;
     // the node's event list (sounds / effects by name hash) goes to the host; capped so a runaway script cannot grow it without bound
     if (!R.u32s.empty() && w.events.size() < 4096)
-        for (uint32_t h : R.u32s) w.events.push_back(Event{w.stats.ticks, o.id, h, o.x, o.y});
+        for (uint32_t h : R.u32s) w.events.push_back(Event{w.stats.ticks, o.id, o.leader ? o.leader : &o, h, o.x, o.y});
     // children / helpers this record creates
     for (const SubItem& it : R.sub) {
         if (it.a == 0xFFFF) continue;  // no child: only a script slot

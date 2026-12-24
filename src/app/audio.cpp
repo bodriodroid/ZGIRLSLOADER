@@ -373,21 +373,67 @@ int Audio::loadSfx(const Vfs& vfs, std::string_view name) {
 void Audio::playSfx(int id, float gain) {
     if (id < 0 || static_cast<size_t>(id) >= sfx_.size() || !sfx_[static_cast<size_t>(id)].frames) return;
     if (dev_) SDL_LockAudioDevice(dev_);
-    Voice* slot = nullptr;
-    for (Voice& v : voices_)
-        if (v.clip < 0) {
-            slot = &v;
-            break;
-        }
-    if (!slot) {  // all busy: steal the one that has played the longest
-        slot = &voices_[0];
-        for (Voice& v : voices_)
-            if (v.pos > slot->pos) slot = &v;
-    }
+    Voice* slot = freeVoice();
+    *slot = Voice{};
     slot->clip = id;
-    slot->pos = 0;
     slot->gain = gain;
     if (dev_) SDL_UnlockAudioDevice(dev_);
+}
+
+Audio::Voice* Audio::freeVoice() {
+    for (Voice& v : voices_)
+        if (v.clip < 0) return &v;
+    Voice* oldest = &voices_[0];   // all busy: steal the one that has played the longest
+    for (Voice& v : voices_)
+        if (v.pos > oldest->pos) oldest = &v;
+    return oldest;
+}
+
+int Audio::addCue(const std::vector<uint8_t>& wav) {
+    AudioClip clip;
+    if (!decodeWav(wav, rate_, clip) || !clip.frames) return -1;
+    clip.looped = false;
+    if (dev_) SDL_LockAudioDevice(dev_);
+    cues_.push_back(std::move(clip));
+    if (dev_) SDL_UnlockAudioDevice(dev_);
+    return static_cast<int>(cues_.size()) - 1;
+}
+
+void Audio::playCue(int id, int channel, float gain, bool spoken) {
+    if (id < 0 || static_cast<size_t>(id) >= cues_.size()) return;
+    if (dev_) SDL_LockAudioDevice(dev_);
+    Voice* slot = nullptr;
+    if (channel >= 0)
+        for (Voice& v : voices_)
+            if (v.clip >= 0 && v.cue && v.channel == channel) slot = &v;
+    if (!slot) slot = freeVoice();
+    *slot = Voice{};
+    slot->clip = id;
+    slot->gain = gain;
+    slot->cue = true;
+    slot->spoken = spoken;
+    slot->channel = channel;
+    if (dev_) SDL_UnlockAudioDevice(dev_);
+}
+
+void Audio::stopCues(int keepChannel) {
+    if (dev_) SDL_LockAudioDevice(dev_);
+    for (Voice& v : voices_)
+        if (v.cue && (keepChannel < 0 || v.channel != keepChannel)) v.clip = -1;
+    if (dev_) SDL_UnlockAudioDevice(dev_);
+}
+
+void Audio::clearCues() {
+    stopCues();
+    if (dev_) SDL_LockAudioDevice(dev_);
+    cues_.clear();
+    if (dev_) SDL_UnlockAudioDevice(dev_);
+}
+
+size_t Audio::cuesPlaying() const {
+    size_t n = 0;
+    for (const Voice& v : voices_) n += v.clip >= 0 && v.cue ? 1 : 0;
+    return n;
 }
 
 void Audio::playVoice(int id, float gain) {
@@ -423,7 +469,7 @@ void Audio::mix(int16_t* out, int frames) {
     const bool musicLive = cur_ >= 0 && (wantMusic_ || musicGain_ > 0.0f);
     const float fadeInStep = 1.0f / (kFadeInSeconds * static_cast<float>(rate_));
     const float fadeOutStep = 1.0f / (kFadeOutSeconds * static_cast<float>(rate_));
-    const float mg = masterVol_ * musicVol_, sg = masterVol_ * sfxVol_;
+    const float mg = masterVol_ * musicVol_, sg = masterVol_ * sfxVol_, vg = masterVol_ * voiceVol_;   // voices have their own volume
     for (int i = 0; i < frames; ++i) {
         float l = 0, r = 0;
         if (musicLive) {
@@ -466,12 +512,12 @@ void Audio::mix(int16_t* out, int frames) {
         }
         for (Voice& v : voices_) {
             if (v.clip < 0) continue;
-            const AudioClip& c = sfx_[static_cast<size_t>(v.clip)];
+            const AudioClip& c = v.cue ? cues_[static_cast<size_t>(v.clip)] : sfx_[static_cast<size_t>(v.clip)];
             if (v.pos >= c.frames) {
                 v.clip = -1;
                 continue;
             }
-            const float g = v.gain * sg * (1.0f / 32768.0f);
+            const float g = v.gain * (v.spoken ? vg : sg) * (1.0f / 32768.0f);
             l += static_cast<float>(c.pcm[static_cast<size_t>(v.pos) * 2]) * g;
             r += static_cast<float>(c.pcm[static_cast<size_t>(v.pos) * 2 + 1]) * g;
             ++v.pos;
@@ -481,7 +527,7 @@ void Audio::mix(int16_t* out, int frames) {
             if (voiceCh_.pos >= c.frames) {
                 voiceCh_.clip = -1;
             } else {
-                const float g = voiceCh_.gain * sg * voiceVol_ * (1.0f / 32768.0f);
+                const float g = voiceCh_.gain * vg * (1.0f / 32768.0f);
                 l += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2]) * g;
                 r += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2 + 1]) * g;
                 ++voiceCh_.pos;

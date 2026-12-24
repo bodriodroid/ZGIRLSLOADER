@@ -30,6 +30,8 @@ struct MenuOption {
     std::string keyword;      // ACT_* action, OPT_* setting key, or a sub-menu .ini name
     std::string defaultChoice;
     std::vector<std::string> choices;  // file order; DefaultChoice is one of them
+    std::vector<std::string> jpChoices;   // Choice_JPVoice / DefaultChoice_JPVoice: offered only when the Japanese recordings are there
+    std::string jpDefault;
     bool p1Lock = false;               // online-only: player 1 must own the controls
     bool restart = false;              // changing it needs a restart in the original
     bool defaultCursor = false;        // the cursor starts on this entry

@@ -212,6 +212,7 @@ struct Event {
     enum Kind : uint8_t { NodeEvent = 0, HitSpark = 1, BlockSpark = 2, MatchPhase = 3, TagIn = 4 };
     uint64_t tick = 0;     // Stats::ticks when it was raised
     int object = 0;        // Object::id of the object whose node raised it (HitSpark / BlockSpark: the attacker)
+    const Object* owner = nullptr;   // NodeEvent: the fighter that object belongs to (itself for a fighter's own body)
     uint32_t hash = 0;     // NodeEvent: name hash from the node's event list; HitSpark / BlockSpark: the hit data's effect index
     float x = 0, y = 0;    // where the object stood (HitSpark / BlockSpark: where the defender stood)
     uint8_t kind = NodeEvent;
@@ -308,6 +309,10 @@ struct World {
         for (float& g : globals) g = 0;
     }
 };
+
+// Is a script condition true for `o` right now?  Read only (the object's random generator is not advanced): presentation code
+// (the sound banks' conditions) asks this between two ticks.
+bool testScript(Object& o, World& w, const Chain& chain);
 
 // Creates `o` from a character body (or one of its children) at `x`.
 void init(Object& o, const foit::Character& ch, const foit::Object& def, float x, bool facingRight, int inputRing = -1);

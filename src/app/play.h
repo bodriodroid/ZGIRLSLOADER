@@ -28,6 +28,7 @@
 #include "arcade.h"
 #include "art.h"
 #include "audio.h"
+#include "fight_sound.h"
 #include "boot_splash.h"
 #include "music_player.h"
 #include "dds.h"
@@ -300,7 +301,8 @@ public:
     void setRoster(const std::vector<CharacterAssets>& roster);
     void setLevels(const std::vector<LevelInfo>& levels);
     void setStageTable(const std::vector<StageEntry>& table) { stageTable_ = table; }   // stages.ini: menu stage id -> .lvl
-    void setAudio(Audio* a) { audio_ = a; }   // the volumes of the in-match Options page are applied to it
+    void setAudio(Audio* a) { audio_ = a; }
+    const FightSound& fightSound() const { return sound_; }   // the volumes of the in-match Options page are applied to it
     void setMusic(MusicPlayer* m) { music_ = m; }
 
     // ---- per-frame
@@ -336,6 +338,7 @@ public:
     bool takeExit() {
         const bool e = exitToMenu_;
         exitToMenu_ = false;
+        if (e) sound_.stop();
         return e;
     }
     // True once after "Change Characters" (pause or result screen) left the match: the menu opens the Character Select of the same fight mode again.
@@ -523,6 +526,15 @@ private:
     int foitPhase_ = -1;           // the world's phase at the last tick: a change moves the cards / banners along
     std::vector<fight::FoitView> views_;
     fx::SparkFx sparks_;   // hit / block sparks and dust of the data driven fight (hitspark.foit + data/sprites)
+    FightSound sound_;     // what the fight sounds like (the player's sound banks)
+    void loadFightSounds();
+    // The announcer (hitspark.snd-wav), at the moments the game speaks: the round cards, the K.O., the result banner, the pause.
+    void announceRound();
+    void announcePause(bool paused);
+    uint32_t goLine_ = 0;          // the line that goes with "Action!" (it follows the card's)
+    bool pauseSaid_ = false;       // "PauseGame" was said: resuming answers
+    int rwCode_ = 0, rwPct_ = 0;   // the result banner's case, for its line
+    bool rwSaid_ = false;
     bool buildFoit(const LevelInfo* lv);
     void hitFlashTick();
     void syncFoitFlow();           // after every tick: the world's round flow -> phase_ / cards / wins / the end of the match

@@ -280,6 +280,7 @@ private:
     std::string own(const std::string& key) const;        // ZDroid's own strings, en/es
     bool ownCustom(const std::string& key) const;         // the player's LangZLoader file has its own line for this one
     const MenuDef& def(const std::string& file);
+    void addVoiceChoices(MenuDef& d);   // Voice Settings: "Japanese" for the fighters / announcer whose recordings are in the data
     Page makePage(const std::string& file);
     Page makeRoot();
     void push(const std::string& file);

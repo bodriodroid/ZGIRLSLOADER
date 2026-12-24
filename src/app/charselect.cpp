@@ -408,7 +408,8 @@ std::set<std::string> CharSelect::parseLocked(const std::string& text) {
 
 // The scene's confirm cue names the announcer's sound event ("UISound/charconfirm.a.filia.txt": slot AnnouncerFilia_P1, pan left);
 // the recording itself is "UISound/charconfirm.filia.p1.wav" ("charconfirm.b." = player 2), with its own folder for Japanese.
-std::string voiceFile(const std::string& cue, bool jp, const std::function<bool(const std::string&)>& altOf) {
+std::string voiceFile(const std::string& cue, bool jp, const std::function<bool(const std::string&)>& altOf,
+                      const std::function<bool(const std::string&)>& jpOf) {
     const std::string pre = "UISound/charconfirm.";
     if (cue.rfind(pre, 0) != 0 || cue.size() < 4 || cue.compare(cue.size() - 4, 4, ".txt") != 0) return cue;
     std::string rest = cue.substr(pre.size(), cue.size() - pre.size() - 4);   // "a.filia", "b.marie.playable"
@@ -420,6 +421,7 @@ std::string voiceFile(const std::string& cue, bool jp, const std::function<bool(
         if (rest.size() > t.size() && rest.compare(rest.size() - t.size(), t.size(), t) == 0) rest.resize(rest.size() - t.size());
     }
     // the fighters with an alternate voice pack play its recording when the player chose it (the Japanese folder has none)
+    jp = jp || (jpOf && jpOf(rest));
     return charvoice::confirmWav(rest, side == 'b' ? 1 : 0, !jp && altOf && altOf(rest), jp);
 }
 
@@ -439,7 +441,7 @@ bool CharSelect::toggleAltVoice() {
     altSet_(name, alt);
     const int pl = player_ == 1 ? 1 : 0;
     if (alt) sounds_.emplace_back(charvoice::altChime(pl), 1.0f);
-    sounds_.emplace_back(charvoice::confirmWav(name, pl, alt, jpVoice_), 1.0f);   // the pack's line, as a preview
+    sounds_.emplace_back(charvoice::confirmWav(name, pl, alt, jpVoice_ || (jpGet_ && jpGet_(name))), 1.0f);   // the pack's line, as a preview
     return true;
 }
 
@@ -698,7 +700,7 @@ void CharSelect::tickClock(int nowMs) {
     for (Layer* l : layers) {
         if (!l->v) continue;
         for (const GbsSoundCue& c : l->p.takeCues()) {
-            const std::string nm = scene_ ? voiceFile(scene_->soundName(c.soundId), jpVoice_, altGet_) : std::string();
+            const std::string nm = scene_ ? voiceFile(scene_->soundName(c.soundId), jpVoice_, altGet_, jpGet_) : std::string();
             if (!nm.empty()) sounds_.emplace_back(nm, c.volume);
         }
     }

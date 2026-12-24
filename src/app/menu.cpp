@@ -6,6 +6,7 @@
 #include "zd_features.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <future>
 #include <cmath>
@@ -26,6 +27,7 @@
 #include "vfs.h"
 #include "boot_splash.h"
 #include "char_voices.h"
+#include "snd_bank.h"
 #include "dev_options.h"
 #include "pc_input.h"
 #include "saved_teams.h"
@@ -242,6 +244,12 @@ static const zloc::P* ownPair(const std::string& key) {
         {"voice.painwheel", ZP("Painwheel Voice", "Voz de Painwheel")},
         {"voice.parasoul", ZP("Parasoul Voice", "Voz de Parasoul")},
         {"voice.peacock", ZP("Peacock Voice", "Voz de Peacock")},
+        {"voice.jp.desc", ZP("Original or Japanese voice for this fighter, in the fight and on the character select.", "Voz original o japonesa de este luchador, en el combate y en la selección de personaje.")},
+        {"voice.announcer.desc", ZP("The announcer's voice in the fight.", "La voz del anunciante en el combate.")},
+        {"c.AnnouncerVoice", ZP("Announcer", "Anunciante")},
+        {"c.AnnouncerMale", ZP("Male", "Masculino")},
+        {"c.AnnouncerMaleJP", ZP("Male (Japanese)", "Masculino (Japonés)")},
+        {"c.Japanese", ZP("Japanese", "Japonés")},
         {"voice.desc", ZP("Original or Alternate Voice Pack for this fighter. It also changes the line the character select announces.", "Paquete de voz original o alternativo de este luchador. También cambia la frase que anuncia la selección de personaje.")},
         {"c.Off", ZP("Off", "No")},
         {"c.Window", ZP("Window", "Ventana")},
@@ -316,10 +324,74 @@ const MenuDef& MenuScreen::def(const std::string& file) {
                 for (const Lang& l : kLangs) known = known || zl.code == l.code;
                 if (!known && std::find(o.choices.begin(), o.choices.end(), zl.name) == o.choices.end()) o.choices.push_back(zl.name);
             }
+    if (file == "voiceSettings.ini") addVoiceChoices(d);
     for (const MenuOption& o : d.options)
         if (o.type == MenuOptType::Setting && !o.keyword.empty())
             defaults_.emplace(o.keyword, o.defaultChoice.empty() && !o.choices.empty() ? o.choices.front() : o.defaultChoice);
     return defs_.emplace(file, std::move(d)).first->second;
+}
+
+// Voice Settings grows with what the data has: the announcer's Japanese recording and a "Japanese" choice for every fighter whose
+// _jpvoice bank is there.  The game's own page lists them as Choice_JPVoice rows, kept only when that bank exists.
+void MenuScreen::addVoiceChoices(MenuDef& d) {
+    if (!gd_) return;
+    sndbank::PackageCache packages;
+    const auto hasJp = [&](const std::string& stem) {
+        return !stem.empty() && sndbank::findBankFile(gd_->vfs(), stem + ".snd-wav_jpvoice", nullptr, nullptr, packages);
+    };
+    const auto rowOf = [&](const std::string& key) -> MenuOption* {
+        for (MenuOption& o : d.options)
+            if (o.keyword == key) return &o;
+        return nullptr;
+    };
+    const auto offer = [](MenuOption& o, const std::string& choice) {
+        if (std::find(o.choices.begin(), o.choices.end(), choice) == o.choices.end()) o.choices.push_back(choice);
+    };
+    const auto newRow = [](const std::string& key, const std::string& text, const char* desc, const std::string& first) {
+        MenuOption o;
+        o.type = MenuOptType::Setting;
+        o.text = text;
+        o.description = desc;
+        o.defaultChoice = first;
+        o.choices = {first};
+        o.keyword = key;
+        return o;
+    };
+    for (MenuOption& o : d.options) {
+        const std::string who = "OPT_STR_CHARVOICE_";
+        const std::string stem = o.keyword == charvoice::kAnnouncerKey ? std::string("hitspark")
+                                 : o.keyword.rfind(who, 0) == 0       ? normalizeKey(o.keyword.substr(who.size()))
+                                                                      : std::string();
+        if (o.jpChoices.empty() || !hasJp(stem)) continue;
+        for (const std::string& c : o.jpChoices) offer(o, c);
+        if (!o.jpDefault.empty()) o.defaultChoice = o.jpDefault;
+    }
+    if (hasJp("hitspark")) {
+        if (!rowOf(charvoice::kAnnouncerKey)) {   // right under the volume
+            const size_t at = std::min<size_t>(1, d.options.size());
+            d.options.insert(d.options.begin() + static_cast<std::ptrdiff_t>(at),
+                             newRow(charvoice::kAnnouncerKey, "AnnouncerVoice", "@own:voice.announcer.desc", charvoice::kAnnouncerValue));
+        }
+        offer(*rowOf(charvoice::kAnnouncerKey), charvoice::kAnnouncerJpValue);
+    }
+    if (!inv_) return;
+    for (const CharacterAssets& ca : inv_->characters) {
+        const std::string id = normalizeKey(ca.name);
+        if (id == "hitspark" || (!CharSelect::isBaseName(ca.name) && ca.palettes.empty()) || !hasJp(id)) continue;
+        const std::string key = charvoice::settingKey(id);
+        if (!rowOf(key)) {
+            std::string label = hudart::displayName(id);   // "BIG BAND" -> "Big Band"
+            bool start = true;
+            for (char& c : label) {
+                c = static_cast<char>(start ? std::toupper(static_cast<unsigned char>(c)) : std::tolower(static_cast<unsigned char>(c)));
+                start = c == ' ' || c == '.';
+            }
+            std::string text = zloc::tr("{name} Voice", "Voz de {name}");   // the same shape as the alternate pack rows
+            if (const size_t at = text.find("{name}"); at != std::string::npos) text.replace(at, 6, label);
+            d.options.push_back(newRow(key, text, "@own:voice.jp.desc", charvoice::kOriginalValue));
+        }
+        offer(*rowOf(key), charvoice::kJapaneseValue);
+    }
 }
 
 MenuScreen::GameEntry MenuScreen::classifyGameEntry(const MenuOption& o) const {
@@ -726,7 +798,7 @@ play::Rules MenuScreen::rules() const {
 
 bool MenuScreen::settingImplemented(const std::string& k) const {
     return k.rfind("ZD_DEV_", 0) == 0 || k.rfind("ZD_PC_", 0) == 0 || k.rfind("MOD:", 0) == 0 || k == "OPT_STR_SPDIFFICULTY" || k == "OPT_INT_NUM_ROUNDS" || k == "OPT_STR_TIME_LIMIT" || k == "OPT_STR_GAME_LANGUAGE" ||
-           k == "OPT_INT_MASTER_VOL" || k == "OPT_INT_MUSIC" || k == "OPT_INT_EFFECTS" || k == "OPT_INT_VOICE" || k.rfind("OPT_STR_CHARVOICE_", 0) == 0;
+           k == "OPT_INT_MASTER_VOL" || k == "OPT_INT_MUSIC" || k == "OPT_INT_EFFECTS" || k == "OPT_INT_VOICE" || k.rfind("OPT_STR_CHARVOICE_", 0) == 0 || k == charvoice::kAnnouncerKey;
 }
 
 bool MenuScreen::isFightAction(const std::string& k) {
@@ -1016,6 +1088,9 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
     charSel_.setAltVoiceHooks(   // the voice pack of each fighter is the Voice Settings row; V / pad Y on the select screen flips it
         [this](const std::string& who) { return charvoice::isAlt(who, settingValue(charvoice::settingKey(who))); },
         [this](const std::string& who, bool alt) { setSetting(charvoice::settingKey(who), alt ? charvoice::altValue(who) : std::string(charvoice::kOriginalValue)); });
+    charSel_.setJapaneseHook([this](const std::string& who) {   // the Japanese confirm line, when chosen and recorded
+        return charvoice::isJapanese(settingValue(charvoice::settingKey(who))) && gd_ && gd_->vfs().exists(charvoice::confirmWav(who, 0, false, true));
+    });
     charSel_.setTeamSizeLocked(story || partnerPass_ || !kFightEnabled);   // the size step belongs to a player's first pass only
     charSel_.setPlayer(pickingP2_ ? 1 : 0);
     charSel_.setSkipStage(pickingP2_ || partnerPass_);   // player 2's pass and the extra fighters only pick the fighter: the stage was chosen in player 1's

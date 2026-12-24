@@ -169,6 +169,7 @@ void SparkFx::reset() {
     world_.objects.clear();
     world_.pool.clear();
     world_.events.clear();
+    cues_.clear();
 }
 
 void SparkFx::spawn(const rt::Event& e) {
@@ -198,6 +199,9 @@ void SparkFx::spawn(const rt::Event& e) {
 void SparkFx::tick() {
     if (!loaded_ || live_.empty()) return;
     rt::tickAll(world_, nullptr, 0);
+    if (cues_.size() < 256)
+        for (const rt::Event& e : world_.events)
+            if (e.kind == rt::Event::NodeEvent) cues_.push_back(e);
     world_.events.clear();
     for (size_t i = 0; i < live_.size();) {
         if (live_[i]->o.alive) {
@@ -208,6 +212,17 @@ void SparkFx::tick() {
         world_.objects.erase(std::remove(world_.objects.begin(), world_.objects.end(), dead), world_.objects.end());
         live_.erase(live_.begin() + static_cast<std::ptrdiff_t>(i));
     }
+}
+
+void SparkFx::takeCues(std::vector<rt::Event>& out) {
+    out.insert(out.end(), cues_.begin(), cues_.end());
+    cues_.clear();
+}
+
+bool SparkFx::cueHolds(const rt::Event& e, const foit::Chain& c) {
+    for (rt::Object* o : world_.objects)
+        if (o->id == e.object) return rt::testScript(*o, world_, c);
+    return true;   // the effect is gone already
 }
 
 std::string SparkFx::liveState(size_t i, int* frame) const {

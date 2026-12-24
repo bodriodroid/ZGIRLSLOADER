@@ -32,5 +32,16 @@ std::string confirmWav(const std::string& charId, int player, bool alt, bool jap
 // The chime of choosing the alternate pack: "UISound/selectconfirm.alt.p1.wav".
 std::string altChime(int player);
 
+// The fight's voice banks.  A fighter whose Japanese recordings are in the data (characters/<name>.snd-wav_jpvoice) offers "Japanese" in
+// Voice Settings, stored in the same per-character key; the announcer has its own key with the game's values.
+inline constexpr const char* kJapaneseValue = "Japanese";
+inline constexpr const char* kAnnouncerKey = "OPT_STR_ANNOUNCER_VOICE";
+inline constexpr const char* kAnnouncerValue = "AnnouncerMale";     // the game's default
+inline constexpr const char* kAnnouncerJpValue = "AnnouncerMaleJP";
+bool isJapanese(const std::string& settingValue);   // "Japanese", "AnnouncerMaleJP" ...
+// The bank files to try for a fighter (or "hitspark"), best first: the alternate pack before the base one, the Japanese recording first
+// when it was chosen, and the Japanese one as the last resort when the data has nothing else (better than silence).
+std::vector<std::string> bankFiles(const std::string& charId, bool alt, bool japanese);
+
 }  // namespace charvoice
 }  // namespace zengine
