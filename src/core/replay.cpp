@@ -201,7 +201,7 @@ std::vector<int> toPrune(std::vector<int> taken, int keep) {
     return out;
 }
 
-std::string describe(const Header& h, bool es) {
+std::string describe(const Header& h) {
     const auto who = [](const Team& t) {
         std::string s = t.fighter[0];
         for (int k = 1; k < t.n && k < 3; ++k) s += "+" + t.fighter[k];

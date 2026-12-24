@@ -198,7 +198,7 @@ namespace {
 struct JsonCursor {
     std::string_view s;
     size_t i = 0;
-    std::string err;
+    std::string err{};
 
     void ws() {
         while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) ++i;

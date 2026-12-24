@@ -25,7 +25,7 @@ enum Code : int { kNone = 0, kCrash = 1, kNoAudio = 2, kNoData = 3, kModDamaged 
 constexpr int kCodeCount = 5;
 
 const char* name(Code c);                      // "crash", "no-audio", ...
-const char* meaning(Code c, bool spanish);     // one short sentence
+const char* meaning(Code c);                   // one short sentence, in the loader's language (zloc)
 std::string displayText(Code c);               // what the seven-segment display shows: "Err 3"
 inline bool isFatal(Code c) { return c == kCrash; }
 

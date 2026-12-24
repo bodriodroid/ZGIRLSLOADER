@@ -18,7 +18,6 @@ enum Floor : uint8_t { kFloorImpact = 0, kFloorLie = 1, kFloorWait = 2 };
 
 inline fixed F(float v) { return static_cast<fixed>(std::lround(v * static_cast<float>(kFixedOne))); }
 inline int whole(fixed v) { return v >> kFixedShift; }
-inline int sgn(int v) { return v > 0 ? 1 : (v < 0 ? -1 : 0); }
 inline int faceSign(const Fighter& f) { return f.facing == Facing::kRight ? 1 : -1; }
 
 uint32_t nextRng(uint32_t& s) {

@@ -31,7 +31,7 @@ const char* name(Code c) {
     }
 }
 
-const char* meaning(Code c, bool es) {
+const char* meaning(Code c) {
     switch (c) {
         case kCrash: return zloc::tr("The runtime crashed", "El runtime se cerro de golpe");
         case kNoAudio: return zloc::tr("Running without the game's voices / music", "Corre, pero sin voces ni musica del juego");

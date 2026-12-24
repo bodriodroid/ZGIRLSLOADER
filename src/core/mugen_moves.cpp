@@ -56,7 +56,7 @@ ChainNode test(int s, uint8_t op, float v) {   // boolean node: slot <op> litera
     n.b = n.c = lit(v);
     return n;
 }
-constexpr uint8_t kLt = 0x10, kGt = 0x11, kEq = 0x12, kGe = 0x13, kLe = 0x14, kNe = 0x15;
+constexpr uint8_t kEq = 0x12, kLe = 0x14, kNe = 0x15;   // the VM's tests: ==, <=, !=
 
 // ---- inputs -------------------------------------------------------------------------------------------------------------------------------------------------
 enum { F = 0, DF = 1, D = 2, DB = 3, B = 4, UB = 5, U = 6, UF = 7, NEUTRAL = 8, ANY = 9, NEVER = 10 };

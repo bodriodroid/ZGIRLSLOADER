@@ -71,7 +71,7 @@ std::vector<int> toPrune(std::vector<int> taken, int keep);
 uint32_t sum32(const void* data, size_t n);
 
 // Short line for the list: "Annie vs Marie - Falling_Wreckage - 1:32 - P1 wins".
-std::string describe(const Header& h, bool es);
+std::string describe(const Header& h);
 
 }  // namespace replay
 }  // namespace zengine

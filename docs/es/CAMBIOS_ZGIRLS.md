@@ -750,13 +750,13 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 ## Build 0.0.0.9-Dev (en curso)
 
 - **Versión** `0.0.0.9-Dev` (`versionCode 32`). Sigue siendo "medio jugable". La 0.0.0.8-Dev queda con: Survival, Training Options, Replays, traducciones `LangZLoader`, barra de Drama, equipos guardados y Music Select.
-- Entra en esta versión: voces por personaje y las variantes del menú de pausa por modo (ver abajo según se vayan cerrando).
+- Entra en esta versión: voces por personaje, las variantes del menú de pausa por modo y el sonido en combate (ver abajo).
 
 ### Voces por personaje (Voice Settings)
 - **Ayuda y opciones → Settings → «Voice Settings...»** abre la página de voces (en la lista de opciones del juego): **volumen de voces** (`OPT_INT_VOICE`, 0-100) y una fila por cada luchador que tiene paquete alternativo según el propio juego: **Big Band** (Saxploitation), **Double** (Politician), **Painwheel** (Valley Girl), **Parasoul** (Salty) y **Peacock** (Anime). La fila antes salía atenuada. Si tus datos traen su propio `voiceSettings.ini`, se usa ese.
 - **En la selección de personaje**: con uno de esos cinco bajo el cursor, **V** (teclado), **Y** (mando) o tocar el chip «V: voice - …» cambia entre original y alternativa; suena el aviso de la alternativa y una muestra de la frase. El pedestal usa la etiqueta del juego (`P1_F1_AltVoice`, «Original / Alternate Voice Pack»).
 - El volumen de voces también está en las opciones del menú de pausa y controla el canal de voz (frases de historia y el anunciador de la selección).
-- **Lo que NO hace todavía:** en los datos que hay solo existen las frases alternativas de la pantalla de selección (`UISound/charconfirm.<nombre>.alt.pN.wav`). Las voces dentro del combate (golpes, frases) no existen aún en el cargador, así que el paquete alternativo no se oye en la pelea.
+- **En combate**: se usa el banco alternativo si tus datos traen `characters/<nombre>_alt1.snd-wav`; si no, suena el original (la frase alternativa de la selección sigue saliendo de `UISound/charconfirm.<nombre>.alt.pN.wav`).
 - Código: `src/core/char_voices.{h,cpp}` (qué luchadores, clave del ajuste, archivo que toca; con pruebas), `CharSelect::setAltVoiceHooks/toggleAltVoice`, `MenuScreen::submenuPage`, `Audio::setVolumes(..., voice)`.
 
 ### Menú de pausa por tipo de combate
@@ -767,3 +767,12 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
   - **Tutoriales/pruebas:** Continuar, Ayuda y opciones, Lista de comandos, Salir. **Replays:** …, Volver a los replays.
 - Cambiar personajes y Cambiar escenario preguntan antes. **Cambiar personajes ahora vuelve a la selección de personaje del mismo modo** (también desde la pantalla de resultado; antes iba al menú principal). Se quitaron las filas atenuadas de Clasificaciones y Logros.
 - Aviso: los `.ini` de pausa del juego no están en los datos locales; las filas son las que corresponden a cada modo según las cadenas del juego (`ChangeCharacter`, `ChangeStage`, `BackToMain`). «Cambiar escenario» pasa al escenario siguiente y reinicia la pelea, no abre el selector.
+
+### Sonido en combate (bancos del juego)
+- El combate ya suena con los bancos `.snd-wav` de **tus** datos: `characters/<nombre>.snd-wav` por luchador y `hitspark.snd-wav` para chispas y locutor (archivos sueltos o dentro de un `.gfs`). El cargador no incluye ningún sonido.
+- Qué suena: voces y efectos de cada movimiento (los eventos del propio `.foit`), sus frases de enfrentamiento según quién está en pantalla, las chispas de golpe y el **locutor** (ronda y «Action», K.O. / Perfect / tiempo, resultado de la ronda, pausa, revancha y derrota en Arcade/Historia).
+- **Voces japonesas:** con `characters/<nombre>.snd-wav_jpvoice`, Voice Settings ofrece «Japanese» para ese luchador; con `hitspark.snd-wav_jpvoice`, el locutor «Male (Japanese)». Con el juego en japonés y sin nada guardado se usan por defecto. Si de un luchador solo está el banco japonés, se usa ese.
+- **Volumen:** las voces ya no se multiplican por el volumen de efectos (antes, bajar los efectos bajaba también las voces).
+- En PC/Linux, `ZDROID_SOUND_LOG=1` imprime las líneas `[sound]` (bancos cargados, cada sonido y cada aviso del locutor).
+- **Límites:** no se aplican los rangos de tono ni de posición del banco; solo WAV (PCM/ADPCM); el motor antiguo (no dirigido por datos) sigue mudo; no se usa `CharacterDeath` ni los locutores femenino/soviético/dazed (sus bancos no están en los datos); falta saber cuándo suena uno de los gritos de dolor.
+- Código: `src/core/snd_bank.{h,cpp}` (formato, elección y locutor; con pruebas), `src/app/fight_sound.{h,cpp}`, `Audio::addCue/playCue`, `PlayScreen::loadFightSounds`.

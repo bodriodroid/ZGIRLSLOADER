@@ -335,7 +335,8 @@ endif()
 if(ZDROID_OTTERUI)
   file(GLOB ZDROID_OTTERUI_SRC CONFIGURE_DEPENDS third_party/otterui/src/*.cpp third_party/otterui/src/*/*.cpp)
   add_library(otterui_rt STATIC ${ZDROID_OTTERUI_SRC} src/otter/utf8proc_lite.cpp)
-  target_include_directories(otterui_rt PUBLIC third_party/otterui/inc PRIVATE third_party/otterui/src)
+  target_include_directories(otterui_rt SYSTEM PUBLIC third_party/otterui/inc)   # SYSTEM: the vendored headers do not warn in our code
+  target_include_directories(otterui_rt PRIVATE third_party/otterui/src)
   set_target_properties(otterui_rt PROPERTIES POSITION_INDEPENDENT_CODE ON)
   if(NOT MSVC)
     target_compile_options(otterui_rt PRIVATE -w)   # third-party code, compiled as shipped

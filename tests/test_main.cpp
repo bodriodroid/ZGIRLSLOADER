@@ -3416,6 +3416,82 @@ static void testSndBank() {
     Bytes huge;
     u32(huge, 0x7fffffffu);
     CHECK(!sndbank::parse(huge, bank, &err) && !err.empty() && bank.cues.empty());
+
+    // The announcer's lines: a group whose only condition is "SOUNDSLOT == <name hash>" (slot 152, the hash as a literal's raw bits)
+    const uint32_t pause = palfx::nameHash("PauseGame");
+    Bytes s;
+    u32(s, 1);
+    u32(s, 0xababd864u);
+    u32(s, 0);
+    u32(s, 2);   // the PauseGame group, then one with no condition
+    s.push_back(1);
+    s.insert(s.end(), {1, 0, 0x24, 1, 22, 152});   // a = slot 152, c = the hash; "==" as a test
+    u32(s, 0);
+    u32(s, pause);
+    s.push_back(1);
+    choice(s, 1.0f, 0, 100, 1, 0, 0);
+    s.push_back(0);
+    s.push_back(1);
+    choice(s, 1.0f, 0, 100, 1, 0, 0);
+    u32(s, 1);
+    u32(s, 4);
+    u32(s, 0);
+    u32(s, 0);
+    s.insert(s.end(), 4, 0x55);
+    sndbank::Bank system;
+    CHECK(sndbank::parse(s, system, &err));
+    const sndbank::Group* line = sndbank::systemGroup(system, pause);
+    CHECK(line && line->hasChain && sndbank::pickFrom(*line, rng) == &line->choices[0]);
+    CHECK(!sndbank::systemGroup(system, palfx::nameHash("UnpauseGame")) && !sndbank::systemGroup(bank, pause));
+
+    // which line goes with what
+    using palfx::nameHash;
+    const announcer::RoundLines second = announcer::roundLines(2, false, 999);
+    CHECK(second.card == nameHash("Round02") && second.go == nameHash("RoundAction"));
+    CHECK(announcer::roundLines(12, false, 0).card == 0);   // there is no "Round012"
+    const announcer::RoundLines single = announcer::roundLines(1, true, 0);
+    CHECK(single.card == nameHash("MatchIntro") && single.go == nameHash("MatchStart"));
+    CHECK(announcer::roundLines(1, true, 999).card == 0xf8837a8eu);
+    CHECK(announcer::ko(true, true) == nameHash("CutDoubleKO") && announcer::ko(false, true) == nameHash("CutPerfect"));
+    CHECK(announcer::ko(false, false) == nameHash("CutNormal") && announcer::timeOver() == nameHash("CutTimeOut"));
+    CHECK(announcer::result(1, 100) == nameHash("VictoryPerfect") && announcer::result(2, 50) == nameHash("VictoryTimeOut"));
+    CHECK(announcer::result(3, 0) == nameHash("VictoryDraw") && announcer::result(6, 0) == nameHash("VictoryDoubleKO"));
+    CHECK(announcer::result(4, 100) == nameHash("VictoryPerfect") && announcer::result(4, 10) == nameHash("VictoryCloseCall"));
+    CHECK(announcer::result(5, 85) == nameHash("VictoryBig") && announcer::result(4, 50) == nameHash("VictoryP1Generic"));
+    CHECK(announcer::result(5, 50) == nameHash("VictoryP2Generic") && announcer::result(0, 50) == 0);
+
+    // a bank is found as a loose file or inside a .gfs package of the data
+    const std::string dir = makeTempDir("sndbank");
+    writeText(dir + "/characters/loose.snd-wav", "LOOSE");
+    auto be = [](std::string& v, uint64_t x, int bytes) {
+        for (int i = bytes - 1; i >= 0; --i) v.push_back(static_cast<char>((x >> (8 * i)) & 0xff));
+    };
+    const std::string entry = "characters/packed.snd-wav";
+    std::string table;
+    be(table, 20, 8);
+    table += "Reverge Package File";
+    be(table, 3, 8);
+    table += "1.1";
+    be(table, 1, 8);
+    be(table, entry.size(), 8);
+    table += entry;
+    be(table, 6, 8);
+    be(table, 1, 4);
+    std::string pkg;
+    be(pkg, table.size() + 4, 4);
+    pkg += table + "PACKED";
+    writeText(dir + "/sounds.gfs", pkg);
+    Vfs vfs;
+    vfs.mount(dir);
+    sndbank::PackageCache cache;
+    Bytes got;
+    std::string from;
+    CHECK(sndbank::findBankFile(vfs, "loose.snd-wav", &got, &from, cache) && std::string(got.begin(), got.end()) == "LOOSE");
+    CHECK(sndbank::findBankFile(vfs, "packed.snd-wav", &got, &from, cache) && std::string(got.begin(), got.end()) == "PACKED");
+    CHECK(from == "sounds.gfs:" + entry);
+    CHECK(sndbank::findBankFile(vfs, "packed.snd-wav", nullptr, nullptr, cache));
+    CHECK(!sndbank::findBankFile(vfs, "absent.snd-wav", &got, nullptr, cache));
+    fs::remove_all(dir);
 }
 
 // The per-character voice packs (core/char_voices.h): which fighters have one, the setting's key and values, the select screen's recording
@@ -3434,6 +3510,17 @@ static void testCharVoices() {
     CHECK(confirmWav("filia", 0, true, false) == "UISound/charconfirm.filia.p1.wav");   // no alternate pack: the original line
     CHECK(confirmWav("bigband", 0, true, true) == "UISound/JP_chars/charconfirm.bigband.p1.wav");   // the Japanese folder has no alternates
     CHECK(altChime(0) == "UISound/selectconfirm.alt.p1.wav" && altChime(1) == "UISound/selectconfirm.alt.p2.wav");
+    // the fight's banks: the alternate pack before the base one, Japanese first when chosen and otherwise only as the last resort
+    CHECK(isJapanese("Japanese") && isJapanese(kAnnouncerJpValue) && !isJapanese("Default") && !isJapanese(kAnnouncerValue));
+    CHECK(bankFiles("Filia", false, false) == (std::vector<std::string>{"filia.snd-wav", "filia.snd-wav_jpvoice"}));
+    CHECK(bankFiles("filia", false, true) == (std::vector<std::string>{"filia.snd-wav_jpvoice", "filia.snd-wav"}));
+    CHECK(bankFiles("parasoul", true, false) ==
+          (std::vector<std::string>{"parasoul_alt1.snd-wav", "parasoul.snd-wav", "parasoul.snd-wav_jpvoice"}));
+    const MenuDef voices = parseMenuIni(
+        "Option:\nType: Setting\nText: Filia Voice\nDefaultChoice: Default\nChoice_JPVoice: Alt\n"
+        "DefaultChoice_JPVoice: Japanese\nKeyword: OPT_STR_CHARVOICE_FILIA\n");
+    CHECK(voices.options.size() == 1 && voices.options[0].choices == std::vector<std::string>{"Default"});
+    CHECK(voices.options[0].jpChoices == (std::vector<std::string>{"Alt", "Japanese"}) && voices.options[0].jpDefault == "Japanese");
     // every pack's wav exists in the real data when the tests are given it
     if (const char* d = std::getenv("ZDROID_TEST_UISOUND")) {
         for (const Pack& p : packs())
@@ -3679,10 +3766,10 @@ static void testReplayFormat() {
     CHECK_EQ(rp::nextNumber({3, 9, 4}), 10);
     CHECK((rp::toPrune({5, 1, 3, 2, 4}, 3) == std::vector<int>{1, 2}));
     CHECK(rp::toPrune({1, 2}, 5).empty());
-    zloc::setLanguage("en");   // the language is zloc's (the flag is kept for the callers)
-    CHECK(rp::describe(h, false).find("annie+marie vs bossmarie - Falling_Wreckage - 1:27 - P2 wins") == 0);
+    zloc::setLanguage("en");   // the language is zloc's
+    CHECK(rp::describe(h).find("annie+marie vs bossmarie - Falling_Wreckage - 1:27 - P2 wins") == 0);
     zloc::setLanguage("es");
-    CHECK(rp::describe(h, true).find("contra") != std::string::npos);
+    CHECK(rp::describe(h).find("contra") != std::string::npos);
     zloc::setLanguage("en");
 
     // the folder: numbered pairs, newest first, the oldest dropped past the limit, half pairs and strangers ignored
@@ -5514,8 +5601,7 @@ static void testErrCodes() {
     CHECK_EQ(err::displayText(err::kNone), std::string());
     CHECK(err::isFatal(err::kCrash) && !err::isFatal(err::kNoAudio));
     for (int c = 1; c <= err::kCodeCount; ++c) {
-        CHECK(std::string(err::meaning(static_cast<err::Code>(c), true)).size() > 5);
-        CHECK(std::string(err::meaning(static_cast<err::Code>(c), false)).size() > 5);
+        CHECK(std::string(err::meaning(static_cast<err::Code>(c))).size() > 5);
     }
     r.clearAll();
     CHECK(!r.any());

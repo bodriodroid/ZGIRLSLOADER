@@ -15,7 +15,6 @@ constexpr int kSlotTeamPos = 26, kSlotIsPoint = 27, kSlotAssistOk = 28;
 constexpr int kSlotFacing = 56;
 constexpr int kSlotHitStun = 53;
 constexpr int kSlotTotalStun = 38;
-constexpr int kSlotLife = 64;
 constexpr int kSlotRedLife = 65;
 constexpr int kSlotSuperBar = 66, kSlotSuperFlash = 71, kSlotSuperShadows = 72;
 constexpr int kSlotPalFxSelf = 73, kSlotPalFxSelf2 = 75, kSlotPalFxHit = 77, kSlotPalFxStatus = 79;

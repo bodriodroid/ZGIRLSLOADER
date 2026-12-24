@@ -203,7 +203,7 @@ void ErrOverlay::drawBadge(Ui& ui, uint32_t nowMs, const err::Registry& reg, boo
     }
     if (debug) {
         const std::vector<std::string> det = reg.details(code);
-        std::string line = err::displayText(code) + ": " + (det.empty() ? std::string(err::meaning(code, false)) : det.front());
+        std::string line = err::displayText(code) + ": " + (det.empty() ? std::string(err::meaning(code)) : det.front());
         line = Ui::fit(line, std::max(40, lw - 8));
         const int x = std::max(4, lw - Ui::textW(line) - 4);
         ui.fill(Rect{x - 3, b.y - 12, Ui::textW(line) + 6, 11}, Col{20, 2, 3, 215});
