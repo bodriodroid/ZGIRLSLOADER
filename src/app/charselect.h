@@ -135,6 +135,7 @@ public:
     // introspection (tests / smoke)
     int cursor() const { return cur_; }
     bool pickName(const std::string& name);   // cursor onto that character (smoke runs / tests); false = it has no usable cell
+    bool pickStage(const std::string& id);    // the stage step starts on this stage ("Change Stage"); false = not in the list
     // Presses "confirm" on the fighter under the cursor at the next update() (a saved team that was just loaded): the stage step follows, or the pick
     // is returned when this pass has no stage step.  Ignored outside the fighter step.
     void autoConfirm() { autoConfirm_ = true; }

@@ -384,6 +384,16 @@ bool CharSelect::pickName(const std::string& name) {
     return false;
 }
 
+bool CharSelect::pickStage(const std::string& id) {
+    for (size_t i = 0; i < stages_.size(); ++i)
+        if (stages_[i].id == id) {
+            stageIdx_ = prevStageIdx_ = static_cast<int>(i);
+            if (step_ == Step::Stage) showStage(false);
+            return true;
+        }
+    return false;
+}
+
 std::set<std::string> CharSelect::parseLocked(const std::string& text) {
     std::set<std::string> out;
     size_t pos = 0;
@@ -406,8 +416,9 @@ std::set<std::string> CharSelect::parseLocked(const std::string& text) {
     return out;
 }
 
-// The scene's confirm cue names the announcer's sound event ("UISound/charconfirm.a.filia.txt": slot AnnouncerFilia_P1, pan left);
-// the recording itself is "UISound/charconfirm.filia.p1.wav" ("charconfirm.b." = player 2), with its own folder for Japanese.
+// The scene's confirm cue names the announcer's sound event ("UISound/charconfirm.a.filia.txt": slot AnnouncerFilia_P1, pan left):
+// that is the announcer saying the name.  The fighter's own line is "UISound/charconfirm.filia.p1.wav" ("charconfirm.b." = player 2,
+// its own folder for Japanese): this gives its file, so the screen can have the name said first and the line right after.
 std::string voiceFile(const std::string& cue, bool jp, const std::function<bool(const std::string&)>& altOf,
                       const std::function<bool(const std::string&)>& jpOf) {
     const std::string pre = "UISound/charconfirm.";
@@ -420,8 +431,9 @@ std::string voiceFile(const std::string& cue, bool jp, const std::function<bool(
         const std::string t = tag;
         if (rest.size() > t.size() && rest.compare(rest.size() - t.size(), t.size(), t) == 0) rest.resize(rest.size() - t.size());
     }
-    // the fighters with an alternate voice pack play its recording when the player chose it (the Japanese folder has none)
-    jp = jp || (jpOf && jpOf(rest));
+    // the fighters with an alternate voice pack play its recording when the player chose it (the Japanese folder has none);
+    // the host's answer covers the game language as well
+    jp = jpOf ? jpOf(rest) : jp;
     return charvoice::confirmWav(rest, side == 'b' ? 1 : 0, !jp && altOf && altOf(rest), jp);
 }
 
@@ -441,7 +453,7 @@ bool CharSelect::toggleAltVoice() {
     altSet_(name, alt);
     const int pl = player_ == 1 ? 1 : 0;
     if (alt) sounds_.emplace_back(charvoice::altChime(pl), 1.0f);
-    sounds_.emplace_back(charvoice::confirmWav(name, pl, alt, jpVoice_ || (jpGet_ && jpGet_(name))), 1.0f);   // the pack's line, as a preview
+    sounds_.emplace_back(charvoice::confirmWav(name, pl, alt, jpGet_ ? jpGet_(name) : jpVoice_), 1.0f);   // the pack's line, as a preview
     return true;
 }
 
@@ -700,7 +712,9 @@ void CharSelect::tickClock(int nowMs) {
     for (Layer* l : layers) {
         if (!l->v) continue;
         for (const GbsSoundCue& c : l->p.takeCues()) {
-            const std::string nm = scene_ ? voiceFile(scene_->soundName(c.soundId), jpVoice_, altGet_, jpGet_) : std::string();
+            const std::string cue = scene_ ? scene_->soundName(c.soundId) : std::string();
+            const std::string nm = voiceFile(cue, jpVoice_, altGet_, jpGet_);
+            if (nm != cue) sounds_.emplace_back(cue, c.volume);   // the announcer's call of the name goes first
             if (!nm.empty()) sounds_.emplace_back(nm, c.volume);
         }
     }

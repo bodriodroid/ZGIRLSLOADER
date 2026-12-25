@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -90,6 +91,22 @@ const Group* systemGroup(const Bank& bank, uint32_t soundHash);
 // out == nullptr only asks whether it is there.  `from` (may be null) says where it was found; `cache` keeps the package tables read.
 using PackageCache = std::map<std::string, gfs::Index>;
 bool findBankFile(const Vfs& vfs, const std::string& file, std::vector<uint8_t>* out, std::string* from, PackageCache& cache);
+
+// Banks read on demand and kept (the menus, which have no fight to own them).  nullptr = not in the data, or not a bank.
+struct BankCache {
+    std::map<std::string, std::unique_ptr<Bank>> banks;   // by file name
+    PackageCache packages;
+    const Bank* get(const Vfs& vfs, const std::string& file);
+    void clear() { banks.clear(), packages.clear(); }
+};
+
+// A .txt of UISound that stands for a sound ("Event: AnnouncerCharSelect / Pan: 0 / SoundSlot: "AnnouncerFilia_P1""): the engine plays
+// that hitspark cue with SOUNDSLOT set to the slot's name, panned (0 = left .. 255 = right).
+struct SoundScript {
+    std::string event, slot;
+    int pan = 128;
+};
+bool parseSoundScript(const std::string& text, SoundScript& out);   // false = it names no SoundSlot
 
 }  // namespace sndbank
 

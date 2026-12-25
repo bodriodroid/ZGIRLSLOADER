@@ -333,11 +333,7 @@ void PlayScreen::doConfirmed(ConfirmAct act) {
         case ConfirmAct::ReturnToMenu: overlay_ = Overlay::None; leaveMatch(); break;
         case ConfirmAct::GiveUp: openOverlay(Overlay::GameOver); break;
         case ConfirmAct::ChangeCharacters: overlay_ = Overlay::None; reselect_ = true; leaveMatch(); break;
-        case ConfirmAct::ChangeStage:
-            overlay_ = Overlay::None;
-            if (!levels_.empty()) stageIdx_ = (stageIdx_ + 1) % static_cast<int>(levels_.size());
-            startMatch();
-            break;
+        case ConfirmAct::ChangeStage: changeStage(); break;
     }
 }
 
@@ -956,11 +952,7 @@ void PlayScreen::drawEndMenu(Ui& ui, SDL_Renderer* r) {
     switch (ids[static_cast<size_t>(act)]) {
         case 0: sound_.announce("MatchAgain"); overlay_ = Overlay::None; startMatch(); break;
         case 1: overlay_ = Overlay::None; reselect_ = true; leaveMatch(); break;   // "Change Characters": back to the Character Select
-        case 2:   // next stage, same fighters
-            overlay_ = Overlay::None;
-            if (!levels_.empty()) stageIdx_ = (stageIdx_ + 1) % static_cast<int>(levels_.size());
-            startMatch();
-            break;
+        case 2: changeStage(); break;   // same fighters, another stage
         case 3: askConfirm(ConfirmAct::ReturnToMenu); break;
         case 10:
             if (arcadeMode_) { arcadeNext(); break; }

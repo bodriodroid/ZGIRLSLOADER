@@ -17,6 +17,7 @@
 
 
 #include <array>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -341,6 +342,19 @@ public:
         if (e) sound_.stop();
         return e;
     }
+    // "Change Stage" (pause or result screen).  A host that can show the game's stage select says so after enterMatch: the match is then
+    // left, takeStageReselect() is true once and restartOnStage() runs the same fight on the stage picked.  Without it: the next stage.
+    void setStagePicker(bool on) { stagePicker_ = on; }
+    // Whether the voice behind a Voice Settings key is the Japanese one (the menu knows the page's defaults); without a host's
+    // answer only what is saved counts (and a Japanese game language).
+    void setJapaneseVoice(std::function<bool(const std::string&)> f) { japaneseVoice_ = std::move(f); }
+    bool takeStageReselect() {
+        const bool e = stageReselect_;
+        stageReselect_ = false;
+        return e;
+    }
+    const std::string& stageAsked() const { return stageAsked_; }   // the stage id the match was asked for ("random" stays "random")
+    void restartOnStage(SDL_Renderer* r, const std::string& stage);
     // True once after "Change Characters" (pause or result screen) left the match: the menu opens the Character Select of the same fight mode again.
     bool takeReselect() {
         const bool e = reselect_;
@@ -427,6 +441,8 @@ private:
     std::string palPath_[2];       // colours picked in the Character Select ("" = default by player number)
     bool exitToMenu_ = false;
     bool reselect_ = false;   // takeReselect()
+    bool stagePicker_ = false, stageReselect_ = false;   // "Change Stage"
+    std::function<bool(const std::string&)> japaneseVoice_;
 
     // ---- gameplay
     fight::MatchState st_{};
@@ -818,6 +834,8 @@ private:
     uint16_t aiButtons(int me);
     uint32_t aiRandom();
     void leaveMatch();
+    void changeStage();                          // the "Change Stage" row
+    void useStage(const std::string& stage);     // "random", an id from the select or a level name -> stageIdx_
     void drawWorld(Ui& ui, SDL_Renderer* r);
     void drawHud(Ui& ui, SDL_Renderer* r);
     void drawHudFlat(Ui& ui);                  // the plain fallback HUD (no InGame.gbs mounted)

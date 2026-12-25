@@ -47,7 +47,7 @@ class OtterScene;   // otter_scene.h (ZDROID_OTTERUI builds)
 namespace menu {
 
 struct Result {
-    enum class Kind { None, Play, Home, Quit, Story, Gallery, Credits, Mods, Replays, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls, Restart } kind = Kind::None;   // Restart: the Logo option was switched (Original Mode on / off): the app starts again; Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
+    enum class Kind { None, Play, StageChange, Home, Quit, Story, Gallery, Credits, Mods, Replays, Tutorials, Trials, Challenges, Fighters, PadEditor, Controls, Restart } kind = Kind::None;   // Restart: the Logo option was switched (Original Mode on / off): the app starts again; Mods: Extras -> Mods (mods_screen.cpp); Fighters: Extras -> Custom fight (fighter_pick.cpp)
     bool contributors = false;              // Kind::Credits: the backers' list instead of the credits
     int controlsTab = 0;                    // Kind::Controls (desktop): 0 = player 1's keys and buttons, 2 = the gamepads page
     play::Mode mode = play::Mode::VsCpu;  // for Kind::Play
@@ -117,6 +117,10 @@ public:
     void resetTeams();
     bool showCharSelect(bool story = false, int firstStep = 0);   // firstStep 0 size / 1 fighter / 2 stage (smoke runs)
     void reselectFighters();   // "Change Characters" after a match: the same fight mode's Character Select again (opened on the next frame)
+    // "Change Stage" after a match: only the select's stage step (on the next frame), then Kind::StageChange with the stage picked;
+    // backing out of it goes to the fighters again.  `stage` / `point`: what it starts on.
+    void reselectStage(const std::string& stage);
+    bool hasStageSelect() const { return sceneOk_ && charSel_.ready() && charSel_.stageCount() > 1; }
     // Same, but waits until the UI scenes are loaded (they are decoded on the first drawn frame): smoke runs / --screen.
     void requestCharSelectP2(const std::string& firstPick) {   // smoke runs: the second pass of the selector, with player 1 already on "firstPick"
         pick1_ = firstPick;
@@ -158,6 +162,9 @@ public:
     std::string settingValue(const std::string& keyword) const;
     // Writes one setting and saves it (F11 / F3 change the Video page's values from outside the menu).
     void setSetting(const std::string& keyword, const std::string& value);
+    // Is the voice behind a Voice Settings key (OPT_STR_ANNOUNCER_VOICE, OPT_STR_CHARVOICE_<name>) the Japanese one?  The player's
+    // choice; nothing saved: Japanese in a Japanese game, else what the page shows as its default.
+    bool japaneseVoice(const std::string& keyword);
     std::string pageTitle() const;
 
 private:
@@ -346,6 +353,8 @@ private:
     CharSelect charSel_;
     bool pendingCharSelect_ = false, pendingStory_ = false;
     bool csStory_ = false;                       // the open Character Select belongs to Story Mode
+    bool stageOnly_ = false;                     // ... is only picking another stage (reselectStage)
+    std::string stageStart_, lastPoint_;         // the stage it starts on; player 1's point fighter of the last match
     std::string prefsDir_;
     play::Mode fightMode_ = play::Mode::VsCpu;   // the fight action that opened the Character Select
     bool pickingP2_ = false;                     // the second pass of the selector is for P2
@@ -415,6 +424,10 @@ private:
     int attractTrack_ = -1;
     int frameDt_ = 16;
     std::unordered_map<std::string, int> sfxByName_;
+    // The character select's announcer: a "charconfirm.*.txt" cue names a line of hitspark.snd-wav; false = not in the data.
+    bool sayName(const std::string& script, float volume);
+    sndbank::BankCache announcerBanks_;
+    uint32_t announcerRng_ = 0x2F6E2B1u;
     bool ensureAttract();
     void beginAttract();                            // after the photosensitivity warning: the opening montage if the scene is there, else the menu
     void stepAttract();      // scene sound id -> Audio sfx id (-2 = not loadable)

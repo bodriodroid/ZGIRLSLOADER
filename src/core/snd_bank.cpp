@@ -1,6 +1,9 @@
 // snd_bank.cpp - see snd_bank.h
 #include "snd_bank.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
 
 #include "foit_vm.h"
@@ -218,6 +221,41 @@ bool findBankFile(const Vfs& vfs, const std::string& file, std::vector<uint8_t>*
         }
     }
     return false;
+}
+
+const Bank* BankCache::get(const Vfs& vfs, const std::string& file) {
+    auto it = banks.find(file);
+    if (it != banks.end()) return it->second.get();
+    std::unique_ptr<Bank> b;
+    std::vector<uint8_t> bytes;
+    if (findBankFile(vfs, file, &bytes, nullptr, packages)) {
+        b = std::make_unique<Bank>();
+        if (!parse(std::move(bytes), *b)) b.reset();
+    }
+    return banks.emplace(file, std::move(b)).first->second.get();
+}
+
+bool parseSoundScript(const std::string& text, SoundScript& out) {
+    out = SoundScript{};
+    size_t at = 0;
+    while (at < text.size()) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        const std::string line = text.substr(at, end - at);
+        at = end + 1;
+        const size_t colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        auto trim = [](const std::string& s) {
+            const size_t a = s.find_first_not_of(" \t\r\""), b = s.find_last_not_of(" \t\r\"");
+            return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+        };
+        std::string key = trim(line.substr(0, colon));
+        for (char& c : key) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        const std::string value = trim(line.substr(colon + 1));
+        if (key == "EVENT") out.event = value;
+        else if (key == "SOUNDSLOT") out.slot = value;
+        else if (key == "PAN") out.pan = std::clamp(std::atoi(value.c_str()), 0, 255);
+    }
+    return !out.slot.empty();
 }
 
 }  // namespace sndbank

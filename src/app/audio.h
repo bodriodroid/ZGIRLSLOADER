@@ -77,12 +77,18 @@ public:
 
     // Sound effects: load once, trigger many times.  -1 = could not load.
     int loadSfx(const Vfs& vfs, std::string_view name);
+    // The same for a .wav already in memory (a line of a sound bank), kept by `key`.
+    int loadSfxBytes(std::string_view key, const std::vector<uint8_t>& wav);
     void playSfx(int id, float gain = 1.0f);
     // The voice channel: ONE spoken line at a time.  A new line replaces the one that is still speaking (the story's lines used to
     // overlap each other in the effects slots); stopVoice() cuts it (a skipped line, the end of a scene).  Effects never touch it.
-    void playVoice(int id, float gain = 1.0f);
+    // pan: 0 = left, 128 = centre, 255 = right (as the menu's sound scripts give it).
+    void playVoice(int id, float gain = 1.0f, int pan = 128);
+    // Speaks after the line that is speaking now (at once when the channel is quiet): the announcer's call, then the fighter's
+    // own line.  A newer queued line replaces the queued one.
+    void queueVoice(int id, float gain = 1.0f, int pan = 128);
     void stopVoice();
-    bool voiceActive() const { return voiceCh_.clip >= 0; }
+    bool voiceActive() const { return voiceCh_.clip >= 0 || voiceNext_.clip >= 0; }
     // The fight's own sounds (sound banks, fight_sound.h): kept apart from the effects above so a finished fight can drop them all.
     // `channel` >= 0 = one sound at a time on it (a new one cuts the old: a fighter's voice, its swings); -1 = may pile up.
     // `spoken` = a voice line: it follows the Voice Volume (not the Effects Volume).
@@ -117,6 +123,7 @@ private:
         bool cue = false;       // `clip` indexes cues_, not sfx_
         bool spoken = false;    // Voice Volume applies
         int channel = -1;
+        int pan = 128;          // the voice channel only
     };
     Voice* freeVoice();
     static void SDLCALL callback(void* user, Uint8* stream, int len);
@@ -143,6 +150,7 @@ private:
     std::vector<AudioClip> cues_;
     Voice voices_[24];
     Voice voiceCh_;   // the dedicated spoken-line channel (see playVoice)
+    Voice voiceNext_;   // the line queued after it (queueVoice)
     bool wantMusic_ = false;
     float masterVol_ = 1, musicVol_ = 1, sfxVol_ = 1, voiceVol_ = 1;
     float musicGain_ = 0;  // current fade gain

@@ -367,12 +367,16 @@ void MenuScreen::addVoiceChoices(MenuDef& d) {
         if (!o.jpDefault.empty()) o.defaultChoice = o.jpDefault;
     }
     if (hasJp("hitspark")) {
-        if (!rowOf(charvoice::kAnnouncerKey)) {   // right under the volume
+        const bool ours = !rowOf(charvoice::kAnnouncerKey);
+        if (ours) {   // right under the volume
             const size_t at = std::min<size_t>(1, d.options.size());
             d.options.insert(d.options.begin() + static_cast<std::ptrdiff_t>(at),
                              newRow(charvoice::kAnnouncerKey, "AnnouncerVoice", "@own:voice.announcer.desc", charvoice::kAnnouncerValue));
         }
         offer(*rowOf(charvoice::kAnnouncerKey), charvoice::kAnnouncerJpValue);
+        // with the Japanese recording in the data it is the one that speaks until told otherwise (as the game's own page does
+        // with DefaultChoice_JPVoice)
+        if (ours) rowOf(charvoice::kAnnouncerKey)->defaultChoice = charvoice::kAnnouncerJpValue;
     }
     if (!inv_) return;
     for (const CharacterAssets& ca : inv_->characters) {
@@ -713,6 +717,7 @@ void MenuScreen::setGameData(const GameData* gd, const Inventory* inv) {
 void MenuScreen::loadAudioAssets() {
     sfxMove_ = sfxEnter_ = sfxBack_ = sfxNope_ = sfxStart_ = -1;
     logosTrack_ = -1;
+    announcerBanks_.clear();
     if (!audio_ || !gd_) return;
     // The cues are picked by the file names the game ships in UISound/; which one the original plays where is not decoded.
     musicTrack_ = audio_->loadTrack(gd_->vfs(), "menu_loop.wav", "menu_intro.wav", true);
@@ -779,6 +784,35 @@ std::string MenuScreen::settingValue(const std::string& keyword) const {
 void MenuScreen::setSetting(const std::string& keyword, const std::string& value) {
     settings_[keyword] = value;
     saveSettings();
+}
+
+bool MenuScreen::japaneseVoice(const std::string& keyword) {
+    const auto set = settings_.find(keyword);
+    if (set != settings_.end() && !set->second.empty()) return charvoice::isJapanese(set->second);
+    if (langCode_ == "jp") return true;
+    def("voiceSettings.ini");   // (kept after the first read) its defaults are what an untouched setting stands for
+    const auto d = defaults_.find(keyword);
+    return d != defaults_.end() && charvoice::isJapanese(d->second);
+}
+
+bool MenuScreen::sayName(const std::string& script, float volume) {
+    std::string text;
+    sndbank::SoundScript s;
+    if (!audio_ || !gd_ || !gd_->vfs().readText(script, text) || !sndbank::parseSoundScript(text, s)) return false;
+    for (const std::string& file : charvoice::bankFiles("hitspark", false, japaneseVoice(charvoice::kAnnouncerKey))) {
+        const sndbank::Bank* bank = announcerBanks_.get(gd_->vfs(), file);
+        const sndbank::Group* group = bank ? sndbank::systemGroup(*bank, palfx::nameHash(s.slot)) : nullptr;
+        const sndbank::Choice* c = group ? sndbank::pickFrom(*group, announcerRng_) : nullptr;
+        if (!c || c->silent()) continue;
+        const uint16_t index = c->sounds.front();
+        const int id = audio_->loadSfxBytes(file + "#" + std::to_string(index), bank->wav(index));
+        if (id < 0) continue;
+        static const bool log = std::getenv("ZDROID_SOUND_LOG") != nullptr;
+        if (log) std::printf("[charselect] announcer: %s (%s sound %u, pan %d, %.2f s)\n", s.slot.c_str(), file.c_str(), index, s.pan, static_cast<double>(audio_->sfxSeconds(id)));
+        audio_->playVoice(id, volume * static_cast<float>(std::min(c->volume, 100)) / 100.0f, s.pan);
+        return true;
+    }
+    return false;
 }
 
 play::Rules MenuScreen::rules() const {
@@ -1072,7 +1106,15 @@ void MenuScreen::entourageSave(int macro) {
     entourageNote(loc_.trOr(macro == 1 ? "EntourageSavedSlot1" : "EntourageSavedSlot2", macro == 1 ? "Entourage saved to Macro 1!" : "Entourage saved to Macro 2!"));
 }
 
+void MenuScreen::reselectStage(const std::string& stage) {
+    reselectFighters();
+    stageOnly_ = true;
+    stageStart_ = stage;
+    requestCharSelect(false, 2, 0, lastPoint_);
+}
+
 void MenuScreen::reselectFighters() {
+    stageOnly_ = false;
     pickingP2_ = false;
     partnerPass_ = false;
     twoPicks_ = fightMode_ != play::Mode::Arcade && fightMode_ != play::Mode::Survival;
@@ -1089,7 +1131,7 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
         [this](const std::string& who) { return charvoice::isAlt(who, settingValue(charvoice::settingKey(who))); },
         [this](const std::string& who, bool alt) { setSetting(charvoice::settingKey(who), alt ? charvoice::altValue(who) : std::string(charvoice::kOriginalValue)); });
     charSel_.setJapaneseHook([this](const std::string& who) {   // the Japanese confirm line, when chosen and recorded
-        return charvoice::isJapanese(settingValue(charvoice::settingKey(who))) && gd_ && gd_->vfs().exists(charvoice::confirmWav(who, 0, false, true));
+        return japaneseVoice(charvoice::settingKey(who)) && gd_ && gd_->vfs().exists(charvoice::confirmWav(who, 0, false, true));
     });
     charSel_.setTeamSizeLocked(story || partnerPass_ || !kFightEnabled);   // the size step belongs to a player's first pass only
     charSel_.setPlayer(pickingP2_ ? 1 : 0);
@@ -1132,7 +1174,8 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
         std::snprintf(buf, sizeof buf, own("csteam").c_str(), static_cast<int>(team_[sd].size()) + 1, teamWant_[sd]);
         say(buf);
     }
-    if (!pendingPick_.empty()) charSel_.pickName(pendingPick_);   // --cs-pick (smoke runs)
+    if (!pendingPick_.empty()) charSel_.pickName(pendingPick_);   // --cs-pick (smoke runs), or the last match's point fighter
+    if (stageOnly_) charSel_.pickStage(stageStart_);
     pendingPick_.clear();
     if (pendingPal_ > 0) charSel_.setPaletteIndex(pendingPal_);   // --cs-pal (smoke runs)
     pendingPal_ = 0;
@@ -1642,18 +1685,29 @@ Result MenuScreen::handleInput(Ui& ui) {
             tappedIn(in, voiceChipRect()))
             charSel_.toggleAltVoice();
         const CharSelect::Out o = charSel_.update(entOwns ? blank : in, timeMs_);
+        if (stageOnly_ && charSel_.step() != CharSelect::Step::Stage) reselectFighters();   // backed out of the stage: pick again
         if (charSel_.step() == CharSelect::Step::Fighter && o.kind != CharSelect::Out::Kind::Confirm) entLoad_[0].clear(), entLoad_[1].clear();   // the loaded team did not go on to the stage: it is not wanted any more
         if (audio_ && gd_) {   // the sounds the screen's own animations cross (CharSelectSnd_*, stage arrows ...)
+            bool named = false;   // the announcer is saying the name: the fighter's own line follows it
             for (const auto& snd : charSel_.takeSounds()) {
+                if (snd.first.size() > 4 && snd.first.compare(snd.first.size() - 4, 4, ".txt") == 0) {
+                    named = sayName(snd.first, snd.second);
+                    continue;
+                }
                 auto it = sfxByName_.find(snd.first);
                 if (it == sfxByName_.end()) {
                     const int id = audio_->loadSfx(gd_->vfs(), snd.first);
                     if (id < 0) std::printf("[charselect] sound not found: %s\n", snd.first.c_str());
                     it = sfxByName_.emplace(snd.first, id >= 0 ? id : -2).first;
-                } 
-                if (it->second >= 0) {
-                    if (snd.first.rfind("UISound/charconfirm.", 0) == 0 || snd.first.rfind("UISound/JP_chars/", 0) == 0) audio_->playVoice(it->second, snd.second);   // the announcer is a voice
-                    else audio_->playSfx(it->second, snd.second);
+                }
+                if (it->second < 0) continue;
+                if (snd.first.rfind("UISound/charconfirm.", 0) == 0 || snd.first.rfind("UISound/JP_chars/", 0) == 0) {   // the fighter's line
+                    if (std::getenv("ZDROID_SOUND_LOG")) std::printf("[charselect] line: %s%s\n", snd.first.c_str(), named ? " (after the name)" : "");
+                    if (named) audio_->queueVoice(it->second, snd.second);
+                    else audio_->playVoice(it->second, snd.second);
+                    named = false;
+                } else {
+                    audio_->playSfx(it->second, snd.second);
                 }
             }
         }
@@ -1688,6 +1742,13 @@ Result MenuScreen::handleInput(Ui& ui) {
                 break;
             case CharSelect::Out::Kind::Confirm: {
                 sfx(sfxEnter_);
+                if (stageOnly_) {   // "Change Stage": the fighters stay as they were
+                    stageOnly_ = false;
+                    res.kind = Result::Kind::StageChange;
+                    res.stage = o.stage;
+                    state_ = State::Menu;
+                    break;
+                }
                 if (csStory_) {   // Story Mode: one fighter, no stage; the story screen takes it from here
                     res.kind = Result::Kind::Story;
                     res.storyChar = o.name;
@@ -1742,6 +1803,7 @@ Result MenuScreen::handleInput(Ui& ui) {
                     res.mode = fightMode_;
                     res.stage = pickStage_;
                     res.p1 = team_[0][0];
+                    lastPoint_ = team_[0][0];
                     res.p1PalPath = teamPal_[0][0];
                     res.mates1.assign(team_[0].begin() + 1, team_[0].end());
                     res.matePals1.assign(teamPal_[0].begin() + 1, teamPal_[0].end());
@@ -2357,6 +2419,7 @@ Result MenuScreen::frame(Ui& ui, SDL_Renderer* r, int dtMs) {
             const size_t colon = item.find(':');
             if (colon == std::string::npos || std::atoi(item.c_str()) != frameNo) continue;
             const std::string key = item.substr(colon + 1);
+            std::printf("[menu] script: %d %s (state %d)\n", frameNo, key.c_str(), static_cast<int>(state_));
             Input& kin = ui.in;
             if (key == "down") kin.keyDown = true;
             else if (key == "up") kin.keyUp = true;

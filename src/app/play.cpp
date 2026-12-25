@@ -924,6 +924,7 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
     arcadeCredits_ = false;
     storyOutcome_ = StoryOutcome::None;
     exitToMenu_ = false;
+    stagePicker_ = stageReselect_ = false;
     lastWinner_ = -1;
     training_ = mode == Mode::Training;
     cpu_[0] = false;
@@ -945,6 +946,13 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
         else beginArcade(rules);
         return;
     }
+    useStage(stage);
+    startMatch();
+}
+
+int PlayScreen::levelIndexFor(const std::string& stage) const { return resolveLevel(levels_, stageTable_, stage); }
+
+void PlayScreen::useStage(const std::string& stage) {
     const std::string want = storyKey(stage);
     stageAsked_ = stage;
     stageUnresolved_ = false;
@@ -962,10 +970,26 @@ void PlayScreen::enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, cons
                         stageTable_.size(), stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size()) ? levels_[static_cast<size_t>(stageIdx_)].name.c_str() : "?");
         }
     }
+}
+
+void PlayScreen::changeStage() {
+    overlay_ = Overlay::None;
+    if (stagePicker_ && !replay_) {
+        stageReselect_ = true;
+        leaveMatch();
+        return;
+    }
+    if (!levels_.empty()) stageIdx_ = (stageIdx_ + 1) % static_cast<int>(levels_.size());
     startMatch();
 }
 
-int PlayScreen::levelIndexFor(const std::string& stage) const { return resolveLevel(levels_, stageTable_, stage); }
+void PlayScreen::restartOnStage(SDL_Renderer* r, const std::string& stage) {
+    if (r) ren_ = r;
+    exitToMenu_ = false;
+    lastWinner_ = -1;
+    useStage(stage);
+    startMatch();
+}
 
 std::string PlayScreen::stageProblem() const {
     if (levels_.empty())
@@ -1615,6 +1639,10 @@ void PlayScreen::finishLoad() {
         else if (w == "gameover") openOverlay(Overlay::GameOver);
         else if (w == "confirm") { openOverlay(Overlay::Pause); menuSel_ = 5; askConfirm(ConfirmAct::ExitMatch); }
         else if (w == "reselect") doConfirmed(ConfirmAct::ChangeCharacters);   // "Change Characters" answered Yes
+        else if (w == "changestage") {   // "Change Stage" answered Yes, on the first match only (the next one is the stage picked)
+            static bool asked = false;
+            if (!asked) { asked = true; doConfirmed(ConfirmAct::ChangeStage); }
+        }
         else if ((w == "end" && (!arcadeMode_ || ladder_.index() == 0)) || w == "endall") {   // in a ladder "end" cuts only the first fight short; "endall" every one
             phase_ = Phase::MatchEnd;
             lastWinner_ = 0;
@@ -2044,6 +2072,7 @@ void PlayScreen::loadFightSounds() {
     pauseSaid_ = false;
     if (!gd_ || !audio_ || zgFlag("ZDROID_PLAY_NOSOUND", "nosound")) return;
     const auto japanese = [this](const std::string& key) {
+        if (japaneseVoice_) return japaneseVoice_(key);
         const std::string v = SavIni::shared().get("options", key, "");
         return v.empty() ? lang_ == "jp" : charvoice::isJapanese(v);
     };

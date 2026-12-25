@@ -436,18 +436,44 @@ size_t Audio::cuesPlaying() const {
     return n;
 }
 
-void Audio::playVoice(int id, float gain) {
+int Audio::loadSfxBytes(std::string_view key, const std::vector<uint8_t>& wav) {
+    for (size_t i = 0; i < sfxNames_.size(); ++i)
+        if (sfxNames_[i] == key) return sfx_[i].frames ? static_cast<int>(i) : -1;
+    AudioClip clip;
+    if (!decodeWav(wav, rate_, clip)) clip = AudioClip{};
+    clip.looped = false;
+    if (dev_) SDL_LockAudioDevice(dev_);
+    sfx_.push_back(std::move(clip));
+    sfxNames_.emplace_back(key);
+    if (dev_) SDL_UnlockAudioDevice(dev_);
+    return sfx_.back().frames ? static_cast<int>(sfx_.size()) - 1 : -1;
+}
+
+void Audio::playVoice(int id, float gain, int pan) {
     if (id < 0 || static_cast<size_t>(id) >= sfx_.size() || !sfx_[static_cast<size_t>(id)].frames) return;
     if (dev_) SDL_LockAudioDevice(dev_);
     voiceCh_.clip = id;   // replaces whatever line was speaking
     voiceCh_.pos = 0;
     voiceCh_.gain = gain;
+    voiceCh_.pan = std::clamp(pan, 0, 255);
+    voiceNext_ = Voice{};
+    if (dev_) SDL_UnlockAudioDevice(dev_);
+}
+
+void Audio::queueVoice(int id, float gain, int pan) {
+    if (id < 0 || static_cast<size_t>(id) >= sfx_.size() || !sfx_[static_cast<size_t>(id)].frames) return;
+    if (dev_) SDL_LockAudioDevice(dev_);
+    voiceNext_ = Voice{};
+    voiceNext_.clip = id;
+    voiceNext_.gain = gain;
+    voiceNext_.pan = std::clamp(pan, 0, 255);
     if (dev_) SDL_UnlockAudioDevice(dev_);
 }
 
 void Audio::stopVoice() {
     if (dev_) SDL_LockAudioDevice(dev_);
     voiceCh_.clip = -1;
+    voiceNext_ = Voice{};
     if (dev_) SDL_UnlockAudioDevice(dev_);
 }
 
@@ -522,14 +548,21 @@ void Audio::mix(int16_t* out, int frames) {
             r += static_cast<float>(c.pcm[static_cast<size_t>(v.pos) * 2 + 1]) * g;
             ++v.pos;
         }
+        if (voiceCh_.clip < 0 && voiceNext_.clip >= 0) {
+            voiceCh_ = voiceNext_;
+            voiceNext_ = Voice{};
+        }
         if (voiceCh_.clip >= 0) {
             const AudioClip& c = sfx_[static_cast<size_t>(voiceCh_.clip)];
             if (voiceCh_.pos >= c.frames) {
                 voiceCh_.clip = -1;
             } else {
                 const float g = voiceCh_.gain * vg * (1.0f / 32768.0f);
-                l += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2]) * g;
-                r += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2 + 1]) * g;
+                // the side the line comes from: the far channel fades as the pan moves away from the centre
+                const float gl = voiceCh_.pan <= 128 ? g : g * static_cast<float>(255 - voiceCh_.pan) / 127.0f;
+                const float gr = voiceCh_.pan >= 128 ? g : g * static_cast<float>(voiceCh_.pan) / 128.0f;
+                l += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2]) * gl;
+                r += static_cast<float>(c.pcm[static_cast<size_t>(voiceCh_.pos) * 2 + 1]) * gr;
                 ++voiceCh_.pos;
             }
         }

@@ -3481,6 +3481,7 @@ static void testSndBank() {
     be(pkg, table.size() + 4, 4);
     pkg += table + "PACKED";
     writeText(dir + "/sounds.gfs", pkg);
+    writeText(dir + "/characters/system.snd-wav", std::string(s.begin(), s.end()));
     Vfs vfs;
     vfs.mount(dir);
     sndbank::PackageCache cache;
@@ -3491,7 +3492,18 @@ static void testSndBank() {
     CHECK(from == "sounds.gfs:" + entry);
     CHECK(sndbank::findBankFile(vfs, "packed.snd-wav", nullptr, nullptr, cache));
     CHECK(!sndbank::findBankFile(vfs, "absent.snd-wav", &got, nullptr, cache));
+    sndbank::BankCache banks;
+    CHECK(!banks.get(vfs, "loose.snd-wav") && !banks.get(vfs, "loose.snd-wav"));   // there, but not a bank: kept as none
+    const sndbank::Bank* kept = banks.get(vfs, "system.snd-wav");
+    CHECK(kept && sndbank::systemGroup(*kept, pause) && banks.get(vfs, "system.snd-wav") == kept);
     fs::remove_all(dir);
+
+    // the select screen's sound scripts ("charconfirm.a.filia.txt")
+    sndbank::SoundScript sc;
+    CHECK(sndbank::parseSoundScript("Event: AnnouncerCharSelect\r\nPan: 0\r\nSoundSlot: \"AnnouncerFilia_P1\"", sc));
+    CHECK(sc.event == "AnnouncerCharSelect" && sc.slot == "AnnouncerFilia_P1" && sc.pan == 0);
+    CHECK(sndbank::parseSoundScript("pan: 999\nsoundslot: AnnouncerMarie_P2\n", sc) && sc.pan == 255 && sc.slot == "AnnouncerMarie_P2");
+    CHECK(!sndbank::parseSoundScript("Event: AnnouncerCharSelect\nPan: 0\n", sc) && !sndbank::parseSoundScript("", sc));
 }
 
 // The per-character voice packs (core/char_voices.h): which fighters have one, the setting's key and values, the select screen's recording

@@ -1602,6 +1602,7 @@ int main(int argc, char** argv) {
     app.audio.open();   // false = silent run; nothing else depends on it
     app.menu.setAudio(&app.audio);
     app.play.setAudio(&app.audio);
+    app.play.setJapaneseVoice([&app](const std::string& key) { return app.menu.japaneseVoice(key); });   // the menu knows the defaults
     app.story.setPrefsDir(app.prefsDir);
     app.lessons.setPrefsDir(app.prefsDir);
     app.gallery.setPrefsDir(app.prefsDir);
@@ -2082,6 +2083,7 @@ int main(int argc, char** argv) {
                     } else {
                         app.screen = Screen::Menu;   // match over: back to the menu
                         if (app.play.takeReselect()) app.menu.reselectFighters();   // "Change Characters": the same mode's Character Select
+                        else if (app.play.takeStageReselect()) app.menu.reselectStage(app.play.stageAsked());   // "Change Stage"
                     }
                 }
                 break;
@@ -2181,6 +2183,10 @@ int main(int argc, char** argv) {
                         app.play.setTeam(sd, std::move(ts));
                     }
                     app.play.enterMatch(ren, mr.mode, app.menu.rules(), mr.p1, mr.p2, mr.stage, mr.p1PalPath, mr.p2PalPath);
+                    app.play.setStagePicker(app.menu.hasStageSelect());
+                    app.screen = Screen::Play;
+                } else if (mr.kind == menu::Result::Kind::StageChange) {
+                    app.play.restartOnStage(ren, mr.stage);
                     app.screen = Screen::Play;
                 } else if (mr.kind == menu::Result::Kind::Story) {
                     app.story.begin(mr.storyChar, app.menu.language());
