@@ -187,6 +187,8 @@ int cmdGenCheck(int argc, char** argv) {
     pal.bands = BANDS;
     pal.rgb.resize(static_cast<size_t>(TONES) * BANDS * 3);
     for (uint8_t& b : pal.rgb) b = static_cast<uint8_t>(rnd.next() >> 24);
+    pal.alpha.resize(static_cast<size_t>(TONES) * BANDS);   // lit / unlit, solid and see-through colours
+    for (uint8_t& a : pal.alpha) a = static_cast<uint8_t>(rnd.next() >> 24);
     std::vector<uint8_t> index(static_cast<size_t>(W) * H * 4), flat(static_cast<size_t>(W) * H * 4), cover(static_cast<size_t>(W) * H * 4);
     for (int i = 0; i < W * H; ++i) {
         const uint32_t r = rnd.next();
@@ -202,7 +204,8 @@ int cmdGenCheck(int argc, char** argv) {
     }
     std::vector<uint8_t> palTex(static_cast<size_t>(TONES) * BANDS * 4);
     for (int i = 0; i < TONES * BANDS; ++i) {
-        palTex[i * 4 + 0] = pal.rgb[i * 3 + 0]; palTex[i * 4 + 1] = pal.rgb[i * 3 + 1]; palTex[i * 4 + 2] = pal.rgb[i * 3 + 2]; palTex[i * 4 + 3] = 255;
+        palTex[i * 4 + 0] = pal.rgb[i * 3 + 0]; palTex[i * 4 + 1] = pal.rgb[i * 3 + 1]; palTex[i * 4 + 2] = pal.rgb[i * 3 + 2];
+        palTex[i * 4 + 3] = static_cast<uint8_t>(pal.opacityAt(i / TONES, i % TONES));
     }
     writeFile(dir / "index.rgba", index.data(), index.size());
     writeFile(dir / "flat.rgba", flat.data(), flat.size());

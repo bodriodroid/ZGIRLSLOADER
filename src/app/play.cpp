@@ -634,7 +634,7 @@ int Skin::drawFrameGpu(SDL_Renderer* r, uint16_t idx, double feetX, double feetY
                             static_cast<float>(std::max(smooth_ ? 0.25 : 1.0, y1 - y0))};
         pass.sprite(t.gl, palGl_, dst, !faceRight, sp, smooth_);
         if (outStrength_ > 0.0f && fx_->hasOutline())
-            pass.outline(t.gl, dst, !faceRight, outStrength_ * sp.alpha, outA_, outB_, outMix_);
+            pass.outline(t.gl, palGl_, dst, !faceRight, outStrength_ * sp.alpha, outA_, outB_, outMix_);
         ++drawn;
     }
     return drawn;

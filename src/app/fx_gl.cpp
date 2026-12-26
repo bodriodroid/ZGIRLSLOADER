@@ -271,12 +271,13 @@ FxIndexTex FxRenderer::createIndex(const uint8_t* packed, int w, int h) {
 FxPaletteTex FxRenderer::createPalette(const Palette& pal) {
     FxPaletteTex t;
     if (pal.tones <= 0 || pal.bands <= 0 || pal.rgb.size() < static_cast<size_t>(pal.tones) * pal.bands * 3) return t;
-    std::vector<uint8_t> rgba(static_cast<size_t>(pal.tones) * pal.bands * 4);
-    for (size_t i = 0, n = static_cast<size_t>(pal.tones) * pal.bands; i < n; ++i) {
+    const size_t n = static_cast<size_t>(pal.tones) * pal.bands;
+    std::vector<uint8_t> rgba(n * 4);
+    for (size_t i = 0; i < n; ++i) {
         rgba[i * 4 + 0] = pal.rgb[i * 3 + 0];
         rgba[i * 4 + 1] = pal.rgb[i * 3 + 1];
         rgba[i * 4 + 2] = pal.rgb[i * 3 + 2];
-        rgba[i * 4 + 3] = 255;
+        rgba[i * 4 + 3] = static_cast<uint8_t>(pal.alpha.size() == n ? pal.opacityAt(static_cast<int>(i / pal.tones), static_cast<int>(i % pal.tones)) : 255);
     }
     t.gl = makeTexture(pal.tones, pal.bands, rgba.data());
     if (t.gl) {
@@ -479,9 +480,10 @@ void FxRenderer::Pass::sprite(const FxIndexTex& img, const FxPaletteTex& pal, co
     emit(xy, z, uv);
 }
 
-void FxRenderer::Pass::outline(const FxIndexTex& img, const SDL_FRect& dst, bool flipH, float alpha, const float a[3], const float b[3], float mix) {
+void FxRenderer::Pass::outline(const FxIndexTex& img, const FxPaletteTex& pal, const SDL_FRect& dst, bool flipH, float alpha, const float a[3],
+                               const float b[3], float mix) {
     const Program& pr = fx_.progOutline_;
-    if (!prepare(pr, img, nullptr)) return;
+    if (!prepare(pr, img, &pal)) return;
     Gl& gl = *fx_.gl_;
     if (pr.uAlpha >= 0) gl.Uniform1f(pr.uAlpha, alpha);
     if (pr.uOutlineA >= 0) gl.Uniform3f(pr.uOutlineA, a[0], a[1], a[2]);

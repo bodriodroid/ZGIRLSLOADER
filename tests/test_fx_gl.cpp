@@ -80,6 +80,8 @@ Palette makePalette() {
     pal.bands = kBands;
     pal.rgb.resize(static_cast<size_t>(kTones) * kBands * 3);
     for (auto& c : pal.rgb) c = static_cast<uint8_t>(rnd() & 255);
+    pal.alpha.resize(static_cast<size_t>(kTones) * kBands);   // lit / unlit, solid and see-through colours, like the game's palettes
+    for (auto& a : pal.alpha) a = static_cast<uint8_t>(rnd() & 255);
     return pal;
 }
 
@@ -659,7 +661,7 @@ int main() {
             CHECK(pass.ok());
             pass.sprite(tex, ptex, {0, 0, 48, 32}, false, plain);
             const float a3[3] = {1, 0, 0}, b3[3] = {0, 0, 1};
-            pass.outline(tex, {0, 0, 48, 32}, true, 1.0f, a3, b3, 0.5f);
+            pass.outline(tex, ptex, {0, 0, 48, 32}, true, 1.0f, a3, b3, 0.5f);
             FxShadowQuad q;
             const float xs[4] = {0, 48, 0, 48}, ys[4] = {40, 40, 10, 10}, zs[4] = {0, 0, 30, 30}, us[4] = {0, 1, 0, 1}, vs[4] = {0, 0, 1, 1};
             for (int i = 0; i < 4; ++i) {
@@ -729,7 +731,7 @@ int main() {
         clearTo(r, 30, 30, 30);
         {
             FxRenderer::Pass pass(fxr);
-            pass.outline(tex, {16, 12, 48, 32}, false, 0.75f, A, B, 0.3f);
+            pass.outline(tex, ptex, {16, 12, 48, 32}, false, 0.75f, A, B, 0.3f);
         }
         Img ref(kW, kH);
         fillBg(ref, 30, 30, 30);

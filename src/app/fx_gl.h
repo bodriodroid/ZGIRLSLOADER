@@ -85,8 +85,10 @@ public:
         // The image drawn into `dst` (renderer units; flipH mirrors it); colours through the palette, the hue shift and the screen
         // effects of `p`; `p.alpha` is the sprite's opacity.  `smooth` filters the coloured texels bilinearly (nearest otherwise).
         void sprite(const FxIndexTex& img, const FxPaletteTex& pal, const SDL_FRect& dst, bool flipH, const fx::SpriteParams& p, bool smooth = false);
-        // The silhouette of the image in the two flat colours of the super outline, blended by `mix` (needs hasOutline()).
-        void outline(const FxIndexTex& img, const SDL_FRect& dst, bool flipH, float alpha, const float a[3], const float b[3], float mix);
+        // The silhouette of the image in the two flat colours of the super outline, blended by `mix` (needs hasOutline()).  The palette is
+        // read for the colours' opacity only.
+        void outline(const FxIndexTex& img, const FxPaletteTex& pal, const SDL_FRect& dst, bool flipH, float alpha, const float a[3], const float b[3],
+                     float mix);
         // A floor shadow: black, alpha fading with the height above the floor.  `fadeDist` > 0 is the distance where it reaches 0
         // (the sign the game uses is handled here), `maxAlpha` the alpha at height 0.
         void shadow(const FxIndexTex& img, const FxShadowQuad& q, float fadeDist, float maxAlpha);

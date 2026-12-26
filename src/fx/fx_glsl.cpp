@@ -57,7 +57,7 @@ vec3 fxScreen(vec3 c) { return fxFlash(fxShadow(c)); }
 // index planes + palette
 const char* const kSprite = R"GLSL(
 uniform sampler2D uIndex;      // G = grad (line bits 7..5, tone bits 4..0), B = band (palette row, 0 = outline layer); nearest
-uniform sampler2D uPalette;    // tones x bands, RGB; nearest
+uniform sampler2D uPalette;    // tones x bands, RGB + the colour's own opacity in A; nearest
 uniform vec2 uPaletteSize;     // tones, bands
 uniform float uAlpha;
 uniform vec3 uLine;            // colour of the outline layer
@@ -72,15 +72,15 @@ vec2 fxIndex() {
     vec4 idx = texture2D(uIndex, vUV);
     return vec2(floor(idx.b * 255.0 + 0.5), floor(idx.g * 255.0 + 0.5));
 }
-vec3 fxPaletteColour(float band, float g) {
+vec4 fxPaletteColour(float band, float g) {
     float tone = mod(g, 32.0) * 0.5;
     float t0 = floor(tone);
     float fr = tone - t0;
     float t1 = min(t0 + 1.0, uPaletteSize.x - 1.0);
     t0 = min(t0, uPaletteSize.x - 1.0);
     float row = min(band, uPaletteSize.y - 1.0);
-    vec3 a = texture2D(uPalette, vec2((t0 + 0.5) / uPaletteSize.x, (row + 0.5) / uPaletteSize.y)).rgb;
-    vec3 b = texture2D(uPalette, vec2((t1 + 0.5) / uPaletteSize.x, (row + 0.5) / uPaletteSize.y)).rgb;
+    vec4 a = texture2D(uPalette, vec2((t0 + 0.5) / uPaletteSize.x, (row + 0.5) / uPaletteSize.y));
+    vec4 b = texture2D(uPalette, vec2((t1 + 0.5) / uPaletteSize.x, (row + 0.5) / uPaletteSize.y));
     return mix(a, b, fr);
 }
 )GLSL";
@@ -95,9 +95,9 @@ void main() {
         col = uLine;
         a = lf;
     } else {
-        col = fxHue(fxPaletteColour(bg.x, bg.y), uHue);
-        col = mix(col, uLine, lf);
-        a = 1.0;
+        vec4 pc = fxPaletteColour(bg.x, bg.y);
+        col = mix(fxHue(pc.rgb, uHue), uLine, lf);
+        a = max(pc.a, lf);      // see-through colours stay so; the line over them is as solid as it is strong
     }
     gl_FragColor = vec4(fxScreen(col), a * uAlpha);
 }
@@ -115,7 +115,8 @@ vec4 fxTexel(vec2 ij) {
     float g = floor(idx.g * 255.0 + 0.5);
     float lf = floor(g / 32.0) / 7.0;
     if (band < 0.5) return vec4(uLine, lf);
-    return vec4(mix(fxHue(fxPaletteColour(band, g), uHue), uLine, lf), 1.0);
+    vec4 pc = fxPaletteColour(band, g);
+    return vec4(mix(fxHue(pc.rgb, uHue), uLine, lf), max(pc.a, lf));
 }
 void main() {
     vec2 p = vUV * uTexSize - 0.5;
@@ -141,7 +142,7 @@ uniform float uOutlineMix;
 void main() {
     vec2 bg = fxIndex();
     float lf = floor(bg.y / 32.0) / 7.0;
-    float a = bg.x < 0.5 ? lf : 1.0;
+    float a = bg.x < 0.5 ? lf : max(fxPaletteColour(bg.x, bg.y).a, lf);
     gl_FragColor = vec4(mix(uOutlineA, uOutlineB, uOutlineMix), a * uAlpha);
 }
 )GLSL";

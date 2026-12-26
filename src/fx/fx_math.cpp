@@ -70,6 +70,16 @@ Rgb paletteColour(const Palette& pal, int band, uint8_t grad) {
     const uint8_t* b = pal.at(row, t1);
     return {mix(a[0] / 255.0f, b[0] / 255.0f, fr), mix(a[1] / 255.0f, b[1] / 255.0f, fr), mix(a[2] / 255.0f, b[2] / 255.0f, fr)};
 }
+// ... and the colour's own opacity, blended between the two tones the same way.
+float paletteOpacity(const Palette& pal, int band, uint8_t grad) {
+    const float tone = static_cast<float>(grad & 31) * 0.5f;
+    int t0 = static_cast<int>(tone);
+    const float fr = tone - static_cast<float>(t0);
+    const int t1 = std::min(t0 + 1, pal.tones - 1);
+    t0 = std::min(t0, pal.tones - 1);
+    const int row = std::min(band, pal.bands - 1);
+    return mix(pal.opacityAt(row, t0) / 255.0f, pal.opacityAt(row, t1) / 255.0f, fr);
+}
 }  // namespace
 
 Rgba spritePalette(const Palette& pal, uint8_t band, uint8_t grad, const SpriteParams& p) {
@@ -80,7 +90,7 @@ Rgba spritePalette(const Palette& pal, uint8_t band, uint8_t grad, const SpriteP
         col = mix(col, Rgb{p.line[0], p.line[1], p.line[2]}, lf);
     }
     col = screenFx(col, p.screen);
-    const float a = (band == 0 ? lf : 1.0f) * p.alpha;
+    const float a = (band == 0 ? lf : std::max(paletteOpacity(pal, band, grad), lf)) * p.alpha;
     return {col.r, col.g, col.b, a};
 }
 

@@ -283,6 +283,10 @@ bool readDds(const uint8_t* d, size_t size, Palette& out, std::string* err) {
             o[2] = static_cast<uint8_t>((p & bm) >> sb);
             if (am) out.alpha[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>((p & am) >> sa);
         }
+    // Row 0 (the outline layer) is all zeros in the game's own palettes.  A file whose every other colour is zero too has an alpha channel
+    // nobody filled in: taken at its word it would draw nothing at all.
+    if (!out.alpha.empty() && h > 1 && std::all_of(out.alpha.begin() + w, out.alpha.end(), [](uint8_t a) { return a == 0; }))
+        out.alpha.clear();
     return true;
 }
 
@@ -337,6 +341,17 @@ void keyRgb(const Palette& pal, int band, int g, double out[3]) {
     for (int c = 0; c < 3; ++c) out[c] = (a[c] * (1 - fr) + b[c] * fr) * k;
 }
 
+int keyAlpha(const Palette& pal, int band, int g) {
+    const double t = (g & 31) / 2.0;
+    int t0 = static_cast<int>(t);
+    const double fr = t - t0;
+    const int t1 = std::min(t0 + 1, pal.tones - 1);
+    t0 = std::min(t0, pal.tones - 1);
+    const int row = std::min(band, pal.bands - 1);
+    const int colour = static_cast<int>(pal.opacityAt(row, t0) * (1 - fr) + pal.opacityAt(row, t1) * fr + 0.5);
+    return std::max(colour, (255 * (g >> 5) + 3) / 7);
+}
+
 std::vector<uint8_t> buildRgbaTables(const Palette& pal) {
     std::vector<uint8_t> t(256u * 4u * 256u, 0);
     auto at = [&](int band, int ch, int g) -> uint8_t& { return t[(static_cast<size_t>(band) * 4 + ch) * 256 + g]; };
@@ -347,7 +362,7 @@ std::vector<uint8_t> buildRgbaTables(const Palette& pal) {
             double c[3];
             keyRgb(pal, b, g, c);
             for (int ch = 0; ch < 3; ++ch) at(b, ch, g) = static_cast<uint8_t>(std::min(255, static_cast<int>(c[ch] + 0.5)));
-            at(b, 3, g) = 255;
+            at(b, 3, g) = static_cast<uint8_t>(keyAlpha(pal, b, g));
         }
     const int last = std::max(nb, 1) - 1;
     for (int b = std::max(nb, 1); b < 256; ++b)
@@ -359,26 +374,21 @@ bool inheritLitMask(Palette& pal, const Palette& base) {
     if (pal.bands <= 0 || pal.tones <= 0 || pal.bands != base.bands || pal.tones != base.tones) return false;
     const size_t n = static_cast<size_t>(pal.bands) * pal.tones;
     if (base.alpha.size() != n) return false;
-    bool baseHasUnlit = false;
-    for (size_t i = 0; i < n; ++i)
-        if (base.alpha[i] < 128) {
-            baseHasUnlit = true;
-            break;
-        }
-    if (!baseHasUnlit) return false;
-    if (pal.alpha.size() == n) {
-        bool palHasUnlit = false;
-        for (size_t i = 0; i < n; ++i)
-            if (pal.alpha[i] < 128) {
-                palHasUnlit = true;
-                break;
-            }
-        if (palHasUnlit) return false;   // it says something of its own
-    } else if (!pal.alpha.empty()) {
-        return false;
+    if (!pal.alpha.empty() && pal.alpha.size() != n) return false;
+    if (std::all_of(base.alpha.begin(), base.alpha.end(), [](uint8_t a) { return a == 255; })) return false;   // nothing to borrow
+    // What `pal` says by itself: nothing (no alpha, or every colour lit and solid - what a tool writes), only opacities (every colour lit), or
+    // both (some colour not lit).
+    bool silent = true, allLit = true;
+    for (uint8_t a : pal.alpha) {
+        if (a != 255) silent = false;
+        if (a < 128) allLit = false;
     }
-    pal.alpha.assign(n, 255);
-    for (size_t i = 0; i < n; ++i) pal.alpha[i] = base.alpha[i] >= 128 ? 255 : 0;
+    if (silent) {
+        pal.alpha = base.alpha;
+        return true;
+    }
+    if (!allLit) return false;
+    for (size_t i = 0; i < n; ++i) pal.alpha[i] = static_cast<uint8_t>((base.alpha[i] & 0x80) | (pal.alpha[i] & 0x7F));
     return true;
 }
 
@@ -393,9 +403,8 @@ std::vector<uint8_t> buildLitTable(const Palette& pal) {
             const int t1 = std::min(t0 + 1, pal.tones - 1);
             t0 = std::min(t0, pal.tones - 1);
             const int row = std::min(b, pal.bands - 1);
-            const double a = (pal.alpha.empty() ? 255.0 : pal.alpha[static_cast<size_t>(row) * pal.tones + t0]) * (1 - fr) +
-                             (pal.alpha.empty() ? 255.0 : pal.alpha[static_cast<size_t>(row) * pal.tones + t1]) * fr;
-            t[static_cast<size_t>(b) * 256 + g] = a >= 127.5 ? 255 : 0;
+            const double a = (pal.litAt(row, t0) ? 1.0 : 0.0) * (1 - fr) + (pal.litAt(row, t1) ? 1.0 : 0.0) * fr;
+            t[static_cast<size_t>(b) * 256 + g] = a >= 0.5 ? 255 : 0;
         }
     const int last = std::max(nb, 1) - 1;
     for (int b = std::max(nb, 1); b < 256; ++b) std::memcpy(&t[static_cast<size_t>(b) * 256], &t[static_cast<size_t>(last) * 256], 256);

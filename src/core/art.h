@@ -108,26 +108,37 @@ struct Palette {
     int tones = 0;  // columns (16 in the game)
     int bands = 0;  // rows
     std::vector<uint8_t> rgb;  // bands*tones*3
-    // The texture's alpha channel, bands*tones (empty = the file had none: every colour is lit).  From 128 up the colour takes the stage's light
-    // (the game keeps "lit" in the top bit of the alpha and the colour's own opacity in the rest).
+    // The texture's alpha channel, bands*tones (empty = the file had none: every colour is lit and solid).  The game keeps two things in it: the
+    // top bit says the colour takes the stage's light, the other seven are the colour's own opacity (127 = solid, 4 = a barely visible 3 %).
     std::vector<uint8_t> alpha;
     const uint8_t* at(int band, int tone) const { return &rgb[(static_cast<size_t>(band) * tones + tone) * 3]; }
     bool litAt(int band, int tone) const {
         return alpha.empty() || alpha[static_cast<size_t>(band) * tones + tone] >= 128;
     }
+    // The colour's own opacity, 0..255 (the drawing's line is added on top of it, see keyAlpha).
+    int opacityAt(int band, int tone) const {
+        if (alpha.empty()) return 255;
+        const int a = alpha[static_cast<size_t>(band) * tones + tone] & 0x7F;
+        return a >= 127 ? 255 : a * 2;
+    }
 };
 bool readDds(const uint8_t* d, size_t size, Palette& out, std::string* err = nullptr);
-// A palette that was made by a tool (a .pal baked by palmod) knows nothing about which colours take light: every colour comes out opaque, so every
-// colour would be lit.  When `pal` carries no such information (no alpha, or all of it >= 128) and `base` (the character's own palette) has the same
-// size and does, `pal` takes the base's flags.  Returns true when it did.
+// A palette that was made by a tool (a .pal baked by palmod) knows nothing about which colours take light nor which are see-through: every
+// colour comes out lit and solid.  When `pal` carries no such information (no alpha, or every byte 255) and `base` (the character's own palette)
+// has the same size and does, `pal` takes the base's alpha bytes.  A palette with only opacities of its own (every colour lit) keeps them and
+// takes the base's lit flags; one with unlit colours keeps everything.  Returns true when `pal` changed.
 bool inheritLitMask(Palette& pal, const Palette& base);
 // Same fallback palette sg_extract uses when no .dds is found (for previews only).
 Palette fallbackPalette();
 
 // Colour of (band, grad) as in sg_extract.key_rgb: tone interpolation then line darkening.
 void keyRgb(const Palette& pal, int band, int g, double out[3]);
+// Coverage of (band, grad), 0..255, for a band above 0: the colour's opacity (interpolated between tones like the colour), and never less than
+// the line drawn over it (which is solid where it is strong).
+int keyAlpha(const Palette& pal, int band, int g);
 
-// 256 bands x 4 channels (R,G,B,A) x 256 grad values, index ((band*4+ch)*256+g). Band 0 = outline (black, alpha=line/7).
+// 256 bands x 4 channels (R,G,B,A) x 256 grad values, index ((band*4+ch)*256+g). Band 0 = outline (black, alpha=line/7); the other bands: keyRgb
+// and keyAlpha.
 std::vector<uint8_t> buildRgbaTables(const Palette& pal);
 // Which (band, grad) pixels take the stage's light: 256 bands x 256 grad values, 255 = lit, 0 = not (the colour's own flag, interpolated between
 // the two tones a grad value sits between like the colour itself is, then cut at half).  Band 0 (the outline layer) is never lit.

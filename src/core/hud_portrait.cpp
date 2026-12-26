@@ -166,7 +166,9 @@ bool composePortrait(const Pcx& colors, const Pcx& lines, const Pcx& shade, cons
             const double col = a[c] * (1.0 - fr) + b[c] * fr;
             o[c] = static_cast<uint8_t>(std::clamp(col * (1.0 - line) + lineCol[c] * line + 0.5, 0.0, 255.0));
         }
-        o[3] = 255;
+        // see-through colours stay see-through; the line over them is as solid as it is strong
+        const double opacity = pal.opacityAt(band, t0) * (1.0 - fr) + pal.opacityAt(band, t1) * fr;
+        o[3] = static_cast<uint8_t>(std::clamp(std::max(opacity, line * 255.0) + 0.5, 0.0, 255.0));
     }
     return true;
 }

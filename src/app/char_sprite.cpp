@@ -21,13 +21,14 @@ constexpr size_t kKeep = 5;   // characters kept composed
 // character's palette (same rows and tones as the fight sprites).  Row 0 is the black outline layer.  `texels` RGBA8 texels (as the .dds decodes
 // to) are replaced by the colours of `pal`; `raw` and `out` may be the same buffer.  `region` (>= 1) is brightened by `pulse`.
 void paintTexels(const Palette& pal, const uint8_t* raw, uint8_t* out, size_t texels, int region = 0, float pulse = 0) {
-    std::vector<uint8_t> table(static_cast<size_t>(pal.bands) * 32 * 3);
+    std::vector<uint8_t> table(static_cast<size_t>(pal.bands) * 32 * 4);
     for (int b = 1; b < pal.bands; ++b)
         for (int t = 0; t < 32; ++t) {
             double c[3];
             keyRgb(pal, b, t, c);   // grad = tone * 2 with no line darkening
             for (int ch = 0; ch < 3; ++ch)
-                table[(static_cast<size_t>(b) * 32 + t) * 3 + ch] = static_cast<uint8_t>(std::min(255, static_cast<int>(c[ch] + 0.5)));
+                table[(static_cast<size_t>(b) * 32 + t) * 4 + ch] = static_cast<uint8_t>(std::min(255, static_cast<int>(c[ch] + 0.5)));
+            table[(static_cast<size_t>(b) * 32 + t) * 4 + 3] = static_cast<uint8_t>(keyAlpha(pal, b, t));
         }
     const float lift = std::max(0.0f, std::min(1.0f, pulse));
     for (size_t i = 0; i < texels; ++i) {
@@ -41,11 +42,11 @@ void paintTexels(const Palette& pal, const uint8_t* raw, uint8_t* out, size_t te
             px[3] = tone == 31 ? 0 : static_cast<uint8_t>(std::min(255, 255 * line / 7));
         } else {
             const int row = std::min(band, pal.bands - 1);
-            const uint8_t* c = &table[(static_cast<size_t>(row) * 32 + tone) * 3];
+            const uint8_t* c = &table[(static_cast<size_t>(row) * 32 + tone) * 4];
             px[0] = c[0];
             px[1] = c[1];
             px[2] = c[2];
-            px[3] = 255;
+            px[3] = c[3];
             if (region > 0 && band == region && lift > 0)
                 for (int k = 0; k < 3; ++k) px[k] = static_cast<uint8_t>(std::min(255.0f, px[k] + (255.0f - px[k]) * 0.55f * lift + 40.0f * lift));
         }
@@ -273,13 +274,14 @@ void CharSpriteEdit::close() {
 void CharSpriteEdit::paint(const Palette& pal, int region, float pulse) {
     if (!tex_ || pal.bands < 2) return;
     if (!band_.empty()) {   // the fight art: (row, grad) per pixel, coloured like the fight does it (keyRgb: tone interpolation + line darkening)
-        std::vector<uint8_t> table(static_cast<size_t>(pal.bands) * 256 * 3);
+        std::vector<uint8_t> table(static_cast<size_t>(pal.bands) * 256 * 4);
         for (int b = 1; b < pal.bands; ++b)
             for (int g = 0; g < 256; ++g) {
                 double c[3];
                 keyRgb(pal, b, g, c);
                 for (int ch = 0; ch < 3; ++ch)
-                    table[(static_cast<size_t>(b) * 256 + g) * 3 + ch] = static_cast<uint8_t>(std::min(255, std::max(0, static_cast<int>(c[ch] + 0.5))));
+                    table[(static_cast<size_t>(b) * 256 + g) * 4 + ch] = static_cast<uint8_t>(std::min(255, std::max(0, static_cast<int>(c[ch] + 0.5))));
+                table[(static_cast<size_t>(b) * 256 + g) * 4 + 3] = static_cast<uint8_t>(keyAlpha(pal, b, g));
             }
         const float lift = std::max(0.0f, std::min(1.0f, pulse));
         const size_t n = static_cast<size_t>(w_) * h_;
@@ -293,11 +295,11 @@ void CharSpriteEdit::paint(const Palette& pal, int region, float pulse) {
                 px[3] = static_cast<uint8_t>(std::min(255, 255 * (g >> 5) / 7));
                 continue;
             }
-            const uint8_t* c = &table[(static_cast<size_t>(std::min(band, pal.bands - 1)) * 256 + g) * 3];
+            const uint8_t* c = &table[(static_cast<size_t>(std::min(band, pal.bands - 1)) * 256 + g) * 4];
             px[0] = c[0];
             px[1] = c[1];
             px[2] = c[2];
-            px[3] = 255;
+            px[3] = c[3];
             if (region > 0 && band == region && lift > 0)
                 for (int k = 0; k < 3; ++k) px[k] = static_cast<uint8_t>(std::min(255.0f, px[k] + (255.0f - px[k]) * 0.55f * lift + 40.0f * lift));
         }

@@ -42,9 +42,12 @@ bool writeAtomic(const fs::path& p, const std::vector<uint8_t>& bytes) {
     return true;
 }
 
-bool hasEveryProgram(const FxPack& pack) {
-    for (const FxProgramSource& s : fxProgramSources())
-        if (!pack.program(s.name)) return false;
+// The pack carries the programs it was built with: one missing or changed since (a newer build of the app) means it has to be built again.
+bool hasCurrentPrograms(const FxPack& pack) {
+    for (const FxProgramSource& s : fxProgramSources()) {
+        const FxProgramSource* p = pack.program(s.name);
+        if (!p || p->vertex != s.vertex || p->fragment != s.fragment) return false;
+    }
     return true;
 }
 
@@ -146,7 +149,7 @@ bool loadOrBuildFxPack(const std::string& storeDir, const std::string& coreDir, 
             std::string e;
             if (!existing.load(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), key, &e)) {
                 inf.why = "unreadable";   // damaged, or sealed with another key: rebuild
-            } else if (!hasEveryProgram(existing)) {
+            } else if (!hasCurrentPrograms(existing)) {
                 inf.why = "built before this version";
             } else if (haveCore && existing.coreFingerprint() != core.fingerprint) {
                 inf.why = "the Core changed";
