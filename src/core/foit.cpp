@@ -720,7 +720,8 @@ std::string operandText(const Operand& o) {
     } else {
         float f;
         std::memcpy(&f, &o.raw, 4);
-        if (o.desc & 0x20) std::snprintf(buf, sizeof buf, "%sFLAG%d", pre.c_str(), static_cast<int>(f));
+        // (desc & 2) on a flag operand means the whole 32-bit word the flag number falls in (how ALLFLAGS clears)
+        if (o.desc & 0x20) std::snprintf(buf, sizeof buf, "%s%s%d", pre.c_str(), (o.desc & 2) ? "FLAGWORD" : "FLAG", static_cast<int>(f));
         else if (o.desc & 4) std::snprintf(buf, sizeof buf, "RANDOM(%d)", static_cast<int>(o.raw));
         else std::snprintf(buf, sizeof buf, "%s%g", pre.c_str(), static_cast<double>(f));
     }

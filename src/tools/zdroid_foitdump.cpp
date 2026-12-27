@@ -106,6 +106,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     int child = -1;
+    bool allTrans = false;
     std::string state, mode;
     int id = -1;
     for (int i = 2; i < argc; ++i) {
@@ -114,6 +115,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--trans") && i + 1 < argc) { state = argv[++i]; mode = "trans"; }
         else if (!std::strcmp(argv[i], "--id") && i + 1 < argc) { id = std::atoi(argv[++i]); mode = "state"; }
         else if (!std::strcmp(argv[i], "--all")) mode = "all";
+        else if (!std::strcmp(argv[i], "--transitions")) allTrans = true;
+        else if (!std::strcmp(argv[i], "--object")) mode = "object";
     }
     const foit::Object* o = &ch.body;
     if (child >= 0) {
@@ -125,7 +128,7 @@ int main(int argc, char** argv) {
         std::printf("child %d '%s': %zu states\n", child, o->name.c_str(), o->states.size());
     }
     if (mode == "all") {
-        for (size_t i = 0; i < o->states.size(); ++i) printState(*o, static_cast<int>(i), false);
+        for (size_t i = 0; i < o->states.size(); ++i) printState(*o, static_cast<int>(i), allTrans);
     } else if (mode == "state" || mode == "trans") {
         if (id < 0) id = o->findState(state);
         if (id < 0 || static_cast<size_t>(id) >= o->states.size()) {
@@ -133,6 +136,17 @@ int main(int argc, char** argv) {
             return 1;
         }
         printState(*o, id, mode == "trans");
+    } else if (mode == "object") {
+        std::printf("object '%s': v374=%u flagX=%u flagsDc=%u x373=%u chainFlags=%u refBe=%u refBf=%u\n", o->name.c_str(), o->v374, o->flagX, o->flagsDc,
+                    o->x373, o->chainFlags, o->refBe, o->refBf);
+        for (int k = 0; k < 3; ++k)
+            if (o->hasChain[k]) std::printf("  object chain[%d]: %s\n", k, foit::describeChain(o->chains[k]).c_str());
+        for (size_t i = 0; i < o->slotDefaults.size(); ++i)
+            if (o->slotDefaults[i] != 0) {
+                float f;
+                std::memcpy(&f, &o->slotDefaults[i], sizeof f);
+                std::printf("  default [%zu] = %g\n", i, f);
+            }
     } else {
         std::printf("object '%s': %zu states, %zu children\n", o->name.c_str(), o->states.size(), o->children.size());
         for (size_t i = 0; i < o->children.size(); ++i) std::printf("  child %zu '%s' (%zu states)\n", i, o->children[i].name.c_str(), o->children[i].states.size());
