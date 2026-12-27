@@ -1084,9 +1084,10 @@ void PlayScreen::drawToast(Ui& ui, SDL_Renderer* r) {
     }
 }
 
-// PrePostHud.gbs: "1v1 Match Intro" (the "Take N" coin between two film strips), then "Action Animation" - or
-// "Showtime Animation" when both fighters are one round from winning.  Their keys place sprites by pivot (top-left =
-// position - pivot), so every node here is drawn pivot-anchored.
+// PrePostHud.gbs.  A one-round match: "Match Intro" ("Ladies & Gentlemen?") then "Showtime Animation" (the announcer
+// greets instead of counting).  Matches with rounds: "1v1 Match Intro" (the "Take N" coin between two film strips) then
+// "Action Animation" - "Showtime Animation" when both fighters are one round from winning.  Their keys place sprites by
+// pivot (top-left = position - pivot), so every node here is drawn pivot-anchored.
 void PlayScreen::drawRoundIntro(Ui& ui, SDL_Renderer* r) {
     (void)ui;
     hudInit(r);
@@ -1094,8 +1095,10 @@ void PlayScreen::drawRoundIntro(Ui& ui, SDL_Renderer* r) {
         if (hudOk_) hud_.loadScene("InGame.gbs");
         return;
     }
-    const bool decider = roundsToWin_ > 1 && wins_[0] == roundsToWin_ - 1 && wins_[1] == roundsToWin_ - 1;
-    const char* name = introStage_ == 1 ? "1v1 Match Intro" : (decider ? "Showtime Animation" : "Action Animation");
+    const bool single = roundsToWin_ <= 1;
+    const bool decider = !single && wins_[0] == roundsToWin_ - 1 && wins_[1] == roundsToWin_ - 1;
+    const char* name = introStage_ == 1 ? (single ? "Match Intro" : "1v1 Match Intro")
+                                        : (single || decider ? "Showtime Animation" : "Action Animation");
     if (const GbsSceneView* v = hud_.scene()->view(name)) {
         if (introBound_ != introStage_) {
             introAnim_.bind(v);

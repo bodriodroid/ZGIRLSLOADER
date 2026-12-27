@@ -44,6 +44,7 @@ constexpr double kVertExag = 2.2;       // jump height is small in units; stretc
 constexpr double kTickMs = 1000.0 / 60.0;
 constexpr int kAppearMaxTicks = 330;   // an entrance longer than this is not picked (and is cut off at this)
 constexpr int kTakeTicks = 85, kActionTicks = 89;   // PrePostHud.gbs: "1v1 Match Intro" / "Action Animation" length
+constexpr int kGreetTicks = 130;                   // PrePostHud.gbs: "Match Intro" ("Ladies & Gentlemen?", one-round matches)
 
 // The virtual pad lives in src/core/touch_pad.*: an 8-way stick (finger-tracked, floating) plus the arcade buttons.
 
@@ -1684,7 +1685,7 @@ void PlayScreen::startRound() {
         return;
     }
     const bool intro = !training_ && dev_.roundIntro && !zgFlag("ZDROID_PLAY_NOINTRO", "nointro");
-    const int introTicks = intro ? kTakeTicks : 30;
+    const int introTicks = intro ? cardTicks() : 30;
     const LevelInfo* lv = (stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size())) ? &levels_[stageIdx_] : nullptr;
     // The first round of a match opens with each fighter's entrance animation (the game's IntroPose_Choice picks one at random).
     int entrance[2] = {-1, -1};
@@ -1725,7 +1726,7 @@ void PlayScreen::startRound() {
     shake_ = 0;
     hudReset();
     introStage_ = appear ? 3 : (intro ? 1 : 0);
-    introT_ = appear ? kAppearMaxTicks : kTakeTicks;
+    introT_ = appear ? kAppearMaxTicks : cardTicks();
     introBound_ = -1;
     appearSkip_ = false;
     appearPrev_ = true;   // the press that confirmed the match must not skip it
@@ -2027,11 +2028,11 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     c.training = training_;
     const bool intro = !training_ && dev_.roundIntro && !zgFlag("ZDROID_PLAY_NOINTRO", "nointro");
     c.introPoses = intro && dev_.entrances && !zgFlag("ZDROID_PLAY_NOAPPEAR", "noappear");
-    c.readyTicks = intro ? kTakeTicks : 0;   // the "Take N" card
+    c.readyTicks = intro ? cardTicks() : 0;   // the round card
     c.endHold = 300;   // K.O. text (<= 90 ticks) + the 208 ticks of the "Round Win" animation                         // the K.O. / TIME UP banner
     c.tieBreak = true;
     if (replay_) {   // the recorded match's own rules: the dev options of today do not change what happened
-        c.readyTicks = playHead_.intro ? kTakeTicks : 0;
+        c.readyTicks = playHead_.intro ? playHead_.readyTicks : 0;
         c.introPoses = playHead_.entrances;
     }
     // the player's own stun table, next to the character files (read at runtime, never shipped)
@@ -2086,6 +2087,8 @@ void PlayScreen::loadFightSounds() {
     for (const std::string& line : sound_.report()) std::printf("[sound] %s\n", line.c_str());
 }
 
+int PlayScreen::cardTicks() const { return roundsToWin_ <= 1 ? kGreetTicks : kTakeTicks; }
+
 void PlayScreen::announceRound() {
     const announcer::RoundLines l = announcer::roundLines(round_, roundsToWin_ <= 1, static_cast<uint32_t>(SDL_GetPerformanceCounter()));
     goLine_ = l.go;
@@ -2116,10 +2119,10 @@ void PlayScreen::syncFoitFlow() {
                 phase_ = Phase::Fight;
                 introStage_ = 3;
                 break;
-            case M::Ready:   // the "Take N" card
+            case M::Ready:   // the round card
                 phase_ = Phase::Fight;
                 introStage_ = 1;
-                introT_ = kTakeTicks;
+                introT_ = cardTicks();
                 introBound_ = -1;
                 announceRound();
                 break;
@@ -2233,7 +2236,7 @@ void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
             if (duelMode_)
                 for (int i = 0; i < 2; ++i) fight::duelSkipIntro(st_.p[i], skin_[i].moves());
             introStage_ = 1;
-            introT_ = kTakeTicks;
+            introT_ = cardTicks();
             introBound_ = -1;
             appearSkip_ = false;
         }

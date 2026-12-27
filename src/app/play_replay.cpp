@@ -59,6 +59,7 @@ void PlayScreen::replayBegin(const fight::FoitDuelConfig& c) {
     h.roundsToWin = c.roundsToWin;
     h.timeLimitSec = std::max(0, c.roundSeconds);
     h.intro = c.readyTicks > 0;
+    h.readyTicks = c.readyTicks;
     h.entrances = c.introPoses;
     h.dizzy = dizzySum_;
     for (int sd = 0; sd < 2; ++sd) {

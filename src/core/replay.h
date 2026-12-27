@@ -37,7 +37,8 @@ struct Header {
     std::string stage;                  // the level's name
     int roundsToWin = 2;
     int timeLimitSec = 99;              // 0 = no clock
-    bool intro = true;                  // the "Take N" card and the round start
+    bool intro = true;                  // the round card ("Ladies & Gentlemen" / "Take N") and the round start
+    int readyTicks = 85;                // how long that card held the fighters (files before 0.0.1.0 have no line: 85)
     bool entrances = true;              // the fighters' entrance poses
     Team side[2];
     uint32_t ticks = 0;                 // length of the input

@@ -546,6 +546,7 @@ private:
     void loadFightSounds();
     // The announcer (hitspark.snd-wav), at the moments the game speaks: the round cards, the K.O., the result banner, the pause.
     void announceRound();
+    int cardTicks() const;   // how long the round card holds the fighters (one-round matches greet longer)
     void announcePause(bool paused);
     uint32_t goLine_ = 0;          // the line that goes with "Action!" (it follows the card's)
     bool pauseSaid_ = false;       // "PauseGame" was said: resuming answers
