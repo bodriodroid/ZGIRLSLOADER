@@ -94,7 +94,7 @@ struct NodeProps {
     uint8_t b1 = 0, b2 = 0, b3 = 0;
     Chain chain;        // b3 & 0x80
     uint16_t dur = 1;   // ticks at 60 Hz (u16 when b1 & 1, otherwise 1)
-    uint8_t x1a = 0;    // b3 & 0x40
+    uint8_t x1a = 0;    // b3 & 0x40: drawing layer while this record runs
     uint8_t f2 = 0;     // bit0 hit data | bit1 sub list | bit2 u32 list
     bool hasHit = false;
     HitData hit;
@@ -163,7 +163,7 @@ struct Object {
     std::vector<State> states;
     uint16_t refBe = 0, refBf = 0, refC0 = 0;
     bool hasRefC0 = false;
-    uint8_t flagsDc = 0, x373 = 0;
+    uint8_t flagsDc = 0, x373 = 0;   // x373: the object's own drawing layer
     int32_t box[4] = {0, 0, 0, 0};  // default push box (top, bottom, left, right)
     uint8_t childFlags = 0;         // the flag byte of this child's 13-byte header (children only)
     std::vector<Object> children;   // projectiles / effects; share the character's frame list

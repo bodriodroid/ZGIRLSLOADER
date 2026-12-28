@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "palfx.h"
+
 namespace zengine {
 namespace fight {
 namespace {
@@ -14,6 +16,7 @@ constexpr int kSlotPlayerNum = 25;
 constexpr int kSlotTeamPos = 26, kSlotIsPoint = 27, kSlotAssistOk = 28;
 constexpr int kSlotFacing = 56;
 constexpr int kSlotHitStun = 53;
+constexpr int kSlotThrown = 10, kSlotSkipped = 58, kSlotInvincible = 61, kSlotInteract = 143;
 constexpr int kSlotTotalStun = 38;
 constexpr int kSlotRedLife = 65;
 constexpr int kSlotSuperBar = 66, kSlotSuperFlash = 71, kSlotSuperShadows = 72;
@@ -44,14 +47,16 @@ bool get(const uint8_t*& p, const uint8_t* end, T* v) {
 // 16-bit unsigned clamp of a float.
 uint16_t u16(float v) { return v <= 0 ? 0 : (v >= 65535.0f ? 65535 : static_cast<uint16_t>(v)); }
 
-// 1 when the opponent could read the object as "in an attack" (what the AI wants), by the strength the node declared.
+// What kind of attack the opponent could read (what the AI wants): the move names say the button ("s.WP", "c.MK", "j.HP"); everything
+// else (specials, supers) counts as heavy.
 CharState attackState(const rt::Object& o) {
-    switch (o.strength) {
-        case 0:
-        case 1: return CharState::kAttackLight;
-        case 2: return CharState::kAttackMedium;
-        default: return CharState::kAttackHeavy;
+    if (o.def && o.state >= 0 && static_cast<size_t>(o.state) < o.def->states.size()) {
+        const std::string& n = o.st().name;
+        auto has = [&n](const char* button) { return n.find(button) != std::string::npos; };
+        if (has(".WP") || has(".WK")) return CharState::kAttackLight;
+        if (has(".MP") || has(".MK")) return CharState::kAttackMedium;
     }
+    return CharState::kAttackHeavy;
 }
 
 // The coarse state the HUD / AI / debug overlay know (the real state is the one in the .foit; this is only a label).
@@ -381,8 +386,26 @@ FoitSuper FoitDuel::superState() const {
     return s;
 }
 
+// The layer an object is drawn on.  A held defender comes in front of its thrower only when the throw asks for it (the flag bit 128 of
+// the thrower's INVINCIBLE word, or the "RenderVictimInFront" tag).
+static int drawLayer(const rt::Object& o) {
+    static const uint32_t hVictimInFront = palfx::nameHash("RenderVictimInFront");
+    int layer = o.layer;
+    const rt::Object* t = o.attacker;
+    if (o.slots[kSlotThrown] != 0 && t) {
+        if (t->layer >= 9 && t->layer <= 11) layer = 10;
+        if (((static_cast<int>(t->slots[kSlotInvincible]) & 128) || rt::objectHasTag(*t, hVictimInFront)) && t->layer <= 7) layer = t->layer + 1;
+    }
+    return layer;
+}
+
+// Back to front, the way the shipped game builds its draw list (0x58ff..): by layer; inside one layer the partners that are not on point
+// come first (dead ones furthest back), then the point side's children flagged "special display layer" (ghost copies), then everything
+// else, older objects first - so the bodies sit behind the effects that share their layer.
 void FoitDuel::views(std::vector<FoitView>& out) const {
+    static const uint32_t hAsPoint = palfx::nameHash("IgnoreAssistRenderingOrderRules"), hDead = palfx::nameHash("Dead");
     out.clear();
+    std::vector<std::pair<int, size_t>> order;   // (layer * 4 + rank, position in `out`)
     for (const rt::Object* o : w_.objects) {
         if (!o->alive || !o->ch) continue;
         FoitView v;
@@ -407,8 +430,24 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
         v.yscale = o->slots[kSlotYScale];
         v.alpha = o->slots[kSlotAlpha];
         v.superLit = o->slots[kSlotSuperFlash] != 0 || o->slots[kSlotSuperShadows] != 0;
+        if (o->slots[kSlotSkipped] != 0) v.frame = -1;   // not drawn this tick
+        v.layer = drawLayer(*o);
+        int rank = 3;
+        const rt::Object* lead = o->leader ? o->leader : o;
+        if (teams_ && lead->slots[kSlotPlayerNum] != 0 && lead->slots[kSlotIsPoint] <= 0 && !rt::objectHasTag(*o, hAsPoint)) {
+            rank = rt::objectHasTag(*o, hDead) ? 0 : 1;
+            if (v.body && !o->target && (v.layer == 6 || v.layer == 4)) v.layer -= 2;   // a partner stands behind the point pair
+        } else if (!v.body && (static_cast<int>(o->slots[kSlotInteract]) & 0x20000)) {   // SpecialCaseDisplayLayer
+            rank = 2;
+        }
+        order.emplace_back(v.layer * 4 + rank, out.size());
         out.push_back(v);
     }
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<FoitView> sorted;
+    sorted.reserve(out.size());
+    for (const auto& k : order) sorted.push_back(out[k.second]);
+    out = std::move(sorted);
 }
 
 bool FoitDuel::memberWaiting(int side, int idx) const {

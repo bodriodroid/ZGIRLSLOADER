@@ -166,7 +166,7 @@ struct Object {
     int assist = -1;                       // index in ch->moves of the assist move this team member performs when it is called in; -1 = none
     float meterSeen = 0;                   // team meter: the value this member's super bar had when the team's pool was last shared out
     int comboHits = 0;                     // hits this object took in the combo that is running (the damage scale decays from the 3rd on)
-    int strength = 0;                      // attack strength index the current node declared (LP/MP/HP ...)
+    int layer = 4;                         // drawing layer, higher in front: the object's own (bodies 4) unless the node sets one (attacks 6)
     const Chain* pendingChain = nullptr;   // script of the move that just connected; node records flagged "on connect" run it
     // where `pendingChain` lives (hit data of body / child `pendDef`, state / node / property / chain index), so a saved world can find it again
     const foit::Object* pendDef = nullptr;

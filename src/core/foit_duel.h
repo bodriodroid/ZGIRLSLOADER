@@ -76,6 +76,7 @@ struct FoitView {
     float xscale = 1, yscale = 1;   // multipliers of the art (0 = invisible)
     float alpha = 1;                // 0..1
     bool superLit = false;          // raised SUPERFLASH / SUPERSHADOWS itself: stays bright while the rest of the picture goes dark
+    int layer = 4;                  // drawing layer (higher is in front); views() already returns the objects in drawing order
 };
 
 // What the picture has to do for a super move (presentation only; read by the Play screen, never by the simulation).

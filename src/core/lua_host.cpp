@@ -348,9 +348,19 @@ struct LuaHost::Impl {
         lua_newtable(L);
         lua_pushnumber(L, I->identity(a) * 1000000.0 + a->slots[foit::slot::NUMHITS] * 1000.0 + a->hitNode * 10.0 + a->hitProp);
         lua_setfield(L, -2, "ref");
-        lua_pushnumber(L, a->strength);
+        lua_pushnumber(L, armedStrength(*a));
         lua_setfield(L, -2, "strength");
         return 1;
+    }
+
+    // strength of the hit the attacker has armed (HitData::f18: 1 light, 2 medium, 3 heavy ...; 0 = none)
+    static int armedStrength(const rt::Object& a) {
+        if (!a.def || a.hitState < 0 || a.hitState >= static_cast<int>(a.def->states.size())) return 0;
+        const auto& nodes = a.def->states[static_cast<size_t>(a.hitState)].hdr.nodes;
+        if (a.hitNode < 0 || a.hitNode >= static_cast<int>(nodes.size())) return 0;
+        const auto& props = nodes[static_cast<size_t>(a.hitNode)].props;
+        if (a.hitProp < 0 || a.hitProp >= static_cast<int>(props.size()) || !props[static_cast<size_t>(a.hitProp)].hasHit) return 0;
+        return props[static_cast<size_t>(a.hitProp)].hit.f18;
     }
 
     // the getChar index of a sprite (-1 = it is not one of the six characters: a child or an effect)

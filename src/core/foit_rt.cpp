@@ -731,7 +731,7 @@ namespace {
 // node property byte layout (the .foit bits -> what the runtime tests)
 struct PropFlags {
     bool hasDuration, setFlagA, clearHit, onConnectOnce, onConnectKeepA, onConnectKeepB, onConnectKeepC;
-    bool commit, fallToState, runHeader, countUse, attack, hasStrength, b3bit1, b3bit3, b3bit5;
+    bool commit, fallToState, runHeader, countUse, attack, hasLayer, b3bit1, b3bit3, b3bit5;
 };
 
 PropFlags decode(const NodeProps& p) {
@@ -751,7 +751,7 @@ PropFlags decode(const NodeProps& p) {
     f.b3bit3 = p.b3 & 0x08;
     f.attack = p.b3 & 0x10;
     f.b3bit5 = p.b3 & 0x20;
-    f.hasStrength = p.b3 & 0x40;
+    f.hasLayer = p.b3 & 0x40;
     return f;
 }
 
@@ -816,7 +816,7 @@ static void execRecord(Object& o, World& w, const NodeProps& R, bool head, int n
         o.fa &= static_cast<uint8_t>(~fl::A_Flag0);
     }
     if (f.attack && o.leader) o.leader->fb |= fl::B_Attack;
-    if (f.hasStrength) o.strength = R.x1a;
+    if (f.hasLayer) o.layer = R.x1a;
     if (f.commit) *commit = true;
     if (!head && f.hasDuration) {
         o.nodeTimer += R.dur - o.nodeDur;
@@ -872,7 +872,7 @@ static void nodeExec(Object& o, World& w) {
     refreshSlots(o, w);
     o.fa &= static_cast<uint8_t>(~0x30);
     o.fb &= static_cast<uint8_t>(~(fl::B_GotHit | fl::B_Blocking));
-    o.strength = o.def->x373;
+    o.layer = o.def->x373;
     for (int s : {61, 63, 58, 62, 115, 116, 120, 107, 110, 147, 150, 151, 136, 140}) o.slots[s] = 0;
 
     bool commit = false;
@@ -2226,7 +2226,7 @@ void saveWorld(const World& w, std::vector<uint8_t>& out) {
         o.put(static_cast<int32_t>(x->assist));
         o.put(x->meterSeen);
         o.put(static_cast<int32_t>(x->comboHits));
-        o.put(static_cast<int32_t>(x->strength));
+        o.put(static_cast<int32_t>(x->layer));
         o.put(x->x);
         o.put(x->y);
         o.put(x->accX);
@@ -2349,7 +2349,7 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
         x->assist = in.get<int32_t>();
         x->meterSeen = in.get<float>();
         x->comboHits = in.get<int32_t>();
-        x->strength = in.get<int32_t>();
+        x->layer = in.get<int32_t>();
         x->x = in.get<float>();
         x->y = in.get<float>();
         x->accX = in.get<float>();

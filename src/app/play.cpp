@@ -2898,10 +2898,11 @@ if (bgBottom < 360) {
     superBackdropPass(r);   // a super in progress: the stage goes dark behind the fighters
 
     // ---- fighters
-    if (foitMode_) foit_->views(views_);   // what every object of the data driven fight shows this tick
-    if (foitMode_)   // partners that are not on point (coming in, tagging out, doing their assist) stand behind the point characters
-        for (const fight::FoitView& v : views_)
-            if (v.body && !v.point) drawFoitView(ui, r, v, sx(v.x), sy(v.y), s);
+    if (foitMode_) foit_->views(views_);   // what every object of the data driven fight shows this tick, already back to front
+    struct Flash {   // the ring around a fighter that was just hit (drawn over everybody)
+        bool on = false;
+        double x = 0, y = 0, unit = 0;
+    } flash[2];
     for (int i = 0; i < 2; ++i) {
         const fight::Fighter& f = st_.p[i];
         const fight::FoitView* bv = nullptr;   // this fighter's own body
@@ -2943,27 +2944,25 @@ if (bgBottom < 360) {
             }
         }
 
-        if (foitMode_) {
-            if (bv) drawFoitView(ui, r, *bv, feetX, feetY, s);
-        } else {
-            drawFighter(ui, r, i, feetX, feetY, s);
-        }
+        if (!foitMode_) drawFighter(ui, r, i, feetX, feetY, s);
+        flash[i] = Flash{hitFlash_[i] > 0 && !hidden, feetX, feetY, unitPx};
+    }
 
-        if (hitFlash_[i] > 0 && !hidden) {
-            const int rad = static_cast<int>(unitPx * 0.28) + (10 - hitFlash_[i]) * 2;
-            const Col flash = Col{255, 240, 180, static_cast<uint8_t>(200 * hitFlash_[i] / 10)};
-            for (int k = 0; k < 8; ++k) {
-                const double ang = 3.14159 * k / 4.0;
-                ui.fill(Rect{static_cast<int>(feetX) + static_cast<int>(std::cos(ang) * rad) - 2,
-                             static_cast<int>(feetY) - static_cast<int>(unitPx * 0.55) + static_cast<int>(std::sin(ang) * rad) - 2, 5, 5},
-                        flash);
-            }
+    if (foitMode_)   // bodies, partners and everything they spawned, in the shipped game's layer order
+        for (const fight::FoitView& v : views_) drawFoitView(ui, r, v, sx(v.x), sy(v.y), s);
+    for (int i = 0; i < 2; ++i) {
+        if (!flash[i].on) continue;
+        const int rad = static_cast<int>(flash[i].unit * 0.28) + (10 - hitFlash_[i]) * 2;
+        const Col col = Col{255, 240, 180, static_cast<uint8_t>(200 * hitFlash_[i] / 10)};
+        for (int k = 0; k < 8; ++k) {
+            const double ang = 3.14159 * k / 4.0;
+            ui.fill(Rect{static_cast<int>(flash[i].x) + static_cast<int>(std::cos(ang) * rad) - 2,
+                         static_cast<int>(flash[i].y) - static_cast<int>(flash[i].unit * 0.55) + static_cast<int>(std::sin(ang) * rad) - 2, 5, 5},
+                    col);
         }
     }
 
-    if (foitMode_) {   // spawned objects (projectiles, effects, helpers) in front of the bodies
-        for (const fight::FoitView& v : views_)
-            if (!v.body) drawFoitView(ui, r, v, sx(v.x), sy(v.y), s);
+    if (foitMode_) {
         if (sparks_.ready() && gd_) {   // hit / block sparks on top of everything the fight itself shows
             fx::SparkCam cam;
             cam.x0 = sx(0);
