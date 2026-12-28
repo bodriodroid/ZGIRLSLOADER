@@ -257,6 +257,7 @@ struct Match {
     int32_t endless = 0;            // 1 = training: no clock, and nobody can die (life is topped up before every tick)
     int32_t tieBreak = 0;           // 1 = both sides reaching the target together (a double KO / time over in the deciding round) plays one more
                                     // round that decides it (the target goes up by one); 0 = the match ends as a draw
+    int32_t preRollTicks = 0;       // ticks every object runs on its own, in silence, before a round opens (see kPreRollTicks)
     static constexpr int kMaxFighters = 8;
     int32_t numFighters = 0;
     float startX[kMaxFighters] = {};
@@ -265,6 +266,12 @@ struct Match {
     float startTeamPos[kMaxFighters] = {};   // TEAMPOS / ISPOINT every fighter had when the match began (a new round starts from them)
     float startIsPoint[kMaxFighters] = {};
 };
+
+// The shipped engine lets every fighter run by itself for two seconds before a round opens: no pose asked for, no input, no hits, no
+// sound (round reset, 0x5a63d8: 120 passes of the object tick with the effects switched off).  That is when a character makes what it
+// carries into the round: BossMarie's vacuum, lightning and Skull Heart appear at about tick 80 of her first Stand, and her entrance,
+// which only makes them rise, takes them as given.
+constexpr int kPreRollTicks = 120;
 
 struct World {
     std::vector<Object*> objects;    // characters first
@@ -342,6 +349,7 @@ struct MatchOptions {
     int endHold = 0;         // minimum length of the round end
     bool endless = false;    // training: no clock, nobody dies
     bool tieBreak = false;   // a drawn match plays a deciding extra round instead of ending as a draw (assumed rule)
+    int preRollTicks = kPreRollTicks;   // 0 only to play back a recording made before the pre-roll existed
 };
 void startMatch(World& w, const MatchOptions& opt);
 // Cuts the entrance poses short: everybody stands, the flow goes on with Ready / Fight.

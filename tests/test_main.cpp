@@ -3701,6 +3701,7 @@ static void testReplayFormat() {
     h.intro = false;
     h.readyTicks = 130;
     h.entrances = true;
+    h.preRoll = 120;
     h.ticks = 5231;
     h.winner = 1;
     h.endHash = 0x0123456789abcdefull;
@@ -3723,6 +3724,7 @@ static void testReplayFormat() {
     CHECK(!back.intro);
     CHECK_EQ(back.readyTicks, 130);
     CHECK(back.entrances);
+    CHECK_EQ(back.preRoll, 120);
     CHECK_EQ(back.ticks, 5231u);
     CHECK_EQ(back.winner, 1);
     CHECK(back.endHash == h.endHash);
@@ -3743,6 +3745,7 @@ static void testReplayFormat() {
     CHECK(rp::readIni("Version: 1\nStage: \nP1.0.Fighter: a\nP2.0.Fighter: b\n", junk));
     CHECK(junk.stage.empty());
     CHECK_EQ(junk.readyTicks, 85);   // a file from before the line existed
+    CHECK_EQ(junk.preRoll, 0);
     CHECK(rp::readIni("Version: 1\nStage: x\nP1.0.Fighter: a\nP2.0.Fighter: b\n", junk));
 
     // the inputs: runs are packed, the sum catches damage

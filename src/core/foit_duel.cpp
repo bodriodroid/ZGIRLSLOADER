@@ -208,6 +208,7 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
     mo.introRounds = cfg_.introPoses ? 1 : 0;
     mo.readyTicks = cfg_.readyTicks;
     mo.endHold = cfg_.endHold;
+    mo.preRollTicks = cfg_.preRollTicks;
     mo.endless = cfg_.training;
     mo.tieBreak = cfg_.tieBreak;
     rt::startMatch(w_, mo);

@@ -2034,6 +2034,7 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     if (replay_) {   // the recorded match's own rules: the dev options of today do not change what happened
         c.readyTicks = playHead_.intro ? playHead_.readyTicks : 0;
         c.introPoses = playHead_.entrances;
+        c.preRollTicks = playHead_.preRoll;
     }
     // the player's own stun table, next to the character files (read at runtime, never shipped)
     if (pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) {

@@ -40,6 +40,7 @@ struct Header {
     bool intro = true;                  // the round card ("Ladies & Gentlemen" / "Take N") and the round start
     int readyTicks = 85;                // how long that card held the fighters (files before 0.0.1.0 have no line: 85)
     bool entrances = true;              // the fighters' entrance poses
+    int preRoll = 0;                    // silent ticks run before each round (files before 0.0.1.0 have no line: none)
     Team side[2];
     uint32_t ticks = 0;                 // length of the input
     int winner = -1;                    // 0 / 1, -1 = a draw or not decided

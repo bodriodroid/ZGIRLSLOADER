@@ -57,6 +57,7 @@ std::string writeIni(const Header& h) {
     o << "Intro: " << (h.intro ? 1 : 0) << "\n";
     o << "ReadyTicks: " << h.readyTicks << "\n";
     o << "Entrances: " << (h.entrances ? 1 : 0) << "\n";
+    o << "PreRoll: " << h.preRoll << "\n";
     o << "Ticks: " << h.ticks << "\n";
     o << "Winner: " << h.winner << "\n";
     o << "EndHash: " << hex(h.endHash) << "\n";
@@ -98,6 +99,7 @@ bool readIni(const std::string& text, Header& out) {
         else if (key == "Intro") h.intro = num() != 0;
         else if (key == "ReadyTicks") h.readyTicks = std::clamp(num(), 0, 600);
         else if (key == "Entrances") h.entrances = num() != 0;
+        else if (key == "PreRoll") h.preRoll = std::clamp(num(), 0, 600);
         else if (key == "Ticks") h.ticks = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
         else if (key == "Winner") h.winner = std::clamp(num(), -1, 1);
         else if (key == "EndHash") h.endHash = std::strtoull(v.c_str(), nullptr, 16);

@@ -1296,8 +1296,11 @@ void tick(Object& o, World& w, const Sample* input) {
         o.slots[96] += o.slots[97];
         o.slots[95] -= 1.0f;
     }
-    if (o.slots[162] != 0 && o.y <= w.floorY) {  // SOLIDFLOOR
-        o.y = w.floorY;
+    // EXTRAGRDOFFSET (142) moves the floor for this object alone: the shipped engine rests y + offset on the floor (0x49ca6d, 0x49cbf2),
+    // so BossMarie's -132 keeps her floating 132 pixels up.  Every state change clears it and the state's header script sets it again.
+    const float floorHere = w.floorY - o.slots[142];
+    if (o.slots[162] != 0 && o.y <= floorHere) {  // SOLIDFLOOR
+        o.y = floorHere;
         o.onGround = true;
     } else {
         o.onGround = false;
@@ -1755,6 +1758,29 @@ void matchEvent(World& w, int phase, int winnerSide) {
     w.events.push_back(e);
 }
 
+// Helpers that finished leave the world (nothing may keep pointing at them).
+void dropFinished(World& w) {
+    for (size_t i = 0; i < w.objects.size();) {
+        Object* d = w.objects[i];
+        if (d->alive || d->leader == d) {
+            ++i;
+            continue;
+        }
+        for (Object* o : w.objects) {
+            if (o->parent == d) o->parent = nullptr;
+            if (o->target == d) o->target = nullptr;
+            if (o->attacker == d) o->attacker = nullptr;
+            if (o->enemy == d) o->enemy = nullptr;
+        }
+        w.objects.erase(w.objects.begin() + static_cast<std::ptrdiff_t>(i));
+        for (size_t k = 0; k < w.pool.size(); ++k)
+            if (w.pool[k].get() == d) {
+                w.pool.erase(w.pool.begin() + static_cast<std::ptrdiff_t>(k));
+                break;
+            }
+    }
+}
+
 // Fresh fighters for a new round: same character, side, colour, meter; full life; back at the start position, in Stand.
 void resetFighters(World& w) {
     std::vector<Object*> L;
@@ -1819,9 +1845,26 @@ void enterReady(World& w, const std::vector<Object*>& L) {
     matchEvent(w, Match::Ready, -1);
 }
 
+// The quiet two seconds before a round (see kPreRollTicks): every object ticks, nothing hits, and whatever it would have sounded or
+// flashed is thrown away.
+void preRoll(World& w) {
+    const size_t raised = w.events.size();
+    for (int t = 0; t < w.match.preRollTicks; ++t) {
+        if (w.teams) {
+            teamRefresh(w);
+            teamCamera(w);
+        }
+        const size_t n = w.objects.size();
+        for (size_t i = 0; i < n; ++i) tick(*w.objects[i], w, nullptr);
+        dropFinished(w);
+    }
+    w.events.resize(raised);
+}
+
 void beginRound(World& w, bool first) {
     Match& m = w.match;
     if (!first) resetFighters(w);
+    preRoll(w);
     std::vector<Object*> L;
     leadersOf(w, L);
     const bool poses = m.round <= m.introRounds;
@@ -1973,6 +2016,7 @@ void startMatch(World& w, const MatchOptions& opt) {
     m.endHold = std::max(0, opt.endHold);
     m.endless = opt.endless ? 1 : 0;
     m.tieBreak = opt.tieBreak ? 1 : 0;
+    m.preRollTicks = std::max(0, opt.preRollTicks);
     std::vector<Object*> L;
     leadersOf(w, L);
     m.numFighters = static_cast<int>(std::min<size_t>(L.size(), Match::kMaxFighters));
@@ -2058,26 +2102,7 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
         teamTags(w);
         teamMeter(w);
     }
-    // helpers that finished leave the world (nothing may keep pointing at them)
-    for (size_t i = 0; i < w.objects.size();) {
-        Object* d = w.objects[i];
-        if (d->alive || d->leader == d) {
-            ++i;
-            continue;
-        }
-        for (Object* o : w.objects) {
-            if (o->parent == d) o->parent = nullptr;
-            if (o->target == d) o->target = nullptr;
-            if (o->attacker == d) o->attacker = nullptr;
-            if (o->enemy == d) o->enemy = nullptr;
-        }
-        w.objects.erase(w.objects.begin() + static_cast<std::ptrdiff_t>(i));
-        for (size_t k = 0; k < w.pool.size(); ++k)
-            if (w.pool[k].get() == d) {
-                w.pool.erase(w.pool.begin() + static_cast<std::ptrdiff_t>(k));
-                break;
-            }
-    }
+    dropFinished(w);
     matchStep(w);
 }
 
@@ -2087,7 +2112,7 @@ void tickAll(World& w, const Sample* inputs, int numInputs) {
 namespace {
 
 constexpr uint32_t kSaveMagic = 0x5a52544fu;  // "ORTZ"
-constexpr uint32_t kSaveVersion = 6;   // 6: objects carry the team meter bookkeeping; 5: objects carry the assist move they were set to; 4: objects carry their tether bookkeeping; 3: Match gained introRounds / readyTicks / endHold / endless; teams + anchor are part of the stream
+constexpr uint32_t kSaveVersion = 7;   // 7: Match gained preRollTicks; 6: objects carry the team meter bookkeeping; 5: objects carry the assist move they were set to; 4: objects carry their tether bookkeeping; 3: Match gained introRounds / readyTicks / endHold / endless; teams + anchor are part of the stream
 
 struct Out {
     std::vector<uint8_t>& b;

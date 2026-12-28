@@ -44,6 +44,7 @@ struct FoitDuelConfig {
     bool introPoses = true;                // the first round opens with the fighters' entrance poses
     int readyTicks = 0;                    // hold between the poses and the fight (the "Take N" card)
     int endHold = 0;                       // minimum length of a round end (the K.O. banner)
+    int preRollTicks = foit::rt::kPreRollTicks;   // silent ticks before a round opens (0: a recording made without them)
     bool tieBreak = true;                  // both sides reaching the target together plays a deciding extra round (assumed rule)
     bool skipIntroOnButton = true;         // an attack button pressed during the entrance cuts it short
     int charId[2] = {-1, -1};              // roster id (engine op 50), -1 = unknown
