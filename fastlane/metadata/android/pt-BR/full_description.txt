@@ -1,0 +1,9 @@
+ZGirlsLoader (Android: ZGirlsMobile) é um carregador de assets, visualizador, modloader e port/motor meio jogável de código aberto para Skullgirls 2nd Encore no Android, escrito do zero em C++.
+
+Ele lê os dados da sua própria cópia legal do jogo (extraídos dos pacotes .gfs, ou baixados da sua própria conta Steam) e joga: lutas um contra um, equipes de dois e três com trocas, assistências e barra de super compartilhada, Treinamento, Versus local, lutas contra a CPU e uma primeira versão do modo História.
+
+Também suporta mods: cenários personalizados, paletas, música e pacotes de recursos, sem modificar os arquivos base do jogo.
+
+O app não inclui conteúdo do jogo nem assets do jogo, e não mexe no DRM. É necessária uma cópia legal de Skullgirls 2nd Encore para usá-lo.
+
+É uma versão de desenvolvimento anterior à 1.0: ainda faltam recursos (Survival completo, jogo online, vozes, cenários 3D em tudo).
