@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
             if (o->slotDefaults[i] != 0) {
                 float f;
                 std::memcpy(&f, &o->slotDefaults[i], sizeof f);
-                std::printf("  default [%zu] = %g\n", i, f);
+                std::printf("  default [%zu] = %g (0x%08x)\n", i, f, o->slotDefaults[i]);
             }
     } else {
         std::printf("object '%s': %zu states, %zu children\n", o->name.c_str(), o->states.size(), o->children.size());
