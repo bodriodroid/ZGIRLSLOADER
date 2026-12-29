@@ -25,6 +25,11 @@ using namespace zengine;
 
 static void tree(const GbsScene& sc, const GbsNode& n, int depth) {
     std::printf("%*s%-3s %-34s %5.0f,%-5.0f %4.0fx%-4.0f", depth * 2, "", n.tag.c_str(), n.name.c_str(), n.x, n.y, n.w, n.h);
+    if (n.pivotX != 0 || n.pivotY != 0) std::printf("  pivot %.0f,%.0f", n.pivotX, n.pivotY);
+    if (n.rotation != 0) std::printf("  rot %.0f", n.rotation);
+    if (n.flipX || n.flipY) std::printf("  flip%s%s", n.flipX ? " X" : "", n.flipY ? " Y" : "");
+    if (n.colour != 0xFFFFFFFFu) std::printf("  argb %08X", n.colour);
+    if (n.maskId >= 0) std::printf("  mask %d", static_cast<int>(n.maskId));
     if (n.type == GbsNode::Type::Sprite && n.texId != kGbsNoTexture) std::printf("  %s", sc.textureName(n.texId).c_str());
     std::printf("\n");
     for (const GbsNode& k : n.kids) tree(sc, k, depth + 1);

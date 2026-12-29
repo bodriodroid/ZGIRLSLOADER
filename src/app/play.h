@@ -840,7 +840,10 @@ private:
     void drawWorld(Ui& ui, SDL_Renderer* r);
     void drawHud(Ui& ui, SDL_Renderer* r);
     void drawHudFlat(Ui& ui);                  // the plain fallback HUD (no InGame.gbs mounted)
-    bool drawHudScene(SDL_Renderer* r);        // the real HUD; false when the scene is not available
+    // No Limits Screen: the combo panels and the super film strips come out of the real screen edges (Edges, drawn over the whole
+    // width before the rest), the rest of the HUD stays in the middle 16:9 (Middle).  16:9 draws it all at once (All).
+    enum class HudPart { All, Middle, Edges };
+    bool drawHudScene(SDL_Renderer* r, HudPart part);   // the real HUD; false when the scene is not available
     void hudInit(SDL_Renderer* r);
     void hudReset();                           // new round: bars full
     void hudTick();                            // one sim tick: damage trail, combo panel slide

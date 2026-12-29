@@ -747,7 +747,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - Verificado con capturas sin cabeza (datos de prueba con 8 temas): la lista con 11 filas, el tema que suena resaltado con «Playing/Sonando», la línea de ayuda con iconos; `ctest -E overlay` 39/39, `zloc_table` al día (411 cadenas).
 
 
-## Build 0.0.0.9-Dev (en curso)
+## Build 0.0.0.9-Dev
 
 - **Versión** `0.0.0.9-Dev` (`versionCode 32`). Sigue siendo "medio jugable". La 0.0.0.8-Dev queda con: Survival, Training Options, Replays, traducciones `LangZLoader`, barra de Drama, equipos guardados y Music Select.
 - Entra en esta versión: voces por personaje, las variantes del menú de pausa por modo y el sonido en combate (ver abajo).
@@ -777,3 +777,20 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - En PC/Linux, `ZDROID_SOUND_LOG=1` imprime las líneas `[sound]` (bancos cargados, cada sonido y cada aviso del locutor).
 - **Límites:** no se aplican los rangos de tono ni de posición del banco; solo WAV (PCM/ADPCM); el motor antiguo (no dirigido por datos) sigue mudo; no se usa `CharacterDeath` ni los locutores femenino/soviético/dazed (sus bancos no están en los datos); falta saber cuándo suena uno de los gritos de dolor.
 - Código: `src/core/snd_bank.{h,cpp}` (formato, elección y locutor; con pruebas), `src/app/fight_sound.{h,cpp}`, `Audio::addCue/playCue`, `PlayScreen::loadFightSounds`.
+
+## Build 0.0.1.0-Dev (en curso)
+
+- **Versión** `0.0.1.0-Dev` (`versionCode 33`). Sigue siendo "medio jugable".
+
+### HUD (OtterUI)
+- **La cinta del contador de combos ya no asoma por la izquierda** durante toda la pelea (en pantallas anchas además se estiraba como una banda plana en el margen). Causa: el HUD colocaba cada pieza por su esquina y OtterUI la coloca por su **pivote**; la cinta tiene el pivote en (177,0), así que quedaba 177 px corrida.
+- Con el mismo arreglo, **la tira de película del súper** queda centrada alrededor de la cara del personaje.
+- **Con No Limits Screen**, el contador de combos y la tira del súper salen del **borde real** de la pantalla y la viñeta del súper cubre todo el ancho; el resto del HUD sigue en el centro 16:9.
+
+### Boss Marie y el orden de dibujo
+- Cada ronda abre después de los **2 segundos de preparación silenciosa** del motor original: la aspiradora, el relámpago y la flotación de Boss Marie salen como deben.
+- Los objetos se dibujan en las **capas del juego** (el byte que antes se tomaba por "fuerza" del golpe): el relámpago ya no tapa a Marie y la IA distingue golpes débiles, medios y fuertes.
+
+### Rondas
+- Con una sola ronda se anuncia «Ladies and Gentlemen» y «Showtime!»; «Take N» solo cuando hay dos o más rondas.
+

@@ -378,7 +378,7 @@ void PlayScreen::hudPortraitFallback(SDL_Renderer* r, int slot, bool left, float
     SDL_RenderSetClipRect(r, nullptr);
 }
 
-bool PlayScreen::drawHudScene(SDL_Renderer* r) {
+bool PlayScreen::drawHudScene(SDL_Renderer* r, HudPart part) {
     hudInit(r);
     if (!hudOk_) return false;
     const GbsScene* sc = hud_.scene();
@@ -386,6 +386,11 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
     if (!v) return false;
     if (hudAnimView_ != v || hudAnim_.view() != v) hudAnimStart();
     hud_.setViewport(0, 0, 0.5f);
+    // OtterUI places a node by its pivot (corner = position - pivot), and the HUD's film strips keep theirs away from the corner.
+    // Read by the corner, the parked combo strip stuck in from the left edge all match long (a wide screen smeared it over the whole
+    // margin) and the super film strips sat off the character's face.
+    const bool prevPivot = hud_.otterPivot();
+    hud_.setOtterPivot(true);
 
     // ---- what the bars show
     const int secs = std::clamp((static_cast<int>(st_.roundTimer) + 59) / 60, 0, 99);
@@ -455,10 +460,31 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
     }
     auto teamOf = [&](int sd) { return hudDemo_ ? 3 : teamN_[sd]; };
 
+    // the panels that come out of the screen's sides: the combo counter and the super's film strip, one of each per player
+    auto edgeSide = [&](const GbsNode& n) {   // 0 / 1 for a top-level edge panel of that side, -1 otherwise
+        if (n.name != "P1_Combo" && n.name != "P2_Combo" && n.name != "P1_Filmstrip" && n.name != "P2_Filmstrip") return -1;
+        return n.name[1] == '1' ? 0 : 1;
+    };
+    int side = 0;   // Edges: the side being drawn, -1 = the super's vignette over the whole width
     auto hook = [&](const GbsNode& n, NodeState& st) {
         const std::string& nm = n.name;
-        if (nm == "Vingette") {   // the dark vignette of a super flash (both sides share it): in while either filmstrip is out
+        const bool top = !v->nodes.empty() && &n >= v->nodes.data() && &n < v->nodes.data() + v->nodes.size();
+        const bool vignette = nm == "Vingette";
+        if ((part == HudPart::Edges && top && !(side < 0 ? vignette : edgeSide(n) == side)) ||
+            (part == HudPart::Middle && (edgeSide(n) >= 0 || vignette))) {
+            st.hide = true;
+            return;
+        }
+        if (vignette) {   // the dark vignette of a super flash (both sides share it): in while either filmstrip is out
             if (!hudSuperOn_[0] && !hudSuperOn_[1]) st.hide = true;
+            if (part == HudPart::Edges) {   // wider than the canvas by the extra picture: its dark rim stays at the screen edges
+                const GbsPose* ps = hudAnim_.pose(n.id);
+                st.forceBox = true;
+                st.forceX = ps ? ps->x : n.x;
+                st.forceY = ps ? ps->y : n.y;
+                st.forceW = (ps ? ps->w : n.w) + 2.0f * static_cast<float>(viewW_ - 640);
+                st.forceH = ps ? ps->h : n.h;
+            }
             return;
         }
         if (nm == "P1_Filmstrip" || nm == "P2_Filmstrip") {
@@ -635,12 +661,24 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
             return;
         }
     };
+    // Edges: each side against its own screen edge (the canvas is 1280 wide at half scale, so 640 of the picture)
+    const float edgeX[2] = {0.0f, static_cast<float>(viewW_ - 640)};
     hud_.setAnimPlayer(&hudAnim_);
-    hud_.drawView(*v, hook);
+    if (part == HudPart::Edges) {
+        for (side = 0; side < 2; ++side) {
+            hud_.setViewport(edgeX[side], 0, 0.5f);
+            hud_.drawView(*v, hook);
+        }
+        side = -1;   // the vignette goes over both strips, as in the view's order
+        hud_.setViewport(0, 0, 0.5f);
+        hud_.drawView(*v, hook);
+    } else {
+        hud_.drawView(*v, hook);
+    }
     hud_.setAnimPlayer(nullptr);   // node ids are per view: the poses above must not leak onto the views drawn below
 
     // ---- round pips: an empty frame per round needed, the winner's symbol in the ones already won
-    if (wins_[0] + wins_[1] > 0 || hudDemo_) {
+    if (part != HudPart::Edges && (wins_[0] + wins_[1] > 0 || hudDemo_)) {
         for (int p = 0; p < 2; ++p) {
             for (int k = 0; k < roundsToWin_; ++k) {
                 const float x = p == 0 ? 500.0f - 38.0f * k : 742.0f + 38.0f * k, y = 125.0f;
@@ -655,10 +693,12 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
     }
 
     // ---- combo panel digits (the frame/filmstrip came with the HUD view above)
-    if (const GbsSceneView* cv = sc->view("HUD_Combo")) {
+    const GbsSceneView* cv = part != HudPart::Middle ? sc->view("HUD_Combo") : nullptr;   // the digits go with their panel
+    if (cv) {
         for (int p = 0; p < 2; ++p) {
             const std::string hideName = p == 0 ? "P1_Combo_HideAnim" : "P2_Combo_HideAnim";
             if (!hudCombo_[p] && !hudAnim_.running(hideName)) continue;
+            if (part == HudPart::Edges) hud_.setViewport(edgeX[p], 0, 0.5f);
             const GbsNode* g = cv->find(p == 0 ? "P1_Combo" : "P2_Combo");
             const GbsNode* hg = v->find(p == 0 ? "P1_Combo" : "P2_Combo");   // the panel's group in the HUD view: the animations move it
             if (!g || !hg) continue;
@@ -696,6 +736,8 @@ bool PlayScreen::drawHudScene(SDL_Renderer* r) {
             hud_.drawNodes(g->kids, gx, gy, digitHook);
         }
     }
+    hud_.setViewport(0, 0, 0.5f);
+    hud_.setOtterPivot(prevPivot);
     return true;
 }
 
@@ -708,7 +750,7 @@ void PlayScreen::drawFps(Ui& ui) {
 }
 
 void PlayScreen::drawHud(Ui& ui, SDL_Renderer* r) {
-    if (!drawHudScene(r)) drawHudFlat(ui);
+    if (!drawHudScene(r, viewW_ > 640 ? HudPart::Middle : HudPart::All)) drawHudFlat(ui);
     drawFps(ui);
 }
 

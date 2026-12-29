@@ -2493,6 +2493,7 @@ void PlayScreen::render(Ui& ui, SDL_Renderer* r) {
     // No Limits Screen: the world above used the whole picture; the HUD, the banners and the menus are made for 640x360 and are drawn
     // into the middle of it (beginOverlay() / endOverlay() do nothing at 640).  The touch pad sits between them in the full width.
     const bool wide = viewW_ > 640;
+    if (wide) drawHudScene(r, HudPart::Edges);   // behind the rest of the HUD, as in the view's own order
     bool inSafe = wide && beginOverlay(r, ui);
     drawHud(ui, r);
     drawTrainingInputs(ui);
