@@ -175,7 +175,9 @@ std::string zipStamp(const fs::path& z) {
     if (ec) return {};
     const auto date = fs::last_write_time(z, ec);
     if (ec) return {};
-    return std::to_string(size) + ":" + std::to_string(date.time_since_epoch().count());
+    // Android libc++ can use a 128-bit file clock. Keep the existing signed tick stamp.
+    const auto ticks = static_cast<long long>(date.time_since_epoch().count());
+    return std::to_string(size) + ":" + std::to_string(ticks);
 }
 
 bool validStamp(const std::string& s) {
