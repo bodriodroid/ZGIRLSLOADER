@@ -51,6 +51,7 @@
 #include "menu_data.h"
 #include "replay.h"
 #include "spark_fx.h"
+#include "fx32.h"
 #include "super_fx.h"
 #include "moveset.h"
 #include "palfx.h"
@@ -542,6 +543,7 @@ private:
     int foitPhase_ = -1;           // the world's phase at the last tick: a change moves the cards / banners along
     std::vector<fight::FoitView> views_;
     fx::SparkFx sparks_;   // hit / block sparks and dust of the data driven fight (hitspark.foit + data/sprites)
+    fx::Fx32Sheets fx32_;  // effect sheets objects show instead of their .art frame (hearts, flames)
     FightSound sound_;     // what the fight sounds like (the player's sound banks)
     void loadFightSounds();
     // The announcer (hitspark.snd-wav), at the moments the game speaks: the round cards, the K.O., the result banner, the pause.
@@ -556,6 +558,7 @@ private:
     void hitFlashTick();
     void syncFoitFlow();           // after every tick: the world's round flow -> phase_ / cards / wins / the end of the match
     void drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v, double sx, double sy, double s);
+    bool drawFx32View(SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s);
     // ---- the picture of a super move (presentation only: stepped per displayed tick, never saved, nothing in the sim reads it)
     fx::SuperFxTimeline superFx_;
     fx::SuperFxState superState_;

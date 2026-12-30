@@ -23,6 +23,7 @@ constexpr int kSlotSuperBar = 66, kSlotSuperFlash = 71, kSlotSuperShadows = 72;
 constexpr int kSlotPalFxSelf = 73, kSlotPalFxSelf2 = 75, kSlotPalFxHit = 77, kSlotPalFxStatus = 79;
 constexpr int kSlotXVel = 158, kSlotYVel = 159;
 constexpr int kSlotXScale = 164, kSlotYScale = 165, kSlotAlpha = 166;
+constexpr int kSlotFx32 = 80, kSlotFx32Frame = 81, kSlotFx32Blend = 82, kSlotArtRotation = 122;
 constexpr int kSlotComboHits = 11;   // hits the fighter has landed in the combo that is running
 
 constexpr uint32_t kSnapMagic = 0x32554446u;  // "FDU2"
@@ -399,13 +400,42 @@ static int drawLayer(const rt::Object& o) {
     return layer;
 }
 
+// Layers 12 and up are not places in the picture but "stuck to an object": 13, 15, 17, 19, 20, 22, 24 and 26 to the object that spawned
+// it, the others to the other side of a throw (the victim for the thrower, the thrower for the victim; the spawner when there is no
+// throw).  Null: not attached.
+static const rt::Object* drawParent(const rt::Object& o) {
+    const int l = o.layer;
+    if (l < 12 || l > 27) return nullptr;
+    const bool onSpawner = l == 13 || l == 15 || l == 17 || l == 19 || l == 20 || l == 22 || l == 24 || l == 26;
+    if (!onSpawner) {
+        const rt::Object& p = o.parent ? *o.parent : o;
+        const rt::Object* other = p.target ? p.target : p.attacker;
+        if (other && other != &o) return other;
+    }
+    return o.parent != &o ? o.parent : nullptr;
+}
+
+// The object at the bottom of the chain of "stuck to" links (attached objects that share it are one family).
+static const rt::Object* drawRoot(const rt::Object* o) {
+    for (int hops = 0; hops < 16; ++hops) {
+        const rt::Object* p = drawParent(*o);
+        if (!p) break;
+        o = p;
+    }
+    return o;
+}
+
 // Back to front, the way the shipped game builds its draw list (0x58ff..): by layer; inside one layer the partners that are not on point
 // come first (dead ones furthest back), then the point side's children flagged "special display layer" (ghost copies), then everything
-// else, older objects first - so the bodies sit behind the effects that share their layer.
+// else, older objects first - so the bodies sit behind the effects that share their layer.  Attached objects (drawParent) are then put
+// just behind (layers 12..19, a higher number closer to it) or just in front (20 and up, a higher number further in front) of what they
+// hang on; they are not drawn while that object is not.
 void FoitDuel::views(std::vector<FoitView>& out) const {
     static const uint32_t hAsPoint = palfx::nameHash("IgnoreAssistRenderingOrderRules"), hDead = palfx::nameHash("Dead");
     out.clear();
     std::vector<std::pair<int, size_t>> order;   // (layer * 4 + rank, position in `out`)
+    std::vector<const rt::Object*> owner;        // the object behind out[i]
+    std::vector<size_t> attached;                // positions in `out` of the objects that hang on another one
     for (const rt::Object* o : w_.objects) {
         if (!o->alive || !o->ch) continue;
         FoitView v;
@@ -430,7 +460,12 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
         v.yscale = o->slots[kSlotYScale];
         v.alpha = o->slots[kSlotAlpha];
         v.superLit = o->slots[kSlotSuperFlash] != 0 || o->slots[kSlotSuperShadows] != 0;
-        if (o->slots[kSlotSkipped] != 0) v.frame = -1;   // not drawn this tick
+        v.skipped = o->slots[kSlotSkipped] != 0;
+        if (v.skipped) v.frame = -1;   // not drawn this tick
+        std::memcpy(&v.fx32, &o->slots[kSlotFx32], sizeof v.fx32);   // the slot holds raw hash bits
+        v.fx32Frame = std::max(0, static_cast<int>(o->slots[kSlotFx32Frame]));
+        v.fx32Glow = o->slots[kSlotFx32Blend] != 0;
+        v.rotation = o->slots[kSlotArtRotation];
         v.layer = drawLayer(*o);
         int rank = 3;
         const rt::Object* lead = o->leader ? o->leader : o;
@@ -440,13 +475,53 @@ void FoitDuel::views(std::vector<FoitView>& out) const {
         } else if (!v.body && (static_cast<int>(o->slots[kSlotInteract]) & 0x20000)) {   // SpecialCaseDisplayLayer
             rank = 2;
         }
-        order.emplace_back(v.layer * 4 + rank, out.size());
+        if (drawParent(*o))
+            attached.push_back(out.size());
+        else
+            order.emplace_back(v.layer * 4 + rank, out.size());
+        owner.push_back(o);
         out.push_back(v);
     }
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<size_t> seq;   // positions in `out`, back to front
+    seq.reserve(out.size());
+    for (const auto& k : order) seq.push_back(k.second);
+
+    const auto placedAt = [&](const rt::Object* o) -> int {
+        for (size_t i = 0; i < seq.size(); ++i)
+            if (owner[seq[i]] == o) return static_cast<int>(i);
+        return -1;
+    };
+    const auto shows = [&](const rt::Object* o) { return o->slots[kSlotSkipped] == 0 && o->slots[kSlotXScale] != 0 && o->slots[kSlotYScale] != 0; };
+    // puts attached object `o` (and first whatever it hangs on) into `seq`; returns where, or -1 = it is not drawn
+    const auto place = [&](const auto& self, const rt::Object* o, int depth) -> int {
+        int at = placedAt(o);
+        if (at >= 0) return at;
+        const rt::Object* p = drawParent(*o);
+        if (!p || depth > 16 || !shows(p)) return -1;
+        const int ip = self(self, p, depth + 1);
+        if (ip < 0) return -1;
+        const rt::Object* root = drawRoot(o);
+        const auto family = [&](int i) { return owner[seq[static_cast<size_t>(i)]]->layer >= 12 && drawRoot(owner[seq[static_cast<size_t>(i)]]) == root; };
+        if (o->layer < 20) {   // behind what it hangs on
+            at = ip;
+            while (at > 0 && family(at - 1) && owner[seq[static_cast<size_t>(at - 1)]]->layer > o->layer) --at;
+        } else {               // in front of it
+            at = ip + 1;
+            while (at < static_cast<int>(seq.size()) && family(at) && owner[seq[static_cast<size_t>(at)]]->layer < o->layer) ++at;
+        }
+        for (size_t i = 0; i < out.size(); ++i)
+            if (owner[i] == o) {
+                seq.insert(seq.begin() + at, i);
+                return at;
+            }
+        return -1;   // not part of the picture (a waiting partner)
+    };
+    for (size_t k = attached.size(); k-- > 0;) place(place, owner[attached[k]], 0);   // newest first, like the game
+
     std::vector<FoitView> sorted;
-    sorted.reserve(out.size());
-    for (const auto& k : order) sorted.push_back(out[k.second]);
+    sorted.reserve(seq.size());
+    for (const size_t i : seq) sorted.push_back(out[i]);
     out = std::move(sorted);
 }
 

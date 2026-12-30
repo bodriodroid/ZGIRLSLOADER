@@ -77,6 +77,13 @@ struct FoitView {
     float alpha = 1;                // 0..1
     bool superLit = false;          // raised SUPERFLASH / SUPERSHADOWS itself: stays bright while the rest of the picture goes dark
     int layer = 4;                  // drawing layer (higher is in front); views() already returns the objects in drawing order
+    // FX32: the object shows frame `fx32Frame` of the effect sheet sprites/<name>.spr.msb whose name hashes to `fx32` (0 = none),
+    // not its .art frame (which is an empty placeholder).  Placed with the frame's hot spot on the object.
+    uint32_t fx32 = 0;
+    int fx32Frame = 0;
+    bool fx32Glow = true;           // FX32BLEND: the picture's colour is added in full (glow) instead of weighted by its alpha
+    float rotation = 0;             // ARTROTATION in degrees, counter-clockwise (y up)
+    bool skipped = false;           // SKIPPED: not drawn this tick
 };
 
 // What the picture has to do for a super move (presentation only; read by the Play screen, never by the simulation).

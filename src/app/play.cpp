@@ -3034,8 +3034,33 @@ void PlayScreen::makeShadowTexture(SDL_Renderer* r) {
     if (shadow_.set(r, img) && shadow_.tex) SDL_SetTextureScaleMode(shadow_.tex, SDL_ScaleModeLinear);
 }
 
+// The effect sheet an object shows instead of its art frame (FX32).  True = handled (drawn, or hidden this tick).
+bool PlayScreen::drawFx32View(SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s) {
+    if (v.fx32 == 0 || !gd_) return false;
+    if (!fx32_.prepare(r, gd_->vfs(), v.fx32)) return false;   // loaded while it is still hidden, so it does not stall when it shows
+    if (v.skipped || v.xscale == 0 || v.yscale == 0 || v.alpha <= 0) return true;
+    ::zengine::fx::Fx32Look look;
+    look.x = fx;
+    look.y = fy;
+    look.unit = s;
+    look.xscale = v.xscale;
+    look.yscale = v.yscale;
+    look.alpha = v.alpha;
+    look.rotation = v.rotation;
+    look.faceRight = v.faceRight;
+    look.glow = v.fx32Glow;
+    const ::zengine::fx::SuperFxState& st = superState_;
+    if (st.active() && superOwner_ >= 0 && v.side != superOwner_ && !v.superLit) {   // the dark stage of a super
+        const ::zengine::fx::FxTuning& tun = fxTuning();
+        for (int i = 0; i < 3; ++i) look.tint[i] = 1.0f - st.shadowT * (1.0f - tun.shadowTint[i]);
+    }
+    fx32_.draw(r, gd_->vfs(), v.fx32, v.fx32Frame, look);
+    return true;
+}
+
 // One object of the data driven fight at its feet point: the frame its node shows, stretched / faded by its own XSCALE / YSCALE / ALPHA.
 void PlayScreen::drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s) {
+    if (drawFx32View(r, v, fx, fy, s)) return;
     if (v.frame < 0 || v.xscale == 0 || v.yscale == 0 || v.alpha <= 0) return;   // nothing to show (yet)
     const int slot = skinSlotOf(v);
     Skin& sk = skin_[slot];
