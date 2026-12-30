@@ -1870,7 +1870,7 @@ void beginRound(World& w, bool first) {
     const bool poses = m.round <= m.introRounds;
     for (Object* o : L) {
         o->slots[kSlotRoundOver] = -1;
-        o->slots[kSlotDoPose] = poses ? 1.0f : 0.0f;
+        o->slots[kSlotDoPose] = poses && o->slots[kSlotIsPoint] != 0 ? 1.0f : 0.0f;
     }
     m.phaseTicks = 0;
     m.clock = m.roundTicks;
@@ -1923,7 +1923,8 @@ void matchStep(World& w) {
         if (poseDone(L) || timeout) {
             if (timeout) {
                 ++m.timeouts;
-                for (Object* o : L) o->slots[kSlotDoPose] = 0;
+                matchSkipIntro(w);   // leave a stuck pose instead of starting a fight in it
+                break;
             }
             enterReady(w, L);
         }
@@ -2045,6 +2046,7 @@ void matchSkipIntro(World& w) {
     for (Object* o : L) {
         if (o->slots[kSlotDoPose] != 0) {
             o->slots[kSlotDoPose] = 0;
+            if (o->slots[kSlotIsPoint] == 0) continue;  // never bring a waiting partner onstage
             const int stand = findState(*o->def, "Stand");
             enterState(*o, w, stand < 0 ? 0 : stand);
         }

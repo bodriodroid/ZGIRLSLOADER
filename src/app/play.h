@@ -320,7 +320,7 @@ public:
     bool onBack();
     // Main-menu entry point: the menu's Character Select (charselect.cpp) picked the fighters; starts the match straight away.
     // p1 / p2: character ids ("filia"; "" or "random" = any), stage: stage id ("new_meridian", "random", "" = keep),
-    // p1PalPath: real path of the colours picked for P1 ("" = the player-number default).
+    // p1PalPath: real path of the colours picked for P1 ("" = first available colour).
     void enterMatch(SDL_Renderer* r, Mode mode, const Rules& rules, const std::string& p1, const std::string& p2, const std::string& stage,
                     const std::string& p1PalPath, const std::string& p2PalPath = {});
     // Teams: the second and third character of a side (character ids, colours = real palette paths, assist move names; the lists run
@@ -439,7 +439,7 @@ private:
     bool training_ = false;
     int roundsToWin_ = 2;          // first to N round wins
     int timeLimitSec_ = 99;        // 0 = no clock
-    std::string palPath_[2];       // colours picked in the Character Select ("" = default by player number)
+    std::string palPath_[2];       // colours picked in the Character Select ("" = first available colour)
     bool exitToMenu_ = false;
     bool reselect_ = false;   // takeReselect()
     bool stagePicker_ = false, stageReselect_ = false;   // "Change Stage"
@@ -453,7 +453,7 @@ private:
     static constexpr int kSkins = 6;
     static int mateSlot(int side, int member) { return member <= 0 ? side : 2 + 2 * side + (member - 1); }
     Skin skin_[kSkins];
-    int palIdxUsed_[kSkins] = {0, 0, 0, 0, 0, 0};          // the colour number each skin was loaded with (a mirror match moves side 2 to a random one)
+    int palIdxUsed_[kSkins] = {};   // actual index after resolving mirror colours, or -1 for an explicit file
     int palIdxForce_[kSkins] = {-1, -1, -1, -1, -1, -1};   // a replay says which colour a skin without a palette file takes (-1 = decide as usual)
     int matePick_[4] = {-1, -1, -1, -1};   // roster index of each partner (side * 2 + k - 1)
     std::string matePalPath_[4];

@@ -9,9 +9,11 @@ ZGirlsLoader has now opened its official server for the community.
 
 > Cambios de esta versión: ver `docs/es/CAMBIOS_ZGIRLS.md`.
 
-> Versions: **1.0.0.0 will bethe main release**; until then builds are numbered `0.x.y.z-Dev` (now `0.0.1.0-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
+> Versions: **1.0.0.0 will be the main release**; until then builds are numbered `0.x.y.z-Dev` (now `0.1.0.0-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
 
-# PLEASE USE VERSION 0.0.0.7 AND NOT OLDER VERSIONS. 
+## 0.1.0.0-Dev
+
+Entrances now use a per-match seed saved in replays. Different team positions are checked for matching colours, and ZIP updates are staged before replacing an installed mod. Set `ZDROID_PLAY_INTRO_SEED` to a fixed unsigned integer for repeatable tests.
 
 **This is a half-playable port** (*medio jugable*; up to 0.0.0.6 it said "not playable"). It reads the data of *your own* copy of the game
 (extracted from the `.gfs` packages, or downloaded from your own Steam account) and plays it: one-on-one fights, teams of two and three with tags,

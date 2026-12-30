@@ -10,6 +10,7 @@ namespace zengine {
 
 namespace {
 
+constexpr int kRamHeight = 60, kStripHeight = 22;
 constexpr float kAdvRatio = 52.22f / 64.0f;   // advance of a digit / its height (DSEG7 Classic: every cell is as wide as a digit)
 constexpr uint32_t kFirstCp = 0x20, kLastCp = 0x7E;
 constexpr size_t kGlyphCount = kLastCp - kFirstCp + 1;
@@ -206,8 +207,10 @@ void ErrOverlay::drawBadge(Ui& ui, uint32_t nowMs, const err::Registry& reg, boo
         std::string line = err::displayText(code) + ": " + (det.empty() ? std::string(err::meaning(code)) : det.front());
         line = Ui::fit(line, std::max(40, lw - 8));
         const int x = std::max(4, lw - Ui::textW(line) - 4);
-        ui.fill(Rect{x - 3, b.y - 12, Ui::textW(line) + 6, 11}, Col{20, 2, 3, 215});
-        ui.text(x, b.y - 10, line, Col{255, 120, 108, 235});
+        // Keep long messages above the entire debug panel, even when the lower row is visible.
+        const int y = std::max(0, std::min(b.y, lh - kRamHeight - kStripHeight) - 24);
+        ui.fill(Rect{x - 3, y, Ui::textW(line) + 6, 11}, Col{20, 2, 3, 215});
+        ui.text(x, y + 2, line, Col{255, 120, 108, 235});
     }
 }
 
@@ -235,7 +238,7 @@ void ErrOverlay::drawRam(Ui& ui, uint32_t nowMs, const DebugReadout* extra, int 
     const bool strip = extra && (extra->haveWorld || extra->spriteBytes > 0);
     const int bigW = textWidth("0000", kRamBigH), smallW = textWidth("0000", kRamSmallH);
     int panelW = 8 + bigW + 14 + smallW + 8;
-    const int panelH = 60 + (strip ? 22 : 0);
+    const int panelH = kRamHeight + (strip ? kStripHeight : 0);
     std::string hash, spr;
     int stripW = 0;
     if (strip) {

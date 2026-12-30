@@ -35,6 +35,7 @@ std::string lower(std::string s) {
 // Flat "key = value" reader.  '#' starts a comment.
 std::map<std::string, std::string> readIni(const std::string& path) {
     std::map<std::string, std::string> out;
+    if (path.empty()) return out;
     std::string text;
     std::FILE* fp = std::fopen(path.c_str(), "rb");
     if (!fp) return out;
@@ -43,7 +44,7 @@ std::map<std::string, std::string> readIni(const std::string& path) {
     while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) text.append(buf, n);
     std::fclose(fp);
 
-    size_t pos = 0;
+    size_t pos = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
     while (pos <= text.size()) {
         const size_t nl = text.find('\n', pos);
         const std::string line =
@@ -56,15 +57,6 @@ std::map<std::string, std::string> readIni(const std::string& path) {
         }
         if (nl == std::string::npos) break;
         pos = nl + 1;
-    }
-    // Tolerate a stray UTF-8 BOM on the first key.
-    if (!out.empty()) {
-        auto it = out.begin();
-        const std::string k = it->first;
-        if (k.size() > 3 && k.compare(0, 3, "\xEF\xBB\xBF") == 0) {
-            out[k.substr(3)] = it->second;
-            out.erase(it);
-        }
     }
     return out;
 }
@@ -131,6 +123,25 @@ std::vector<std::string> splitCsv(const std::string& s) {
 
 std::string rootDir(const std::string& gameDir) { return join(gameDir, "SKGLoader"); }
 
+std::string manifestPath(const std::string& dir) {
+    auto find = [](const std::string& base) {
+        for (const char* name : {"mod.ini", "pack.ini"}) {
+            const std::string path = join(base, name);
+            if (!readIni(path).empty()) return path;
+        }
+        return std::string{};
+    };
+    std::string file = find(dir);
+    if (!file.empty()) return file;
+    std::string only;
+    for (const std::string& sub : listDir(dir)) {
+        if (sub.empty() || sub[0] == '.' || !isDir(join(dir, sub))) continue;
+        if (!only.empty()) return {};
+        only = sub;
+    }
+    return only.empty() ? std::string{} : find(join(dir, only));
+}
+
 ModSet scanFolder(const std::string& modsDir, const std::string& globalIni) {
     ModSet set;
     set.root = modsDir;
@@ -156,22 +167,7 @@ ModSet scanFolder(const std::string& modsDir, const std::string& globalIni) {
         ModInfo m;
         m.id = entry;
         m.dir = dir;
-        // mod.ini (SKGLoader mods) or pack.ini (resource packs): same keys
-        std::map<std::string, std::string> ini = readIni(join(dir, "mod.ini"));
-        if (ini.empty()) ini = readIni(join(dir, "pack.ini"));
-        if (ini.empty()) {   // a folder inside a wrapper folder ("mymod/mymod-master/mod.ini"): look one level down, when it is the only folder
-            std::string only;
-            int folders = 0;
-            for (const std::string& sub : listDir(dir))
-                if (isDir(join(dir, sub)) && !sub.empty() && sub[0] != '.') {
-                    only = sub;
-                    ++folders;
-                }
-            if (folders == 1) {
-                ini = readIni(join(join(dir, only), "mod.ini"));
-                if (ini.empty()) ini = readIni(join(join(dir, only), "pack.ini"));
-            }
-        }
+        const auto ini = readIni(manifestPath(dir));
         auto get = [&](const char* k, const std::string& def) -> std::string {
             const auto it = ini.find(k);
             return (it == ini.end() || it->second.empty()) ? def : it->second;

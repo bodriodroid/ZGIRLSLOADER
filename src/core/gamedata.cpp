@@ -1,10 +1,10 @@
 #include "gamedata.h"
+#include "image_any.h"
 
 #include "modloader.h"
 
 #include <algorithm>
 #include <map>
-#include <set>
 
 namespace zengine {
 
@@ -56,6 +56,24 @@ std::string paletteNumber(const std::string& rest) {
 
 }  // namespace
 
+std::vector<int> mirrorColours(const CharacterAssets& fighter, const std::string& chosen, const std::vector<std::string>& opposing) {
+    if (fighter.palettes.empty() || opposing.empty()) return {};
+    const auto used = [&](const std::string& path) {
+        const auto& first = fighter.palettes.front().second;
+        return std::any_of(opposing.begin(), opposing.end(), [&](const std::string& rival) {
+            return (path.empty() ? first : path) == (rival.empty() ? first : rival);
+        });
+    };
+    if (!used(chosen)) return {};
+    std::vector<int> choices;
+    for (size_t i = 0; i < fighter.palettes.size(); ++i) {
+        const auto& [label, path] = fighter.palettes[i];
+        if (path.empty() || label.rfind("mod:", 0) == 0 || label.rfind("fav:", 0) == 0 || used(path)) continue;
+        choices.push_back(static_cast<int>(i));
+    }
+    return choices;
+}
+
 size_t GameData::mountMods(const std::string& gameDir, std::vector<std::string>* log) {
     return mods::apply(vfs_, gameDir, log);
 }
@@ -82,12 +100,10 @@ Inventory GameData::scan() const {
     }
 
     // ---- characters: every .foit, matched with its .art / .art-pt / palettes
-    std::set<std::string> seen;
-    const std::vector<std::string> foits = vfs_.listByExt(".foit");
-    const std::vector<std::string> dds = vfs_.listByExt(".dds");
+    const std::vector<std::string> foits = vfs_.namesByExt(".foit");
+    const std::vector<std::string> dds = vfs_.namesByExt(".dds");
     for (const std::string& fp : foits) {
         const std::string name = lowerOf(stemOf(baseOf(fp)));
-        if (!seen.insert(name).second) continue;
         CharacterAssets c;
         c.name = name;
         vfs_.pick(name + ".foit", &c.foitPath);
@@ -103,9 +119,12 @@ Inventory GameData::scan() const {
             const std::string digits = paletteNumber(stem.substr(n.size()));
             if (digits.empty()) continue;
             const int num = std::stoi(digits);
-            auto it = byNum.find(num);
-            if (it == byNum.end() || dp.size() < it->second.second.size())
-                byNum[num] = {std::to_string(num) + "p", dp};
+            if (num == 0) continue;  // palette numbers start at 1
+            const std::string label = std::to_string(num) + "p";
+            // Use the same canonical spelling as Character Select before tolerating alternate names.
+            if (byNum.count(num) && dp != name + "_" + label + ".dds") continue;
+            std::string path;
+            if (vfs_.resolve(dp, &path)) byNum[num] = {label, path};
         }
         for (auto& kv : byNum) c.palettes.push_back(kv.second);
         if (c.palettes.empty()) inv.warnings.push_back(name + ": no <name>_<N>p.dds palette found");
@@ -187,7 +206,7 @@ bool GameData::loadPalette(const std::string& ddsPath, Palette& out, std::string
         if (err) *err = "cannot read " + ddsPath;
         return false;
     }
-    return readDds(buf.data(), buf.size(), out, err);
+    return decodePaletteImage(buf, out, err);
 }
 
 void diagnose(const Inventory& inv, const Vfs& vfs, bool audioDeviceOk, err::Registry& reg) {

@@ -65,6 +65,9 @@ std::string rootDir(const std::string& gameDir);
 // simply yields an empty set.
 ModSet scan(const std::string& gameDir);
 
+// First non-empty mod.ini / pack.ini in this folder, or in its only visible subfolder.
+std::string manifestPath(const std::string& dir);
+
 // Same scan for any folder whose sub-folders are mods / resource packs (each may carry a mod.ini or pack.ini;
 // `globalIni` is the optional "enabled = 0" / "disabled = id1, id2" switch file).  Used by <gameDir>/mods/ (modsdir.h).
 ModSet scanFolder(const std::string& modsFolder, const std::string& globalIni);

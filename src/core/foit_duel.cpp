@@ -178,6 +178,10 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
             rt::Object& o = *mem_[sd][k];
             const foit::Character& ch = *chp;
             rt::init(o, ch, ch.body, cfg_.startX[sd], sd == 0);
+            // Give each active fighter its own reproducible stream before the scripts get their first tick.
+            // Old replays and headless callers without a seed retain init()'s original starting value.
+            if (cfg_.introPoses && cfg_.introSeed && k == 0)
+                o.rng = cfg_.introSeed ^ (sd == 0 ? 0u : 0x9e3779b9u);
             o.slots[kSlotPlayerNum] = sd == 0 ? 1.0f : 2.0f;
             o.slots[kSlotTeamPos] = static_cast<float>(k);
             o.slots[kSlotIsPoint] = k == 0 ? 1.0f : 0.0f;

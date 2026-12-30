@@ -12,6 +12,7 @@
 #include <string>
 
 #include "app_paths.h"
+#include "app_version.h"
 #include "play.h"
 #include "replay_store.h"
 #include "zloc.h"
@@ -53,7 +54,7 @@ void PlayScreen::replayBegin(const fight::FoitDuelConfig& c) {
     }
     if (training_ || lessonMode_ || arcadeMode_ || superDemo_ || std::getenv("ZDROID_NO_REPLAYS") || replaysDir().empty()) return;
     replay::Header h;
-    h.loader = "ZGirlsLoader";
+    h.loader = std::string(kAppName) + " " + kAppVersion;
     h.stamp = stamp();
     h.stage = stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size()) ? levels_[static_cast<size_t>(stageIdx_)].name : stageAsked_;
     h.roundsToWin = c.roundsToWin;
@@ -61,6 +62,7 @@ void PlayScreen::replayBegin(const fight::FoitDuelConfig& c) {
     h.intro = c.readyTicks > 0;
     h.readyTicks = c.readyTicks;
     h.entrances = c.introPoses;
+    h.introSeed = c.introSeed;
     h.preRoll = c.preRollTicks;
     h.dizzy = dizzySum_;
     for (int sd = 0; sd < 2; ++sd) {
@@ -73,7 +75,7 @@ void PlayScreen::replayBegin(const fight::FoitDuelConfig& c) {
             t.fighter[k] = roster_[static_cast<size_t>(pk)].name;
             const std::string& pal = k == 0 ? palPath_[sd] : matePalPath_[sd * 2 + k - 1];
             const int idx = palIdxUsed_[mateSlot(sd, k)];
-            t.palette[k] = !pal.empty() ? pal : idx > 0 ? "#" + std::to_string(idx) : std::string();
+            t.palette[k] = idx < 0 ? pal : idx > 0 ? "#" + std::to_string(idx) : std::string();
             if (k < static_cast<int>(assistName_[sd].size())) t.assist[k] = assistName_[sd][static_cast<size_t>(k)];
             t.life[k] = startLife_[sd][k];
         }
@@ -132,6 +134,8 @@ void PlayScreen::replayOver() {
 // Plays a saved match: the set-up goes in like a match that was just started, and the pads come from the file.
 bool PlayScreen::enterReplay(SDL_Renderer* r, const replay::Header& head, std::vector<replay::Frame> frames) {
     if (r) ren_ = r;
+    for (const auto& side : head.side)
+        if (side.n < 1 || side.n > 3) return false;
     int pick[2][3];
     for (int sd = 0; sd < 2; ++sd)
         for (int k = 0; k < head.side[sd].n; ++k) {

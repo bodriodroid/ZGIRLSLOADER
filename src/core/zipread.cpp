@@ -319,11 +319,11 @@ bool extract(const std::string& zipFile, const std::string& outDir, ExtractStats
     if (stripWrapper) {
         bool same = true, any = false;
         for (size_t i = 0; i < all.size() && same; ++i) {
-            if (rel[i].empty()) continue;
+            if (rel[i].empty() || all[i].isDir()) continue;
             const size_t slash = rel[i].find('/');
             if (slash == std::string::npos) {
-                if (!all[i].isDir()) same = false;   // a file at the top: no wrapper
-                continue;
+                same = false;   // a file at the top: no wrapper
+                break;
             }
             const std::string top = rel[i].substr(0, slash);
             if (!any) wrapper = top, any = true;
@@ -337,17 +337,18 @@ bool extract(const std::string& zipFile, const std::string& outDir, ExtractStats
         if (err) *err = "cannot create " + outDir;
         return false;
     }
+    const std::string prefix = wrapper.empty() ? "" : wrapper + "/";
     uint64_t total = 0;
     for (size_t i = 0; i < all.size(); ++i) {
         if (rel[i].empty()) continue;
         std::string r = rel[i];
-        if (!wrapper.empty()) {
-            if (r == wrapper) continue;
-            r = r.substr(wrapper.size() + 1);
-        }
+        // Directory records may include unrelated empty folders shorter than the wrapper.
+        if (r.compare(0, prefix.size(), prefix) != 0) continue;
+        r.erase(0, prefix.size());
         const fs::path dest = fs::path(outDir) / fs::path(r);
         if (all[i].isDir()) {
             fs::create_directories(dest, ec);
+            if (ec) st.problems.push_back("could not create directory: " + r);
             continue;
         }
         total += all[i].usize;
@@ -363,6 +364,10 @@ bool extract(const std::string& zipFile, const std::string& outDir, ExtractStats
         }
         fs::create_directories(dest.parent_path(), ec);
         std::ofstream o(dest, std::ios::binary | std::ios::trunc);
+        if (!o) {
+            st.problems.push_back("could not open: " + r);
+            continue;
+        }
         o.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
         o.close();
         if (!o) {

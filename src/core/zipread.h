@@ -24,7 +24,7 @@ struct Entry {
     uint32_t crc = 0;
     uint64_t csize = 0, usize = 0;
     uint64_t localOffset = 0;
-    bool isDir() const { return !name.empty() && name.back() == '/'; }
+    bool isDir() const { return !name.empty() && (name.back() == '/' || name.back() == '\\'); }
 };
 
 bool list(const std::string& zipFile, std::vector<Entry>& out, std::string* err = nullptr);

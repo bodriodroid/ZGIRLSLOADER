@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "image_any.h"
+#include "gamedata.h"
 #include "image_any_data.h"
 #include "vfs.h"
 
@@ -96,6 +97,29 @@ int main() {
         CHECK(decodeImageAny(bytes(kDds32), im, &err) && sameRgba(im, kExpAlpha));
         CHECK(im.format == DdsFormat::BGRA8);
         CHECK(decodeImageAny(bytes(kPngRgba), im, &err) && im.format == DdsFormat::Unknown && im.mipLevels == 1);
+    }
+
+    {
+        Palette png, dds;
+        CHECK(decodePaletteImage(bytes(kPngRgba), png) && decodePaletteImage(bytes(kDds32), dds));
+        CHECK(png.tones == IMG_W && png.bands == IMG_H && png.rgb == dds.rgb);
+        CHECK(png.alpha.size() == IMG_W * IMG_H);
+        bool correct = true;
+        for (size_t i = 0; i < png.alpha.size(); ++i)
+            if (png.alpha[i] != (128u | (kExpAlpha[4 * i + 3] >> 1))) correct = false;
+        CHECK(correct);
+        CHECK(!decodePaletteImage({}, png));
+        CharacterAssets hero;
+        hero.palettes = {{"1p", "one"}, {"2p", "two"}, {"5p", "five"}, {"mod:example", "extra"}};
+        CHECK(mirrorColours(hero, "", {}).empty());
+        CHECK(mirrorColours(hero, "", {"two"}).empty());
+        CHECK(mirrorColours(hero, "one", {""}) == std::vector<int>({1, 2}));
+        CHECK(mirrorColours(hero, "two", {"two"}) == std::vector<int>({0, 2}));
+        CHECK(mirrorColours(hero, "", {"two", "", "five"}).empty());
+        CHECK(mirrorColours(hero, "", {"five", "one"}) == std::vector<int>({1}));
+        CHECK(mirrorColours(hero, "extra", {"extra"}) == std::vector<int>({0, 1, 2}));
+        hero.palettes.resize(1);
+        CHECK(mirrorColours(hero, "", {""}).empty());
     }
 
     // ---- JPEG (lossy: a flat colour stays within a few levels)

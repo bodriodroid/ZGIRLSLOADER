@@ -25,6 +25,10 @@ struct CharacterAssets {
     std::vector<std::pair<std::string, std::string>> palettes;  // {"1p", real path of .dds}, sorted by number
 };
 
+// Alternative stock colours when the same fighter on the opposing team wears the chosen colour.
+// An empty path means the first available palette. No collision or no alternative gives an empty list.
+std::vector<int> mirrorColours(const CharacterAssets& fighter, const std::string& chosen, const std::vector<std::string>& opposing);
+
 struct SceneInfo {
     std::string path;
     Gbs gbs;

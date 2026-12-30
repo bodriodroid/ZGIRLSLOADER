@@ -1,4 +1,5 @@
 #include "image_any.h"
+#include "art.h"
 
 #include <algorithm>
 #include <cstring>
@@ -145,6 +146,26 @@ bool decodeImageAny(const std::vector<uint8_t>& data, DdsImage& out, std::string
     }
     if (!decodeStb(data, out, err)) return false;
     shrinkTo(out, maxSize);
+    return true;
+}
+
+bool decodePaletteImage(const std::vector<uint8_t>& data, Palette& out, std::string* err) {
+    if (sniffImage(data.data(), data.size()) == ImageKind::Dds)
+        return readDds(data.data(), data.size(), out, err);
+    DdsImage img;
+    if (!decodeImageAny(data, img, err)) return false;
+    Palette pal;
+    pal.tones = img.width;
+    pal.bands = img.height;
+    const size_t pixels = img.rgba.size() / 4;
+    pal.rgb.resize(pixels * 3);
+    pal.alpha.resize(pixels);
+    for (size_t i = 0; i < pixels; ++i) {
+        std::memcpy(pal.rgb.data() + i * 3, img.rgba.data() + i * 4, 3);
+        // An image has no stage lighting bit. Mark it lit so inheritLitMask can apply the stock mask.
+        pal.alpha[i] = static_cast<uint8_t>(128u | (img.rgba[i * 4 + 3] >> 1));
+    }
+    out = std::move(pal);
     return true;
 }
 

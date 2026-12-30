@@ -1,5 +1,6 @@
 // charselect.cpp - see charselect.h
 #include "charselect.h"
+#include "image_any.h"
 #include "zloc.h"
 
 #include <algorithm>
@@ -259,7 +260,7 @@ void CharSelect::buildExtras(GameUi& gfx) {
         e.paintedPath.clear();
         const std::string pp = palPathOf(e.f.name, 0);
         std::vector<uint8_t> bytes;
-        if (pp.empty() || !readFile(pp, bytes) || !readDds(bytes.data(), bytes.size(), e.pal) || e.pal.bands < 2) {
+        if (pp.empty() || !readFile(pp, bytes) || !decodePaletteImage(bytes, e.pal) || e.pal.bands < 2) {
             std::printf("[charselect] %s: no colours (<name>_1p.dds), left out of the grid\n", e.f.name.c_str());
             continue;
         }
@@ -287,7 +288,7 @@ bool CharSelect::paintExtra(GameUi& gfx, Extra& e, const std::string& palPath) {
     if (palPath != e.palFile) {
         std::vector<uint8_t> bytes;
         Palette p;
-        if (!readFile(palPath, bytes) || !readDds(bytes.data(), bytes.size(), p) || p.bands < 2) return false;
+        if (!readFile(palPath, bytes) || !decodePaletteImage(bytes, p) || p.bands < 2) return false;
         e.pal = std::move(p);
         e.palFile = palPath;
     }
@@ -348,10 +349,10 @@ std::string CharSelect::paletteLabel() const {
 }
 
 std::string CharSelect::palPath() const {
-    if (palIdx_ == 0) return std::string();   // the game's own 1P through the Vfs
     const auto it = pals_.find(nameAt(cur_));
-    if (it == pals_.end() || palIdx_ >= static_cast<int>(it->second.size())) return std::string();
-    return it->second[static_cast<size_t>(palIdx_)].path;
+    if (it == pals_.end() || palIdx_ < 0 || palIdx_ >= static_cast<int>(it->second.size())) return {};
+    const auto& colour = it->second[static_cast<size_t>(palIdx_)];
+    return colour.label == "1p" ? std::string{} : colour.path;
 }
 
 void CharSelect::setPaletteIndex(int i) {

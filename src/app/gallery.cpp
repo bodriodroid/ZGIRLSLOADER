@@ -757,10 +757,10 @@ void GalleryScreen::openJukebox() {
 
 void GalleryScreen::closeJukebox() {
     juke_ = false;
-    if (jukeUi_) {
-        jukeUi_->close();
-        jukeUi_.reset();
-    }
+#ifdef ZDROID_OTTERUI
+    if (jukeUi_) jukeUi_->close();
+#endif
+    jukeUi_.reset();
     jukeUiTried_ = false;
 }
 

@@ -35,4 +35,8 @@ std::string ddsAliasOf(std::string_view path);
 // decodeDds picks a smaller mip.  `out.format` is DdsFormat::Unknown for the non-DDS kinds, mipLevels = 1.
 bool decodeImageAny(const std::vector<uint8_t>& data, DdsImage& out, std::string* err = nullptr, int maxSize = 0);
 
+struct Palette;
+// Palettes can also be replaced by a picture. DDS keeps its packed light flags, ordinary images use straight alpha.
+bool decodePaletteImage(const std::vector<uint8_t>& data, Palette& out, std::string* err = nullptr);
+
 }  // namespace zengine

@@ -42,15 +42,14 @@ bool writeIfMissing(const fs::path& p, const std::string& text) {
     std::FILE* f = std::fopen(p.string().c_str(), "wb");
     if (!f) return false;
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    std::fclose(f);
-    return ok;
+    return std::fclose(f) == 0 && ok;
 }
 
 // "key = value" lines of mods.ini
 std::map<std::string, std::string> readIni(const fs::path& p) {
     std::map<std::string, std::string> m;
     const std::string t = readText(p);
-    size_t pos = 0;
+    size_t pos = t.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
     while (pos < t.size()) {
         size_t nl = t.find('\n', pos);
         if (nl == std::string::npos) nl = t.size();
@@ -128,8 +127,7 @@ bool writeText(const fs::path& p, const std::string& text) {
     std::FILE* f = std::fopen(p.string().c_str(), "wb");
     if (!f) return false;
     const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
-    std::fclose(f);
-    return ok;
+    return std::fclose(f) == 0 && ok;
 }
 
 std::string trimmed(const std::string& s) {
@@ -143,7 +141,8 @@ std::string trimmed(const std::string& s) {
 std::string iniWith(const std::string& text, const std::string& key, const std::string& value, bool dropIfEmpty = false) {
     std::string out;
     bool done = false;
-    size_t pos = 0;
+    size_t pos = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
+    out.assign(text, 0, pos);
     while (pos < text.size()) {
         size_t nl = text.find('\n', pos);
         const bool last = nl == std::string::npos;
@@ -169,48 +168,120 @@ std::string iniWith(const std::string& text, const std::string& key, const std::
     return out;
 }
 
-// A "<name>.zip" next to the mod folders is unpacked into "<name>/" (same folder, wrapper folder taken off) and then behaves like any
-// other folder: mod.ini, switches, checks.  "<name>/.zipsrc" remembers which zip (size:mtime) it came from, so an unchanged zip is not
-// unpacked again, a replaced zip is unpacked again, and a folder the player made himself with the same name is never touched.
-size_t unzipIn(const std::string& folder, std::vector<std::string>& log, std::vector<std::string>& warnings) {
+// A zip only owns a folder with a regular installer stamp (size:mtime). Never remove a user's folder.
+std::string zipStamp(const fs::path& z) {
     std::error_code ec;
-    if (!fs::is_directory(folder, ec)) return 0;
+    const auto size = fs::file_size(z, ec);
+    if (ec) return {};
+    const auto date = fs::last_write_time(z, ec);
+    if (ec) return {};
+    return std::to_string(size) + ":" + std::to_string(date.time_since_epoch().count());
+}
+
+bool validStamp(const std::string& s) {
+    const auto colon = s.find(':');
+    if (colon == 0 || colon == std::string::npos || s.find_first_not_of("0123456789") != colon) return false;
+    const auto time = colon + 1 + (s[colon + 1] == '-' ? 1 : 0);
+    return time < s.size() && s.find_first_not_of("0123456789", time) == std::string::npos;
+}
+
+const std::vector<std::string> kPackSkipExt = {".foit", ".art", ".art-pt"};
+
+void unzipIn(const std::string& folder, bool pack, std::vector<std::string>& log, std::vector<std::string>& warnings) {
+    std::error_code ec;
+    if (!fs::is_directory(folder, ec)) return;
     std::vector<fs::path> zips;
     for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
         if (it->is_regular_file(e2) && lower(it->path().extension().string()) == ".zip") zips.push_back(it->path());
     }
     std::sort(zips.begin(), zips.end());
-    size_t n = 0;
     for (const fs::path& z : zips) {
         const std::string stem = z.stem().string();
         if (stem.empty() || stem[0] == '.') continue;
-        std::error_code e2;
-        const fs::path dest = fs::path(folder) / stem;
-        const std::string stamp = std::to_string(fs::file_size(z, e2)) + ":" + std::to_string(static_cast<long long>(fs::last_write_time(z, e2).time_since_epoch().count()));
-        const fs::path stampFile = dest / ".zipsrc";
-        if (fs::exists(dest, e2)) {
-            if (!fs::exists(stampFile, e2)) {
-                warnings.push_back(z.filename().string() + ": a folder named " + stem + " already exists, the zip is ignored");
-                continue;
-            }
-            if (readText(stampFile) == stamp) continue;   // already unpacked, unchanged
-            fs::remove_all(dest, e2);                     // the zip was replaced: ours to redo
-        }
-        zipread::ExtractStats st;
-        std::string err;
-        if (!zipread::extract(z.string(), dest.string(), st, true, &err)) {
-            fs::remove_all(dest, e2);
-            warnings.push_back(z.filename().string() + ": " + err);
+        auto warn = [&](const std::string& msg) { warnings.push_back(z.filename().string() + ": " + msg); };
+        const fs::path dest = z.parent_path() / z.stem();
+        const std::string stamp = zipStamp(z);
+        const auto status = fs::symlink_status(dest, ec);
+        if (stamp.empty() || (ec && status.type() != fs::file_type::not_found)) {
+            warn("cannot inspect archive or destination");
             continue;
         }
-        writeText(stampFile, stamp);
-        ++n;
+        const bool replacing = fs::exists(status);
+        if (replacing) {
+            const fs::path marker = dest / ".zipsrc";
+            std::string old;
+            if (fs::is_directory(status) && fs::is_regular_file(fs::symlink_status(marker, ec)) && fs::file_size(marker, ec) <= 64)
+                old = readText(marker);
+            if (!validStamp(old)) {
+                warn("a folder named " + stem + " already exists, the zip is ignored");
+                continue;
+            }
+            if (old == stamp) continue;
+        }
+
+        // A hidden sibling stays out of the scanner and on the same file system. Only clean up a
+        // directory we just created; a leftover may contain an interrupted update's only good copy.
+        const fs::path work = z.parent_path() / ("." + stem + ".zupdate");
+        const fs::path next = work / "new", backup = work / "previous";
+        if (!fs::create_directory(work, ec)) {
+            warn("cannot start update, check " + work.string());
+            continue;
+        }
+        auto cleanup = [&]() {
+            fs::remove_all(work, ec);
+            if (ec) warn("could not clean up " + work.string());
+        };
+        zipread::ExtractStats st;
+        std::string err;
+        const bool ok = zipread::extract(z.string(), next.string(), st, true, &err);
+        if (!ok || !st.problems.empty() || !st.files) {
+            if (!ok) warn(err);
+            else if (!st.problems.empty()) for (const auto& problem : st.problems) warn(problem);
+            else warn("empty archive");
+            cleanup();
+            continue;
+        }
+        // First installs still show a blocked item in the Mods screen. A blocked update must
+        // never displace an existing mod. Use the same checks as mountSet below.
+        if (replacing) {
+            const auto check = modcheck::check(next.string(), 50000, pack ? kPackSkipExt : std::vector<std::string>{});
+            if (check.blocked()) {
+                warn("update refused: " + check.firstProblem());
+                cleanup();
+                continue;
+            }
+        }
+        if (stamp != zipStamp(z) || fs::exists(next / ".zipsrc", ec) || ec || !writeText(next / ".zipsrc", stamp)) {
+            warn("archive changed or could not create .zipsrc");
+            cleanup();
+            continue;
+        }
+        if (replacing) {
+            fs::rename(dest, backup, ec);
+            if (ec) {
+                warn("could not move installed folder, update cancelled");
+                cleanup();
+                continue;
+            }
+        }
+        fs::rename(next, dest, ec);
+        if (ec) {
+            warn("could not install " + stem);
+            if (replacing) {
+                fs::rename(backup, dest, ec);
+                if (ec) {
+                    warn("previous installation kept at " + backup.string());
+                    continue;
+                }
+            }
+            cleanup();
+            continue;
+        }
+        cleanup();
         log.push_back("unzipped " + z.filename().string() + " -> " + stem + "/ (" + std::to_string(st.files) + " file(s)" +
                       (st.strippedFolder.empty() ? "" : ", folder " + st.strippedFolder + " taken off") + ")");
-        for (const std::string& p : st.problems) warnings.push_back(z.filename().string() + ": " + p);
     }
-    return n;
 }
 
 // What a resource pack's changes.lua may ask the loader (hasMod / getModVersion) and where its scratch files go.
@@ -274,7 +345,7 @@ std::vector<std::pair<std::string, std::string>> packFiles(const std::string& di
         const std::string rel = fs::relative(it->path(), dir, ec2).generic_string();
         if (ec2 || rel.empty()) continue;
         const std::string low = lower(rel);
-        bool skip = skipNames.count(baseOf(low)) > 0;
+        bool skip = low == ".zipsrc" || skipNames.count(baseOf(low)) > 0;
         for (const std::string& e : skipExt)
             if (!withCharacterFiles && low.size() >= e.size() && low.compare(low.size() - e.size(), e.size(), e) == 0) skip = true;
         if (!skip) r.emplace_back(rel, it->path().string());
@@ -468,8 +539,7 @@ size_t mountSet(Vfs& vfs, const mods::ModSet& set, const char* kind, Report& rep
     std::map<std::string, int> on;   // lowercase id of every pack that is switched on -> its priority
     for (const mods::ModInfo& m : order) on[lower(m.id)] = m.priority;
     for (mods::ModInfo m : order) {
-        static const std::vector<std::string> kModExt = {".foit", ".art", ".art-pt"};   // not used by a resource pack, so they cannot block it
-        if (!mods::vet(m, kind, &rep.log, std::string(kind) == "pack" ? kModExt : std::vector<std::string>())) {   // damaged / altering folders are never mounted
+        if (!mods::vet(m, kind, &rep.log, std::string(kind) == "pack" ? kPackSkipExt : std::vector<std::string>())) {   // damaged / altering folders are never mounted
             for (size_t i = first; i < rep.items.size(); ++i)
                 if (rep.items[i].dir == m.dir) {
                     rep.items[i].blocked = true;
@@ -595,12 +665,12 @@ bool setItemEnabled(const std::string& gameDir, const Item& item, bool enabled) 
     text = iniWith(text, "disabled", joined, true);
     bool ok = writeText(iniPath, text);
     if (enabled) {   // a mod.ini / pack.ini with "enabled = 0" also has to go back on
-        for (const char* name : {"mod.ini", "pack.ini"}) {
-            const fs::path p = fs::path(item.dir) / name;
-            if (!fs::exists(p, ec)) continue;
+        const fs::path p = mods::manifestPath(item.dir);
+        if (!p.empty()) {
+            if (fs::is_symlink(fs::symlink_status(p, ec)) || ec || fs::is_symlink(fs::symlink_status(p.parent_path(), ec)) || ec) return false;
             const auto cfg = readIni(p);
             const auto f = cfg.find("enabled");
-            if (f == cfg.end()) continue;
+            if (f == cfg.end()) return ok;
             const std::string v = lower(f->second);
             if (v == "0" || v == "false" || v == "no" || v == "off") ok = writeText(p, iniWith(readText(p), "enabled", "1")) && ok;
         }
@@ -639,7 +709,7 @@ Report mountAll(Vfs& vfs, const std::string& gameDir, bool japaneseVoices) {
     rep.root = l.root;
     if (!enabled) rep.warnings.push_back("mods/mods.ini has enabled = 0: mods, packs, stages and palettes are off");
     if (enabled)   // .zip mods / packs / stages become folders first (zipread.h)
-        for (const std::string& d : {l.packs, l.custom, l.stages}) unzipIn(d, rep.log, rep.warnings);
+        for (const std::string& d : {l.packs, l.custom, l.stages}) unzipIn(d, d == l.packs, rep.log, rep.warnings);
     const mods::ModSet packs = mods::scanFolder(l.packs, ini);
     const mods::ModSet custom = mods::scanFolder(l.custom, ini);
     const mods::ModSet stages = mods::scanFolder(l.stages, ini);

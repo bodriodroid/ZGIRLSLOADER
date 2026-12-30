@@ -1,6 +1,6 @@
 # ZGirls Loader / ZGirlsMobile - cambios sobre ZDroid-Engine fase 1
 
-Nada de esto se ha compilado (a pedido). Solo se hicieron revisiones estáticas: nombres, XML, rutas del paquete Java y referencias.
+En la fase inicial solo se revisaron los nombres, el XML, las rutas del paquete Java y las referencias.
 
 ## Nombre
 | dónde | antes | ahora |
@@ -778,7 +778,7 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 - **Límites:** no se aplican los rangos de tono ni de posición del banco; solo WAV (PCM/ADPCM); el motor antiguo (no dirigido por datos) sigue mudo; no se usa `CharacterDeath` ni los locutores femenino/soviético/dazed (sus bancos no están en los datos); falta saber cuándo suena uno de los gritos de dolor.
 - Código: `src/core/snd_bank.{h,cpp}` (formato, elección y locutor; con pruebas), `src/app/fight_sound.{h,cpp}`, `Audio::addCue/playCue`, `PlayScreen::loadFightSounds`.
 
-## Build 0.0.1.0-Dev (en curso)
+## Build 0.0.1.0-Dev
 
 - **Versión** `0.0.1.0-Dev` (`versionCode 33`). Sigue siendo "medio jugable".
 
@@ -794,3 +794,12 @@ Para la versión de escritorio y la portátil R36H (no Android). Todo vive en **
 ### Rondas
 - Con una sola ronda se anuncia «Ladies and Gentlemen» y «Showtime!»; «Take N» solo cuando hay dos o más rondas.
 
+## Build 0.1.0.0-Dev
+
+Android usa el código de versión 34.
+
+- **Entradas de combate.** Cada partida usa una semilla nueva para que el guion del personaje pueda elegir entre sus variantes. Las repeticiones guardan esa semilla y las antiguas conservan el valor predeterminado. Para repetir una prueba en PC se puede fijar `ZDROID_PLAY_INTRO_SEED`.
+- **Equipos.** Al saltar una entrada o alcanzar su tiempo máximo, los compañeros en espera permanecen fuera del escenario. El visor permite entradas de hasta 1500 fotogramas.
+- **Colores.** Si los dos equipos llevan al mismo personaje con el mismo color, el segundo equipo usa otra paleta disponible aunque el personaje ocupe un puesto distinto. La repetición conserva el color elegido para el combate.
+- **Mods.** Se reconocen manifiestos en una subcarpeta y archivos INI con marca UTF-8. El cargador comprueba las actualizaciones ZIP en una carpeta temporal y conserva la instalación anterior si el archivo está vacío, dañado o bloqueado.
+- **Gráficos.** Las paletas en PNG pueden sustituir a las DDS. Se corrige el intercambio de rojo y azul al dibujar efectos en texturas BGRA y se evita que el panel de memoria tape el aviso de error.

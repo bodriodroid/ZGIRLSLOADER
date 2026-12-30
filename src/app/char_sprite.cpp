@@ -1,4 +1,5 @@
 #include "char_sprite.h"
+#include "image_any.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -99,7 +100,7 @@ const CharSprite* CharSprites::get(GameUi& gfx, const std::string& name, const s
     std::vector<uint8_t> palFile;
     Palette pal;
     const bool gotPal = palPath.empty() ? vfs->read(name + "_1p.dds", palFile) : readFile(palPath, palFile);
-    if (!gotPal || !readDds(palFile.data(), palFile.size(), pal) || pal.bands < 2) {
+    if (!gotPal || !decodePaletteImage(palFile, pal) || pal.bands < 2) {
         std::printf("[charselect] %s: no palette %s_1p.dds\n", stem.c_str(), name.c_str());
         return nullptr;
     }

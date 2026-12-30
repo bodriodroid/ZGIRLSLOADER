@@ -32,7 +32,7 @@ struct Team {
 
 struct Header {
     int version = kVersion;
-    std::string loader;                 // the build that recorded it ("ZGirlsLoader 0.0.1.0-Dev")
+    std::string loader;                 // the build that recorded it ("ZGirlsLoader 0.1.0.0-Dev")
     std::string stamp;                  // when ("2026-12-19 14:03")
     std::string stage;                  // the level's name
     int roundsToWin = 2;
@@ -45,6 +45,7 @@ struct Header {
     uint32_t ticks = 0;                 // length of the input
     int winner = -1;                    // 0 / 1, -1 = a draw or not decided
     uint64_t endHash = 0;               // FoitDuel::hash() after the last tick (0 = not recorded)
+    uint32_t introSeed = 0;             // zero on recordings made before randomised entrances
     uint32_t dizzy = 0;                 // sum of the stun table file the match used (0 = none): another table plays another match
 };
 

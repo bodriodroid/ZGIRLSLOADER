@@ -42,7 +42,7 @@ constexpr double kStageHalf = 1400.0;   // the runtime clamps fighters to +/-140
 constexpr double kCharHeight = 430.0;   // a fighter's height in stage units
 constexpr double kVertExag = 2.2;       // jump height is small in units; stretch it on screen
 constexpr double kTickMs = 1000.0 / 60.0;
-constexpr int kAppearMaxTicks = 330;   // an entrance longer than this is not picked (and is cut off at this)
+constexpr int kAppearMaxTicks = 1500;   // same guard as the scripted runtime, including long entrances
 constexpr int kTakeTicks = 85, kActionTicks = 89;   // PrePostHud.gbs: "1v1 Match Intro" / "Action Animation" length
 constexpr int kGreetTicks = 130;                   // PrePostHud.gbs: "Match Intro" ("Ladies & Gentlemen?", one-round matches)
 
@@ -1175,10 +1175,19 @@ std::string PlayScreen::loadKey() const {
     // what the Developer Options change about the loaded data (stage picture, sprite level / filter) is part of the key: a rematch
     // reuses the loaded fighters only while those are the same
     const devopt::Settings d = devopt::resolve([](const char* k) { return devGet(k); });
-    std::string team;
-    for (int sd = 0; sd < 2; ++sd)
-        for (int k = 1; k < teamN_[sd]; ++k) team += "+" + std::to_string(matePick_[sd * 2 + k - 1]) + matePalPath_[sd * 2 + k - 1];
-    return std::to_string(pick_[0]) + "|" + palPath_[0] + "|" + std::to_string(pick_[1]) + "|" + palPath_[1] + "|" + team + "|" +
+    // Keep side boundaries, recorded indices and file names unambiguous across rematches and replays.
+    std::string team = replay_ ? "replay" : "live";
+    for (int side = 0; side < 2; ++side) {
+        team += "|" + std::to_string(teamN_[side]);
+        for (int member = 0; member < teamN_[side]; ++member) {
+            const int slot = mateSlot(side, member);
+            const int pk = member ? matePick_[slot - 2] : pick_[side];
+            const auto& path = member ? matePalPath_[slot - 2] : palPath_[side];
+            team += ":" + std::to_string(pk) + ":" + std::to_string(path.size()) + ":" + path;
+            if (replay_) team += "#" + std::to_string(palIdxForce_[slot]);
+        }
+    }
+    return team + "|" +
            std::to_string(stageIdx_) + "|" + std::to_string(static_cast<int>(d.stage)) + std::to_string(static_cast<int>(d.upscale)) +
            std::to_string(d.spriteMinLevel) + (d.spriteFullSize ? "F" : "a") + (d.smooth ? "s" : "p") + std::to_string(static_cast<int>(d.preload)) +
            std::to_string(static_cast<int>(d.renderScale * 100));
@@ -1433,23 +1442,28 @@ void PlayScreen::updateLoading(int dtMs) {
             Skin* sk = &skin_[i];
             const GameData* gd = gd_;
             const CharacterAssets ca = roster_[pk];
-            const std::string pal = i < 2 ? palPath_[i] : matePalPath_[i - 2];
-            // The game starts every fighter on its colour 1 whichever side it stands on.  Only when the other side brings the same fighter on the
-            // same (default) colour does the match change one of them, to a random other colour of that fighter (the exe's match set-up,
-            // 0x5878f0 -> 0x451300).  Loading the player 2 side from the second palette instead turned Annie pink and Marie into another look.
+            std::string pal = i < 2 ? palPath_[i] : matePalPath_[i - 2];
             int palIdx = 0;
-            if (pal.empty() && side == 1) {
-                const int member = i < 2 ? 0 : (i - 2) % 2 + 1;
-                const int os = mateSlot(0, member);
-                const int opk = member == 0 ? pick_[0] : matePick_[os - 2];
-                const std::string& opal = member == 0 ? palPath_[0] : matePalPath_[os - 2];
-                int own = 0;
-                for (const auto& pp : ca.palettes)
-                    if (pp.first.rfind("mod:", 0) != 0) ++own;
-                if (opk == pk && opal.empty() && own > 1) palIdx = 1 + std::rand() % (own - 1);
+            if (replay_) {
+                // An empty recording field means colour one, even with another copy of this fighter.
+                if (pal.empty() && palIdxForce_[i] >= 0 && palIdxForce_[i] < static_cast<int>(ca.palettes.size()))
+                    palIdx = palIdxForce_[i];
+            } else if (side == 1) {
+                // 0x5878f0 compares all active opponents, including partners in a different slot.
+                // Keep P1's choice and change P2 only on a collision. Leave the original selection intact.
+                std::vector<std::string> opposing;
+                for (int member = 0; member < teamN_[0]; ++member) {
+                    const int other = mateSlot(0, member);
+                    if ((member ? matePick_[other - 2] : pick_[0]) == pk)
+                        opposing.push_back(member ? matePalPath_[other - 2] : palPath_[0]);
+                }
+                const auto alternatives = mirrorColours(ca, pal, opposing);
+                if (!alternatives.empty()) {
+                    palIdx = alternatives[static_cast<size_t>(std::rand()) % alternatives.size()];
+                    pal.clear();
+                }
             }
-            if (replay_ && pal.empty() && palIdxForce_[i] >= 0) palIdx = palIdxForce_[i];   // the colour the recorded match had
-            palIdxUsed_[i] = palIdx;
+            palIdxUsed_[i] = pal.empty() ? palIdx : -1;
             j.skin[i] = std::async(std::launch::async, [sk, gd, ca, pal, palIdx]() {
                 std::string e;
                 const bool ok = sk->loadData(*gd, ca, palIdx, &e, pal);
@@ -1879,13 +1893,16 @@ void PlayScreen::applySuperToSkin(Skin& sk, const fight::FoitView& v) {
             fb1[i] = look.low[i] + 0.4f * (look.high[i] - look.low[i]);
         }
         uint32_t s1 = 0, s2 = 0;
-        if (gd_)
+        const int slot = skinSlotOf(v);
+        if (gd_ && slot >= 0 && slot < kSkins && palIdxUsed_[slot] < 0) {
+            const auto& path = slot < 2 ? palPath_[slot] : matePalPath_[slot - 2];
             for (const palmod::Entry& e : gd_->customPalettes().entries)
-                if (!palPath_[v.side].empty() && e.dds == palPath_[v.side]) {
+                if (e.dds == path) {
                     s1 = e.shadow1;
                     s2 = e.shadow2;
                     break;
                 }
+        }
         fx::outlineColour(s1, fb0, c0);
         fx::outlineColour(s2, fb1, c1);
         sk.setSuperOutline(c0, c1, st.outlineMix, st.flashT);
@@ -2035,6 +2052,14 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
         c.readyTicks = playHead_.intro ? playHead_.readyTicks : 0;
         c.introPoses = playHead_.entrances;
         c.preRollTicks = playHead_.preRoll;
+        c.introSeed = playHead_.introSeed;
+    } else if (c.introPoses) {
+        // Only the host chooses the seed. The simulation never reads the clock.
+        introSeed_ = introSeed_ * 1664525u + 1013904223u;
+        c.introSeed = introSeed_ ^ static_cast<uint32_t>(SDL_GetPerformanceCounter());
+        if (!c.introSeed) c.introSeed = 1;
+        if (const char* seed = std::getenv("ZDROID_PLAY_INTRO_SEED"))
+            c.introSeed = static_cast<uint32_t>(std::strtoul(seed, nullptr, 10));
     }
     // the player's own stun table, next to the character files (read at runtime, never shipped)
     if (pick_[0] >= 0 && pick_[0] < static_cast<int>(roster_.size())) {

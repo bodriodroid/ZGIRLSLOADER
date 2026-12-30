@@ -1,4 +1,5 @@
 #include "fighter_pick.h"
+#include "image_any.h"
 #include "zloc.h"
 
 #include <algorithm>
@@ -147,7 +148,7 @@ void FighterPick::refreshPreview(int side) {
     if (!f.pals.empty()) {
         std::vector<uint8_t> bytes;
         const std::string& path = f.pals[static_cast<size_t>(std::clamp(s.pal, 0, static_cast<int>(f.pals.size()) - 1))].second;
-        have = readFile(path, bytes) && readDds(bytes.data(), bytes.size(), pal) && pal.bands >= 2;
+        have = readFile(path, bytes) && decodePaletteImage(bytes, pal) && pal.bands >= 2;
     }
     if (!have) {
         s.prev.close();

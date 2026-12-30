@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -27,12 +28,12 @@ static int g_fail = 0;
 int main() {
     SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
-    char dirTemplate[] = "/tmp/zg_pchost_XXXXXX";
-    if (!mkdtemp(dirTemplate)) {
+    std::string dirTemplate = (std::filesystem::temp_directory_path() / "zg_pchost_XXXXXX").string();
+    if (!mkdtemp(dirTemplate.data())) {
         std::fprintf(stderr, "mkdtemp failed\n");
         return 2;
     }
-    setenv("XDG_DATA_HOME", dirTemplate, 1);   // the pref folder (apppaths) lands here
+    setenv("XDG_DATA_HOME", dirTemplate.c_str(), 1);   // the pref folder (apppaths) lands here
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 2;
@@ -115,8 +116,9 @@ int main() {
     if (ren) SDL_DestroyRenderer(ren);
     if (win) SDL_DestroyWindow(win);
     SDL_Quit();
-    std::string cmd = std::string("rm -rf ") + dirTemplate;
-    if (std::system(cmd.c_str()) != 0) std::fprintf(stderr, "(could not remove %s)\n", dirTemplate);
+    std::error_code ec;
+    std::filesystem::remove_all(dirTemplate, ec);
+    CHECK(!ec);
     if (g_fail) {
         std::fprintf(stderr, "%d check(s) failed\n", g_fail);
         return 1;

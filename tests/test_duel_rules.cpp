@@ -11,6 +11,10 @@
 
 #include "duel.h"
 #include "foit.h"
+#include "foit_duel.h"
+#include "foit_vm.h"
+#include "replay.h"
+#include <cstring>
 #include "moveset.h"
 #include "touch_pad.h"
 
@@ -368,6 +372,112 @@ static void testEntrance(const MoveSet& ms) {
     }
 }
 
+// Exercise a real script choice through the normal duel adapter, not only the fallback move table.
+// Stand -> Choice (one random operand) -> one of three poses -> End -> Stand.
+static void testScriptEntrances() {
+    auto ch = makeChar();
+    auto& states = ch->body.states;
+    ch->body.v374 = 8;
+    states.clear();
+    auto add = [&](const std::string& name, int next, int duration) {
+        foit::State st;
+        st.name = name;
+        st.next = static_cast<uint16_t>(next);
+        st.hdr.nodes.push_back(frameNode(1, duration));
+        st.hdr.nodes[0].props[0].b1 = 1;
+        states.push_back(st);
+    };
+    add("Stand", 0, 1);
+    add("IntroPose_Choice", 1, 1);
+    add("Intro_A_ForReal", 5, 4);
+    add("Intro_B_ForReal", 5, 6);
+    add("Intro_C_ForReal", 5, 400);
+    add("IntroPose_End", 0, 1);
+    add("Offscreen_Idle", 6, 1);
+    auto literal = [](float v) {
+        foit::Operand o;
+        std::memcpy(&o.raw, &v, sizeof v);
+        return o;
+    };
+    auto when = [&](int from, int to, uint32_t slot, float value) {
+        foit::Transition t;
+        t.target = static_cast<uint16_t>(to);
+        foit::Step step;
+        step.w = 1;
+        step.b0 = foit::rt::DirNeutral;
+        foit::ChainNode cmp;
+        cmp.flags = 1;
+        cmp.op = foit::vm::op::TEq;
+        cmp.a = {1, slot};
+        cmp.c = literal(value);
+        step.chain.push_back(cmp);
+        t.cmd.steps.push_back(step);
+        states[from].transitions.push_back(t);
+    };
+    when(0, 1, 135, 1);
+    for (int i = 0; i < 3; ++i) when(1, i + 2, 100, static_cast<float>(i));
+    foit::ChainNode set;
+    set.op = foit::vm::op::Set;
+    set.a = literal(3);
+    set.a.desc = 4;  // random in [0,3)
+    set.c = {1, 100};
+    states[1].hdr.nodes[0].props[0].chain = {set};
+    set.a = literal(0);
+    set.c = {1, 135};
+    states[5].hdr.nodes[0].props[0].chain = {set};
+    FoitDuelConfig cfg;
+    cfg.ch[0] = cfg.ch[1] = ch;
+    cfg.mate[0][0] = ch;
+    cfg.readyTicks = 5;
+    cfg.preRollTicks = 3;
+    unsigned seen = 0;
+    bool different = false;
+    for (uint32_t seed = 1; seed <= 24; ++seed) {
+        cfg.introSeed = seed;
+        FoitDuel d;
+        CHECK(d.init(cfg));
+        d.step(0, 0);
+        d.step(0, 0);
+        const int a = d.member(0, 0).state, b = d.member(1, 0).state;
+        CHECK(a >= 2 && a <= 4 && b >= 2 && b <= 4);
+        if (a >= 2 && a <= 4) seen |= 1u << (a - 2);
+        different = different || a != b;
+        CHECK(d.member(0, 1).state == 6 && d.member(0, 1).slots[135] == 0);
+        std::vector<uint8_t> snap;
+        d.save(snap);
+        const uint64_t before = d.hash();
+        d.step(kLP, 0);
+        CHECK(d.phase() == foit::rt::Match::Ready && d.member(0, 1).state == 6);
+        CHECK(d.load(snap.data(), snap.size()) && d.hash() == before);
+        FoitDuel same;
+        CHECK(same.init(cfg));
+        same.step(0, 0);
+        same.step(0, 0);
+        CHECK(same.hash() == before);
+        int ticks = 0;
+        while (d.phase() == foit::rt::Match::Intro && ticks < 410) {
+            d.step(0, 0);
+            ++ticks;
+        }
+        CHECK(d.phase() == foit::rt::Match::Ready && !d.world().match.timeouts);
+        if (a == 4 || b == 4) CHECK(ticks >= 400);
+        for (int i = 0; i < cfg.readyTicks; ++i) d.step(0, 0);
+        CHECK(d.phase() == foit::rt::Match::Fight);
+    }
+    CHECK(seen == 7 && different);
+    replay::Header h, loaded;
+    h.side[0].fighter[0] = h.side[1].fighter[0] = "test";
+    h.introSeed = 0xf1234567u;
+    CHECK(replay::readIni(replay::writeIni(h), loaded) && loaded.introSeed == h.introSeed);
+    h.introSeed = 0;
+    CHECK(replay::readIni(replay::writeIni(h), loaded) && loaded.introSeed == 0);
+    cfg.introSeed = loaded.introSeed;
+    FoitDuel legacy;
+    CHECK(legacy.init(cfg) && legacy.member(0, 0).rng == 0x1234567u);
+    cfg.introPoses = false;
+    CHECK(legacy.init(cfg) && legacy.phase() == foit::rt::Match::Ready);
+}
+
 static void testTouchPad() {
     std::printf("[touch pad]\n");
     using touch::Finger;
@@ -562,6 +672,7 @@ static void testClassicNames() {
 int main() {
     testMotions();
     testTouchPad();
+    testScriptEntrances();
     testClassicNames();
     auto ch = makeChar();
     MoveSet ms;

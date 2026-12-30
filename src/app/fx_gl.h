@@ -102,12 +102,13 @@ public:
         Saved* saved_ = nullptr;
         bool ok_ = false;
         float vpW_ = 0, vpH_ = 0, sx_ = 1, sy_ = 1;
-        bool target_ = false;
+        bool target_ = false, swapRB_ = false;
     };
 
 private:
     struct Program {
         unsigned id = 0;
+        int uSwapRB = -1;
         int uMvp = -1, uScreen = -1, uFlashLow = -1, uFlashHigh = -1, uFlashLuma = -1, uFlashCurve = -1, uShadowTint = -1,
             uShadowLuma = -1, uIndex = -1, uPalette = -1, uPaletteSize = -1, uAlpha = -1, uLine = -1, uHue = -1, uFloor = -1,
             uOutlineA = -1, uOutlineB = -1, uOutlineMix = -1, uTexSize = -1;

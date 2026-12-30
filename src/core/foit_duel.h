@@ -61,6 +61,7 @@ struct FoitDuelConfig {
     std::string assist[2][3];
     float startLife[2][3] = {{1, 1, 1}, {1, 1, 1}};   // fraction of full life each member starts the match with (story fights: StartingHealthByPercent; up to 4 = tougher than normal)
     int startMeterBars[2] = {0, 0};                    // super bars each side starts with
+    uint32_t introSeed = 0;   // chosen by the match host, recorded for playback. Zero keeps the legacy script stream.
 };
 
 // What one object shows on this tick.

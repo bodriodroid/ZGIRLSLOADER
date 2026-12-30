@@ -51,8 +51,13 @@ std::string normalizeKey(std::string_view path) {
         if (c == '/' && !out.empty() && out.back() == '/') continue;  // collapse "//"
         out.push_back(c);
     }
-    while (out.rfind("./", 0) == 0) out.erase(0, 2);
-    while (!out.empty() && out.front() == '/') out.erase(0, 1);
+    size_t start = 0;
+    while (start < out.size()) {
+        if (out[start] == '/') ++start;
+        else if (out.compare(start, 2, "./") == 0) start += 2;
+        else break;
+    }
+    out.erase(0, start);
     return out;
 }
 
@@ -87,13 +92,19 @@ size_t Vfs::mount(const std::string& dir) {
         }
         if (!de.is_regular_file(ec2)) continue;
         std::string rel = fs::relative(de.path(), dir, ec2).generic_string();
-        if (ec2 || rel.empty()) continue;
+        if (ec2 || rel.empty() || lowerCopy(rel) == ".zipsrc") continue;
         found.emplace_back(std::move(rel), de.path().string());
     }
     std::sort(found.begin(), found.end());
 
     for (const auto& [rel, real] : found) addFile(real, rel, order);
     return found.size();
+}
+
+bool Vfs::prefer(const Entry& e, int order, size_t depth, bool alias) {
+    if (order != e.mountOrder) return order > e.mountOrder;
+    if (alias != e.alias) return !alias;
+    return depth < e.depth;
 }
 
 void Vfs::indexKey(const std::string& key, const std::string& real, int order, bool alias) {
@@ -106,17 +117,7 @@ void Vfs::indexKey(const std::string& key, const std::string& real, int order, b
         auto ins = bySuffix_.emplace(suffix, Entry{real, order, parts, alias});
         if (!ins.second) {
             Entry& e = ins.first->second;
-            bool take = order > e.mountOrder;
-            if (!take && order == e.mountOrder) {
-                if (e.alias != alias) take = e.alias;   // a real file beats a picture standing in for a .dds
-                else take = parts < e.depth;
-            }
-            if (take) {
-                e.real = real;
-                e.mountOrder = order;
-                e.depth = parts;
-                e.alias = alias;
-            }
+            if (prefer(e, order, parts, alias)) e = Entry{real, order, parts, alias};
         }
         size_t slash = key.find('/', pos);
         if (slash == std::string::npos) break;
@@ -132,11 +133,11 @@ void Vfs::addFile(const std::string& real, const std::string& rel, int order) {
         if (std::find(full.begin(), full.end(), key) == full.end()) full.push_back(key);
     }
     indexKey(key, real, order, false);
-    byName_[baseName(key)].push_back(real);
+    byName_[baseName(key)].push_back({real, order, 0, false});
     const std::string alias = ddsAliasOf(key);   // "ui/logo.png" -> "ui/logo.dds"
     if (!alias.empty()) {
         indexKey(alias, real, order, true);
-        byName_[baseName(alias)].push_back(real);
+        byName_[baseName(alias)].push_back({real, order, 0, true});
     }
 }
 
@@ -158,7 +159,7 @@ size_t Vfs::mountByName(const std::string& dir, const std::vector<std::string>& 
         }
         if (!de.is_regular_file(ec2)) continue;
         std::string rel = fs::relative(de.path(), dir, ec2).generic_string();
-        if (ec2 || rel.empty()) continue;
+        if (ec2 || rel.empty() || lowerCopy(rel) == ".zipsrc") continue;
         found.emplace_back(std::move(rel), de.path().string());
     }
     std::sort(found.begin(), found.end());
@@ -185,12 +186,7 @@ size_t Vfs::mountByName(const std::string& dir, const std::vector<std::string>& 
             if (named == keysByName.end()) continue;
             for (const std::string& k : named->second) {
                 Entry& e = bySuffix_[k];
-                if (e.mountOrder < order) {
-                    e.real = real;
-                    e.mountOrder = order;
-                    e.depth = parts;
-                    e.alias = ni > 0;
-                }
+                if (prefer(e, order, parts, ni > 0)) e = Entry{real, order, parts, ni > 0};
             }
         }
     }
@@ -201,34 +197,40 @@ size_t Vfs::mountOverrides(const std::vector<Override>& rules) {
     if (rules.empty()) return 0;
     const int order = static_cast<int>(mounts_.size());
     mounts_.push_back("<overrides>");
+    // Register the whole batch first. A short rule can then match a longer key introduced earlier
+    // in this very batch. Only the last spelling of an identical game path contributes suffixes.
+    std::unordered_map<std::string, size_t> last;
+    size_t n = 0;
+    for (size_t i = 0; i < rules.size(); ++i) {
+        const auto key = normalizeKey(rules[i].game);
+        if (key.empty() || rules[i].real.empty()) continue;
+        last[key] = i;
+        ++n;
+    }
+    for (size_t i = 0; i < rules.size(); ++i) {
+        const auto it = last.find(normalizeKey(rules[i].game));
+        if (it != last.end() && it->second == i) addFile(rules[i].real, it->first, order);
+    }
     std::unordered_map<std::string, std::vector<std::string>> keysByName;
     for (const auto& kv : bySuffix_) keysByName[baseName(kv.first)].push_back(kv.first);
-    size_t n = 0;
-    for (const Override& r : rules) {
-        const std::string key = normalizeKey(r.game);
-        if (key.empty() || r.real.empty()) continue;
-        addFile(r.real, r.game, order);
-        ++n;
+    for (size_t i = 0; i < rules.size(); ++i) {
+        const auto it = last.find(normalizeKey(rules[i].game));
+        if (it == last.end() || it->second != i) continue;
+        const std::string& key = it->first;
         const size_t parts = static_cast<size_t>(std::count(key.begin(), key.end(), '/')) + 1;
-        std::vector<std::string> targets{key};   // the rule's own path, and -- for a picture -- the .dds path it stands for
-        const std::string aliasKey = ddsAliasOf(key);
-        if (!aliasKey.empty()) targets.push_back(aliasKey);
-        for (size_t ti = 0; ti < targets.size(); ++ti) {
-            const std::string& tk = targets[ti];
-            const auto named = keysByName.find(baseName(tk));
-            if (named == keysByName.end()) continue;
-            for (const std::string& k : named->second) {
-                const bool ends = k == tk || (k.size() > tk.size() && k.compare(k.size() - tk.size(), tk.size(), tk) == 0 && k[k.size() - tk.size() - 1] == '/');
-                if (!ends) continue;
-                Entry& e = bySuffix_[k];
-                if (e.mountOrder < order) {
-                    e.real = r.real;
-                    e.mountOrder = order;
-                    e.depth = parts;
-                    e.alias = ti > 0;
-                }
+        auto apply = [&](const std::string& target, bool alias) {
+            for (const auto& k : keysByName.at(baseName(target))) {
+                if (k.size() < target.size()) continue;
+                const size_t pos = k.size() - target.size();
+                if ((pos && k[pos - 1] != '/') || k.compare(pos, target.size(), target) != 0) continue;
+                Entry& e = bySuffix_.at(k);
+                if (e.mountOrder == order && !e.alias && alias) continue;
+                e = Entry{rules[i].real, order, parts, alias};
             }
-        }
+        };
+        apply(key, false);
+        const std::string alias = ddsAliasOf(key);
+        if (!alias.empty()) apply(alias, true);
     }
     return n;
 }
@@ -293,22 +295,38 @@ std::vector<std::string> Vfs::listByExt(std::string_view ext) const {
 std::vector<std::string> Vfs::findByName(std::string_view name) const {
     auto it = byName_.find(normalizeKey(name));
     if (it == byName_.end()) return {};
-    std::vector<std::string> r = it->second;
+    std::vector<std::string> r;
+    for (const auto& e : it->second) r.push_back(e.real);
     std::sort(r.begin(), r.end());
     r.erase(std::unique(r.begin(), r.end()), r.end());
     return r;
 }
 
+std::vector<std::string> Vfs::namesByExt(std::string_view ext) const {
+    const std::string suffix = lowerCopy(ext);
+    std::vector<std::string> names;
+    for (const auto& kv : byName_) {
+        const auto& name = kv.first;
+        if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+            names.push_back(name);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
 bool Vfs::pick(std::string_view name, std::string* realPath) const {
-    std::vector<std::string> c = findByName(name);
-    if (c.empty()) return false;
-    std::stable_sort(c.begin(), c.end(), [](const std::string& a, const std::string& b) {
-        const bool ca = lowerCopy(a).find("characters") != std::string::npos;
-        const bool cb = lowerCopy(b).find("characters") != std::string::npos;
+    const auto it = byName_.find(normalizeKey(name));
+    if (it == byName_.end() || it->second.empty()) return false;
+    const auto best = std::min_element(it->second.begin(), it->second.end(), [](const Entry& a, const Entry& b) {
+        if (a.mountOrder != b.mountOrder) return a.mountOrder > b.mountOrder;
+        if (a.alias != b.alias) return !a.alias;
+        const bool ca = lowerCopy(a.real).find("characters") != std::string::npos;
+        const bool cb = lowerCopy(b.real).find("characters") != std::string::npos;
         if (ca != cb) return ca;
-        return a.size() < b.size();
+        if (a.real.size() != b.real.size()) return a.real.size() < b.real.size();
+        return a.real < b.real;
     });
-    if (realPath) *realPath = c.front();
+    if (realPath) *realPath = best->real;
     return true;
 }
 

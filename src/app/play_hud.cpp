@@ -19,6 +19,7 @@
 // layout is right even with a UI pack that has no Textures/HUD folder; the portrait then is the fighter's own
 // idle sprite.  Nothing from the game is bundled.
 #include "play.h"
+#include "image_any.h"
 #include "hud_art.h"
 #include "palmod.h"
 
@@ -341,7 +342,7 @@ const PlayScreen::HudPortrait* PlayScreen::hudPortrait(SDL_Renderer* r, int slot
     bool haveStock = false;
     {
         std::vector<uint8_t> bytes;
-        haveStock = gd_->vfs().read(key + "_1p.dds", bytes) && readDds(bytes.data(), bytes.size(), stock) && stock.bands > 1;
+        haveStock = gd_->vfs().read(key + "_1p.dds", bytes) && decodePaletteImage(bytes, stock) && stock.bands > 1;
     }
     hudart::Image img;
     if (!hudart::composePortrait(layer[0], layer[1], layer[2], pal, img, palmod::regionCounts(palmod::normaliseName(key)), haveStock ? &stock : nullptr)) return nullptr;

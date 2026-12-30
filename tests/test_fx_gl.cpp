@@ -412,9 +412,9 @@ int main() {
 
     // ---------------------------------------------------------------- render target (the Play screen draws into one)
     std::printf("render target\n");
-    {
+    for (const Uint32 format : {SDL_PIXELFORMAT_RGBA32, SDL_PIXELFORMAT_BGRA32}) {
         constexpr int TW = 96, TH = 64;
-        SDL_Texture* rt = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, TW, TH);
+        SDL_Texture* rt = SDL_CreateTexture(r, format, SDL_TEXTUREACCESS_TARGET, TW, TH);
         CHECK(rt != nullptr);
         if (rt) {
             SDL_SetRenderTarget(r, rt);

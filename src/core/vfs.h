@@ -69,7 +69,9 @@ public:
     std::vector<std::string> listByExt(std::string_view ext) const;
     // Real paths of every file whose basename equals name (case-insensitive).
     std::vector<std::string> findByName(std::string_view name) const;
-    // Best candidate for a basename: paths containing "characters" first, then shorter paths.
+    // Distinct normalised basenames, including virtual names supplied by replacement rules and image aliases.
+    std::vector<std::string> namesByExt(std::string_view ext) const;
+    // Prefer the latest mount. Inside it prefer the actual format, then characters/ and shorter paths.
     bool pick(std::string_view name, std::string* realPath) const;
 
     size_t fileCount() const { return files_.size(); }
@@ -84,9 +86,10 @@ private:
         size_t depth = 0;
         bool alias = false;   // a picture (.png/.jpg/...) standing in for a ".dds" key; a real .dds of the same mount always wins over it
     };
+    static bool prefer(const Entry& current, int order, size_t depth, bool alias);
     void indexKey(const std::string& key, const std::string& real, int order, bool alias);
     std::unordered_map<std::string, Entry> bySuffix_;
-    std::unordered_map<std::string, std::vector<std::string>> byName_;
+    std::unordered_map<std::string, std::vector<Entry>> byName_;
     std::unordered_map<std::string, std::vector<std::string>> fullByName_;   // basename -> distinct full normalised paths
     std::vector<std::string> files_;
     std::vector<std::string> mounts_;

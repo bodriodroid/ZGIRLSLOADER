@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "modsdir.h"
+#include "gamedata.h"
 #include "pack_changes.h"
 #include "pack_merge.h"
 #include "vfs.h"
@@ -98,6 +99,60 @@ int main() {
         CHECK(via(v, "ui/hit.txt") == "MINE");
         CHECK(via(v, "other/hit.txt") == "ORIGINAL hit (other folder)");   // only the path the rule names
         CHECK(v.mountOverrides({}) == 0);
+        const std::string last = (pack / "last.txt").string();
+        put(last, "LAST");
+        CHECK(v.mountOverrides({{"ui/hit.txt", (pack / "x/mine.txt").string()}, {"UI\\HIT.TXT", last}}) == 2);
+        CHECK(via(v, "hit.txt") == "LAST" && via(v, "ui/hit.txt") == "LAST");
+        CHECK(via(v, "other/hit.txt") == "ORIGINAL hit (other folder)");
+    }
+
+    // A late pack must win in the scanner as well as in resolve(), regardless of its real folder or file names.
+    {
+        const fs::path data = root / "assets";
+        const fs::path mod = root / "a-very-long-folder-name" / "characters";
+        put(data / "characters/hero.foit", "old");
+        put(data / "characters/hero.art", "old");
+        put(data / "characters/hero_1p.dds", "old");
+        put(mod / "hero.foit", "new");
+        put(mod / "hero.art", "new");
+        put(mod / "hero_1p.dds", "new");
+        GameData gd;
+        gd.mount(data.string());
+        gd.mount(mod.parent_path().string());
+        const Inventory inv = gd.scan();
+        CHECK(inv.characters.size() == 1);
+        if (!inv.characters.empty()) {
+            const CharacterAssets& hero = inv.characters.front();
+            CHECK(get(hero.foitPath) == "new" && get(hero.artPath) == "new");
+            CHECK(hero.palettes.size() == 1 && get(hero.palettes[0].second) == "new");
+        }
+        const fs::path pack = root / "pack-with-two-pictures";
+        put(pack / "a/hero_1p.png", "alias");
+        put(pack / "z/hero_1p.dds", "real");
+        Vfs v;
+        v.mount(data.string());
+        v.mountByName(pack.string(), {});
+        CHECK(via(v, "characters/hero_1p.dds") == "real" && via(v, "hero_1p.dds") == "real");
+        v.mountOverrides({{"characters/hero_1p.dds", "a"}, {"HERO_1P.dds", (mod / "hero_1p.dds").string()}});
+        CHECK(via(v, "characters/hero_1p.dds") == "new");
+    }
+
+    // A wrapped folder uses the same manifest when scanning and toggling. Windows editors may add a UTF-8 BOM.
+    {
+        const fs::path d = root / "nested";
+        const fs::path manifest = d / "mods/modscustom/nested/inner/mod.ini";
+        put(manifest, "\xEF\xBB\xBF" "enabled = 0\r\nname = Nested\r\n");
+        put(manifest.parent_path() / "data.txt", "nested");
+        Vfs v;
+        const auto before = modsdir::mountAll(v, d.string(), false);
+        CHECK(before.items.size() == 1 && !before.items.front().enabled && before.mods == 0);
+        if (!before.items.empty()) CHECK(modsdir::setItemEnabled(d.string(), before.items.front(), true));
+        Vfs v2;
+        CHECK(modsdir::mountAll(v2, d.string(), false).mods == 1 && via(v2, "data.txt") == "nested");
+        CHECK(get(manifest).find("enabled = 1") != std::string::npos);
+        put(d / "mods/mods.ini", "\xEF\xBB\xBF" "enabled = 0\norganize_pal = 1\n");
+        Vfs v3;
+        CHECK(!modsdir::mountAll(v3, d.string(), false).allEnabled && !v3.exists("data.txt"));
     }
 
     // ---- changes.lua through mountAll: CCLib style

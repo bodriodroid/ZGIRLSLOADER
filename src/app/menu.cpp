@@ -878,7 +878,8 @@ std::map<std::string, std::vector<CharSelect::PaletteChoice>> MenuScreen::buildP
         } else if (inv_) {   // a mod's character: the palettes the inventory found next to its .foit
             for (const CharacterAssets& ca : inv_->characters)
                 if (ca.name == name)
-                    for (const auto& p : ca.palettes) v.push_back({p.first, p.second});
+                    for (const auto& p : ca.palettes)
+                        if (p.first.rfind("mod:", 0) != 0) v.push_back({p.first, p.second});
         }
         for (const palmod::Entry* e : gd_->customPalettes().forCharacter(name)) v.push_back({"mod:" + e->label, e->dds});
         if (v.empty()) {
@@ -888,7 +889,7 @@ std::map<std::string, std::vector<CharSelect::PaletteChoice>> MenuScreen::buildP
         if (favs_.enabled()) {   // the character's own palette gives a favourite its lit flags when its texture has to be baked again
             Palette own;
             std::vector<uint8_t> bytes;
-            const bool have = readFile(v[0].path, bytes) && readDds(bytes.data(), bytes.size(), own);
+            const bool have = readFile(v[0].path, bytes) && decodePaletteImage(bytes, own);
             std::vector<coledit::Fav> list = favs_.list(name, have ? &own : nullptr);
             for (const coledit::Fav& f : list) v.push_back({"fav:" + f.name, f.dds});
             favsByChar_[name] = std::move(list);
@@ -904,7 +905,7 @@ void MenuScreen::openColourEditor(const std::string& name, int palIdx) {
     const CharSelect::PaletteChoice& cur = it->second[static_cast<size_t>(idx)];
     auto loadPal = [&](const std::string& path, Palette& out) {
         std::vector<uint8_t> bytes;
-        return readFile(path, bytes) && readDds(bytes.data(), bytes.size(), out) && out.bands >= 2;
+        return readFile(path, bytes) && decodePaletteImage(bytes, out) && out.bands >= 2;
     };
     Palette base, own;
     if (!loadPal(cur.path, base)) {

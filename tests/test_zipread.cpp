@@ -1,5 +1,6 @@
 // test_zipread.cpp - src/core/zipread.*: inflate (stored / fixed / dynamic Huffman), the zip directory, CRC + size checks, wrapper folder,
 // refused paths.  The two zips below were made with Python's zipfile (deflate level 9); the checks use their known CRC-32 and sizes.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -170,6 +171,28 @@ int main() {
     CHECK(!fs::exists(dir / "w1" / "__MACOSX") && !fs::exists(dir / "w1" / "wrap-master"));
     CHECK(zipread::extract((dir / "wrapped.zip").string(), (dir / "w2").string(), st, false, &err) && st.strippedFolder.empty() && fs::exists(dir / "w2" / "wrap-master" / "mod.ini"));
 
+    // A short empty sibling is unrelated to the files under the wrapper. Change the directory
+    // record in both headers without changing the lengths or any file name.
+    {
+        std::string zip = slurp(dir / "wrapped.zip");
+        const std::string old = "wrap-master/", empty = "x///////////";
+        // The directory is first in both tables. Its local record includes a deflated
+        // empty stream, so the next signature does not immediately follow the name.
+        const auto renameFirst = [&](const char* signature, size_t headerSize) {
+            const size_t pos = zip.find(signature);
+            if (pos == std::string::npos || pos + headerSize > zip.size() ||
+                zip.compare(pos + headerSize, old.size(), old) != 0) return false;
+            zip.replace(pos + headerSize, old.size(), empty);
+            return true;
+        };
+        CHECK(renameFirst("PK\x03\x04", 30));
+        CHECK(renameFirst("PK\x01\x02", 46));
+        save(dir / "extra.zip", reinterpret_cast<const uint8_t*>(zip.data()), zip.size());
+        CHECK(zipread::extract((dir / "extra.zip").string(), (dir / "extra").string(), st, true, &err));
+        CHECK(st.strippedFolder == "wrap-master" && st.files == 5 && st.problems.empty());
+        CHECK(fs::exists(dir / "extra" / "mod.ini") && !fs::exists(dir / "extra" / "x"));
+    }
+
     // ---- a damaged byte is caught by the CRC; the rest still extracts
     {
         std::vector<uint8_t> dmg(kZipWrapped, kZipWrapped + sizeof kZipWrapped);
@@ -232,6 +255,33 @@ int main() {
         logged = false;
         for (const auto& l : rep2.log) logged = logged || l.find("unzipped") != std::string::npos;
         CHECK(!logged);
+        // A failed update must leave the previous installation and its stamp intact.
+        const fs::path mods = game / "mods/modscustom";
+        const fs::path current = mods / "wrapped";
+        const std::string stamp = slurp(current / ".zipsrc");
+        for (const char* variant : {"junk", "crc", "blocked"}) {
+            const std::string which(variant);
+            if (which == "junk") save(mods / "wrapped.zip", ok.data(), 10);
+            if (which == "crc") fs::copy_file(dir / "dmg.zip", mods / "wrapped.zip", fs::copy_options::overwrite_existing);
+            if (which == "blocked") save(mods / "wrapped.zip", kZipWrapped, sizeof kZipWrapped);
+            fs::last_write_time(mods / "wrapped.zip", fs::file_time_type::clock::now() + std::chrono::hours(2));
+            Vfs keep;
+            const auto failed = modsdir::mountAll(keep, game.string(), false);
+            CHECK(!failed.warnings.empty() && keep.exists("b.txt") && !keep.exists("b.bin"));
+            CHECK(slurp(current / ".zipsrc") == stamp && slurp(current / "mod.ini").find("Wrapped") != std::string::npos);
+        }
+        // A valid replacement removes stale files, including files omitted by a newer archive.
+        if (fs::exists(current)) std::ofstream(current / "old.txt") << "stale";
+        save(mods / "wrapped.zip", ok.data(), ok.size());
+        fs::last_write_time(mods / "wrapped.zip", fs::file_time_type::clock::now() + std::chrono::hours(3));
+        Vfs fresh;
+        const auto updated = modsdir::mountAll(fresh, game.string(), false);
+        CHECK(updated.mods == 1 && !fresh.exists("old.txt") && fresh.exists("b.txt"));
+        CHECK(!fresh.exists(".zipsrc") && slurp(current / ".zipsrc") != stamp);
+        save(mods / "partial.zip", kZipMixed, sizeof kZipMixed);
+        Vfs partial;
+        CHECK(!modsdir::mountAll(partial, game.string(), false).warnings.empty() && !fs::exists(mods / "partial"));
+        fs::remove(mods / "partial.zip");
         // a folder of the same name that did not come from the zip is left alone, with a warning
         fs::create_directories(game / "mods" / "resourcepacks" / "mine");
         save(game / "mods" / "resourcepacks" / "mine.zip", kZipWrapped, sizeof kZipWrapped);

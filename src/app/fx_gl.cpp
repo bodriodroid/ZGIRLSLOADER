@@ -115,7 +115,17 @@ bool FxRenderer::build(const fx::FxPack& pack, const char* name, Program& out, s
     };
     const GLuint vs = compile(GL_VERTEX_SHADER, src->vertex, "vertex");
     if (!vs) return false;
-    const GLuint fs = compile(GL_FRAGMENT_SHADER, src->fragment, "fragment");
+    // The SDL GLES renderer may back an RGBA request with a BGRA texture. Convert the final
+    // colour after all lighting/effects, including for packs already cached on the device.
+    const std::string fragment = "#define main zgShade\n" + src->fragment + R"GLSL(
+#undef main
+uniform bool uSwapRB;
+void main() {
+    zgShade();
+    if (uSwapRB) gl_FragColor = gl_FragColor.bgra;
+}
+)GLSL";
+    const GLuint fs = compile(GL_FRAGMENT_SHADER, fragment, "fragment");
     if (!fs) {
         gl.DeleteShader(vs);
         return false;
@@ -142,6 +152,7 @@ bool FxRenderer::build(const fx::FxPack& pack, const char* name, Program& out, s
     out.id = prog;
     auto loc = [&](const char* n) { return gl.GetUniformLocation(prog, n); };
     out.uMvp = loc("uMvp");
+    out.uSwapRB = loc("uSwapRB");
     out.uScreen = loc("uScreen");
     out.uFlashLow = loc("uFlashLow");
     out.uFlashHigh = loc("uFlashHigh");
@@ -361,7 +372,11 @@ FxRenderer::Pass::Pass(FxRenderer& fx) : fx_(fx) {
 
     vpW_ = static_cast<float>(s.vp[2]);
     vpH_ = static_cast<float>(s.vp[3]);
-    target_ = SDL_GetRenderTarget(r) != nullptr;
+    SDL_Texture* target = SDL_GetRenderTarget(r);
+    target_ = target != nullptr;
+    Uint32 format = SDL_PIXELFORMAT_UNKNOWN;
+    if (target && SDL_QueryTexture(target, &format, nullptr, nullptr, nullptr) == 0)
+        swapRB_ = format == SDL_PIXELFORMAT_BGRA32 || format == SDL_PIXELFORMAT_BGRX32;
     SDL_RenderGetScale(r, &sx_, &sy_);
     ok_ = vpW_ > 0 && vpH_ > 0;
 }
@@ -404,6 +419,7 @@ bool FxRenderer::Pass::prepare(const Program& pr, const FxIndexTex& img, const F
     if (!ok_ || !pr.id || !img.valid() || (pal && !pal->valid())) return false;
     Gl& gl = *fx_.gl_;
     gl.UseProgram(pr.id);
+    if (pr.uSwapRB >= 0) gl.Uniform1i(pr.uSwapRB, swapRB_ ? 1 : 0);
     // SDL's own projection: vertices are scaled by the renderer's scale, the window's y runs down, a render target's y runs up
     const float a = 2.0f * sx_ / vpW_;
     const float b = (target_ ? 2.0f : -2.0f) * sy_ / vpH_;
