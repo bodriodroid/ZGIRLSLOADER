@@ -271,6 +271,12 @@ void CharSelect::buildExtras(GameUi& gfx) {
         }
         e.paintedPath = pp;
         e.failed = !customcards::make(gfx, e.f.name, e.pose);
+        for (int side = 0; side < 2; ++side) {
+            for (int jp = 0; jp < 2; ++jp) {
+                const std::string path = charvoice::confirmWav(e.f.name, side, false, jp != 0);
+                e.confirm[side][jp] = gfx.vfs() && gfx.vfs()->exists(path) ? path : std::string();
+            }
+        }
         std::printf("[charselect] %s: %s (%u ms)\n", e.f.name.c_str(), e.failed ? "pictures could not be drawn" : "in the grid", static_cast<unsigned>(SDL_GetTicks() - t0));
     }
     if (!cellOk(cur_))
@@ -910,7 +916,14 @@ CharSelect::Out CharSelect::update(const Input& inRaw, int nowMs) {
             return;
         }
         // the confirm sound + the announcer saying the name (the scene's own CharSelectSnd_<name>_1 animation)
-        if (o.name != "random") fight_.p.play("CharSelectSnd_" + o.name + "_1");
+        if (o.name != "random" && !fight_.p.play("CharSelectSnd_" + o.name + "_1")) {
+            if (const Extra* e = extraNamed(o.name)) {
+                const int jp = (jpGet_ ? jpGet_(o.name) : jpVoice_) ? 1 : 0;
+                const auto& files = e->confirm[player_ == 1 ? 1 : 0];
+                const auto& line = files[jp].empty() ? files[1 - jp] : files[jp];
+                if (!line.empty()) sounds_.emplace_back(line, 1.0f);
+            }
+        }
         o.palette = palIdx_;
         o.paletteLabel = paletteLabel();
         if (story_ || stages_.empty() || skipStage_) {
