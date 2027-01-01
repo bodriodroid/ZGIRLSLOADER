@@ -159,6 +159,10 @@ bool MenuScreen::loadScenes(SDL_Renderer* r) {
     {   // the Character Select scene (optional: without it the fight entries stay dimmed)
         std::string prog;
         charSel_.setLocked(gd_->vfs().readText("ProgressionInit.txt", prog) ? CharSelect::parseLocked(prog) : std::set<std::string>{});
+        std::vector<CharSelect::CustomStage> customStages;
+        for (const modsdir::StageMod& s : gd_->customStages())
+            if (gd_->vfs().exists(s.id + ".lvl")) customStages.push_back({s.id, s.name, s.altOf});
+        charSel_.setCustomStages(std::move(customStages));
         const bool csOk = charSel_.load(gfx_, "Main.gbs");
         std::printf("[menu] Character Select scene: %s\n", csOk ? "ok" : "not available");
     }
@@ -943,14 +947,14 @@ void MenuScreen::sceneEntourage() {
     if (fighter && entPrompt_ == 0) {
         const Rect chip = entChipRect();
         pill(chip, 0, 215);
-        text(zloc::tr("T: saved teams", "T: equipos guardados"), chip, kWarm, 0.55f);
+        text(zloc::tr("T  Teams", "T  Equipos"), chip, kWarm, 0.39f);
     }
     if (fighter && entPrompt_ == 0 && charvoice::hasAlt(charSel_.cursorName()) && !charSel_.cursorLocked()) {   // the voice pack: the game's labels say Original / Alternate
         const std::string who = charSel_.cursorName();
         const bool alt = charvoice::isAlt(who, settingValue(charvoice::settingKey(who)));
         const Rect chip = voiceChipRect();
         pill(chip, 0, 215);
-        text(std::string(zloc::tr("V: voice", "V: voz")) + " - " + (alt ? loc_.trOr(charvoice::altValue(who), L(charvoice::altValue(who))) : loc_.trOr("Default", "Default")), chip, kWarm, 0.55f);
+        text(alt ? zloc::tr("V  Alt voice", "V  Voz alt.") : zloc::tr("V  Voice", "V  Voz"), chip, kWarm, 0.39f);
     }
     if (fighter && entPrompt_ != 0) {
         const Rect panel{110, 258, 420, 92};

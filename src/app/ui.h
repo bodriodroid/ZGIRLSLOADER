@@ -42,6 +42,12 @@ struct Input {
     bool gpA = false, gpB = false, gpX = false, gpY = false;
     bool gpL1 = false, gpR1 = false, gpStart = false, gpSelect = false;
 
+    // Independent press edges from the device assigned to P2 during local character selection.
+    struct SelectPad {
+        bool connected = false, left = false, right = false, up = false, down = false;
+        bool confirm = false, back = false, palette = false, voice = false;
+    } second;
+
     // Desktop input (PC / Linux / R36H): the fight buttons each local player's pad holds through its own bindings (pc_input.h), and what the
     // Controls screen is waiting for.  Zero on a platform with no PadHub.
     uint16_t padHeld[2] = {0, 0};

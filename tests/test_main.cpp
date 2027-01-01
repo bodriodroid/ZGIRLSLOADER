@@ -2940,7 +2940,7 @@ static void testModsDir() {
     writeText(l.custom + "/amod/x/hello.txt", "mod");
     writeText(l.custom + "/amod/x/only_mod.txt", "m");
     writeText(l.stages + "/arena/arena.lvl", "StageSize 100 100\n");
-    writeText(l.stages + "/arena/stage.ini", "name = Cool Arena\n");
+    writeText(l.stages + "/arena/stage.ini", "name = Cool Arena\naltOf = big_stage\n");
     writeText(l.jpVoice + "/UISound/JP_chars/v.wav", "jp");
     {   // the game folder is never indexed through mods/ (Vfs skips it)
         Vfs v;
@@ -2971,6 +2971,7 @@ static void testModsDir() {
         CHECK_EQ(r.stageMods.size(), size_t(1));
         CHECK_EQ(r.stageMods[0].id, std::string("arena"));
         CHECK_EQ(r.stageMods[0].name, std::string("Cool Arena"));   // from stage.ini
+        CHECK_EQ(r.stageMods[0].altOf, std::string("big_stage"));
         std::string t;
         CHECK(v.readText("x/hello.txt", t));
         CHECK_EQ(t, std::string("mod"));               // game < pack < mod

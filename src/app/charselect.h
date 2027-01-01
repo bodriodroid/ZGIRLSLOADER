@@ -20,7 +20,7 @@
 // the bottom row, in reading order): setCustomFighters().  Their icons, portrait and name plates come from the mod, with a fallback to their fight art
 // (custom_cards.h) and the pose stands on the pedestal.  Story mode never gets them (the story only knows the game's characters).
 //
-// Not done yet: the character idle animation standing on the pedestal, assist / colour pages, a real second player.
+// Each side keeps its size, cursor, colour and picks until the shared stage selection is confirmed.
 #pragma once
 #include <SDL.h>
 
@@ -47,10 +47,15 @@ public:
     static constexpr int kCells = 24;   // 8 rows x 3 columns
     static constexpr int kExtraMax = 5; // cells the game reserves without a character: where a mod's fighters go
 
-    enum class Step { Size, Fighter, Stage };
+    enum class Step { Size, Fighter, Ready, Stage };
+    struct Member {
+        std::string name, pal;  // id and palette file used by the match
+        int idleStart = 0;      // keep the preview's animation running when this slot is confirmed
+    };
+    using Team = std::vector<Member>;
 
     struct Out {
-        enum class Kind { None, Moved, Confirm, Locked, Back, Step, Edit } kind = Kind::None;   // Edit: the standing character was held (the colour editor)
+        enum class Kind { None, Moved, Confirm, Locked, Duplicate, Back, Step, Edit } kind = Kind::None;   // Edit: the standing character was held (the colour editor)
         std::string name;   // lower-case character id ("filia"), "random" for the dice cell
         std::string stage;  // Confirm: stage id ("new_meridian"), "random", "" in story mode (the story picks it)
         int teamSize = 1;   // Confirm: 1..3 (1 in story mode)
@@ -59,10 +64,10 @@ public:
     };
     // A stage from mods/stages: thumbnail stage_<id>.png / .dds (found through the mounted folder), `name` shown on the bar.
     struct CustomStage {
-        std::string id, name;
+        std::string id, name, altOf;
     };
-    // Appended to the stage list after the game's own ones.
-    void setCustomStages(std::vector<CustomStage> v) { custom_ = std::move(v); stagesDirty_ = true; }
+    // Supply the mounted levels before load() so that Change Stage can start on a custom variant.
+    void setCustomStages(std::vector<CustomStage> v) { custom_ = std::move(v); }
     // One colour choice of a character: its palette texture (a real file path) and a short label.
     struct PaletteChoice {
         std::string label, path;
@@ -94,25 +99,20 @@ public:
     void setLang(const std::string& lang) { jpVoice_ = lang == "jp"; }
     // The colours each character can wear, by lower-case id: the game's <name>_Np.dds followed by the baked mods/pal palettes.
     // Tab (or a tap on the standing character) steps through them on the fighter step; they colour the standing sprite.
-    void setPalettes(std::map<std::string, std::vector<PaletteChoice>> p) { pals_ = std::move(p); palIdx_ = 0; }
-    int paletteIndex() const { return palIdx_; }
-    void setPaletteIndex(int i);   // smoke runs / tests (clamped to the character under the cursor)
+    void setPalettes(std::map<std::string, std::vector<PaletteChoice>> p);
+    int paletteIndex() const { return side_[player()].palIdx; }
+    void setPaletteIndex(int i);
     std::string paletteLabel() const;
-    // Who is picking: 0 = player 1 (left pedestal and data bar), 1 = player 2 (the mirrored right side; player 1's pick stays on its pedestal).
-    void setPlayer(int p) {
-        player_ = p == 1 ? 1 : 0;
-        if (p1View_) p1_.v = (player_ == 1 && p2View_) ? p2View_ : p1View_;
-    }
-    int player() const { return player_; }
-    void setFirstPick(const std::string& name, const std::string& palPath) { firstPick_ = name; firstPal_ = palPath; }
-    // Fighter step confirms without a stage step (player 2's pass: the stage was chosen in player 1's).
-    void setSkipStage(bool on) { skipStage_ = on; }
-    // Team size: only 1 for now (the 2 and 3 character modes are not built yet), so the size step is skipped.
-    // (unlocked: the size step comes first and Out::teamSize carries the choice; the menu then runs one pass per extra fighter, locked)
+    // With shared input, pass control to P2 only when all P1 slots are filled.
+    int player() const { return twoPlayers_ && !independent_ && side_[0].step == Step::Ready ? 1 : 0; }
+    const Team& team(int sd) const { return side_[sd].team; }
+    Step sideStep(int sd) const { return side_[sd].step; }
+    std::string cursorName(int sd) const { return nameAt(side_[sd].cur); }
     void setTeamSizeLocked(bool on) { sizeLocked_ = on; }
-    void showTeamSize(int n) { setSize(n, false); }   // the size chip while the extra fighters are picked
     void enter(int nowMs, bool story = false);
-    void enterAt(int nowMs, bool story, Step first);
+    void enterAt(int nowMs, bool story, Step first, bool twoPlayers = false, const std::string& firstPick = {});
+    void changeStage(int nowMs, const std::string& id);
+    bool loadTeam(Team team);
     Out update(const Input& in, int nowMs);
     // Draws the whole screen (canvas 1280x720 -> 640x360 logical).  `restore` is the scene to switch back to afterwards.
     void draw(GameUi& gfx, const Localization& loc, const std::string& lang, int nowMs, const std::string& restore);
@@ -133,20 +133,18 @@ public:
     std::vector<std::pair<std::string, float>> takeSounds();
 
     // introspection (tests / smoke)
-    int cursor() const { return cur_; }
+    int cursor() const { return side_[player()].cur; }
     bool pickName(const std::string& name);   // cursor onto that character (smoke runs / tests); false = it has no usable cell
     bool pickStage(const std::string& id);    // the stage step starts on this stage ("Change Stage"); false = not in the list
-    // Presses "confirm" on the fighter under the cursor at the next update() (a saved team that was just loaded): the stage step follows, or the pick
-    // is returned when this pass has no stage step.  Ignored outside the fighter step.
-    void autoConfirm() { autoConfirm_ = true; }
     std::string cursorName() const;
     bool cursorLocked() const;
     bool canPick(const std::string& name) const;   // the character has a usable cell and is not locked (a saved team checks its fighters with this)
     int enabledCount() const;
-    Step step() const { return step_; }
+    Step step() const { return atStage_ ? Step::Stage : side_[player()].step; }
     bool story() const { return story_; }
-    int teamSize() const { return teamSize_; }
+    int teamSize() const { return side_[player()].teamSize; }
     int stageCount() const { return static_cast<int>(stages_.size()); }
+    bool hasVariants() const;
     std::string stageId() const;
     static const char* rosterName(int idx);
     static int cellRoster(int cell);
@@ -156,55 +154,47 @@ private:
         const GbsSceneView* v = nullptr;
         GbsAnimPlayer p;
     };
+    struct Side {
+        Step step = Step::Size;
+        Layer size, portrait;
+        Team team;
+        int cur = 9, moveMs = 0, palIdx = 0, teamSize = 1;
+        Rect spriteHit{};
+        bool contains(const std::string& name) const;
+    };
+    Side side_[2];
+    bool twoPlayers_ = false, independent_ = false, atStage_ = false;
+    bool story_ = false, sizeLocked_ = true;
+    Team pendingTeam_;
+    int enterMs_ = 0;
     struct StageInfo {
-        std::string id;    // "new_meridian"; the first entry is "random"
-        std::string tex;   // Textures/charselect/stages/stage_new_meridian.png
-        std::string key;   // loc key of the name ("New_Meridian")
-        std::string song;  // track name from music.ini ("" = none known)
+        std::string id, tex, key, level;
+        int base;  // index of the base stage, self for a standalone entry
     };
 
     bool ready_ = false;
     bool art_[kRoster] = {};
     std::set<std::string> locked_;
-    int cur_ = 9, prev_ = 9;
-    int moveMs_ = 0, enterMs_ = 0;
-    std::string spriteIcon_[kCells];
-
-    Step step_ = Step::Fighter;
-    bool story_ = false;
-    int teamSize_ = 3;
-    int stageIdx_ = 0, prevStageIdx_ = 0, stageDir_ = 0;
-    int stageMoveMs_ = -10000;
+    int stageIdx_ = 0;
     std::string slotTex_[2];   // the two stage pictures of the background (Stage_01 / Stage_02) that cross-fade
     int slotUp_ = 0;           // which one is fully visible
     std::vector<StageInfo> stages_;
     std::vector<CustomStage> custom_;
-    bool stagesDirty_ = false;
 
     // geometry read from the scene (canvas pixels, absolute)
     float gridX_ = 533.1f, gridY_ = 101.0f, stepX_ = 71.0f, stepY_ = 71.0f, cellW_ = 68.0f, cellH_ = 70.0f;
-    float selX_ = 515.5f, selY_ = 86.3f, selW_ = 96.0f, selRestX_ = 644.0f, selRestY_ = -155.5f;
-    float cancelX_ = 40.0f, cancelY_ = 668.0f;
-
+    float selX_ = 515.5f, selY_ = 86.3f;
+    float selRestX_[2] = {644, 481}, selRestY_[2] = {-155.5f, -134};
     const GbsScene* scene_ = nullptr;
-    Layer bg_, fight_, p1_, size1_, size2_, stage_;
-    Layer fade_;   // the scene's "Fade" view: a black sheet, FadeIn (5 ticks) when the selector opens
-    const GbsSceneView* p1View_ = nullptr;
-    const GbsSceneView* p2View_ = nullptr;
-    int player_ = 0;
-    std::string firstPick_, firstPal_;
-    bool skipStage_ = false, sizeLocked_ = true;
-    std::string pfx() const { return player_ == 1 ? "P2_" : "P1_"; }
+    Layer bg_, fight_, stage_, fade_;
     CharSprites sprites_;      // the characters standing on the pedestals
     std::map<std::string, std::vector<PaletteChoice>> pals_;
-    int palIdx_ = 0;           // colour of the character under the cursor (reset when the cursor moves)
     int holdMs_ = -1;          // when the press on the standing character began (-1 = none); held kHoldMs without moving = the colour editor
-    bool autoConfirm_ = false;
     bool holdFired_ = false;   // the hold already opened the editor (the release that follows is not a tap)
     static constexpr int kHoldMs = 450;
-    Rect spriteHit_{0, 0, 0, 0};   // where the standing character was drawn last frame (logical pixels): a tap there changes colour
-    bool stepPalette(int dir);
-    std::string palPath() const;
+    bool stepPalette(Side& s, int dir);
+    int paletteFor(const Member& member) const;
+    bool toggleAltVoice(int sd);
     bool jpVoice_ = false;
     double acc_ = 0;
     int lastMs_ = -1;
@@ -231,21 +221,25 @@ private:
     bool paintExtra(GameUi& gfx, Extra& e, const std::string& palPath);
     std::string palPathOf(const std::string& name, int idx) const;
     // The pose of a mod fighter standing at the pedestal's hot spot (hx, hy); false = none to draw.
-    bool drawExtra(GameUi& gfx, const std::string& name, const std::string& palPath, float hx, float hy, bool flip, float alpha, Rect* hit);
+    bool drawExtra(GameUi& gfx, const std::string& name, const std::string& palPath, float hx, float hy, bool flip, float alpha, Rect* hit, float height);
 
     bool cellOk(int cell) const;
     bool lockedAt(int cell) const;
     std::string nameAt(int cell) const;
-    bool stepCursor(int dCol, int dRow);
-    Rect cellRect(int cell) const;  // logical pixels
+    bool stepCursor(Side& s, int dCol, int dRow);
+    int cellNamed(const std::string& name) const;
+    Rect cellRect(int cell) const;
     void tickClock(int nowMs);
-    void startLayers(bool first);
-    void setSize(int n, bool announce);
-    void toSize();
-    void toFighter();
+    void startLayers();
+    void setSize(Side& s, int n);
+    void toFighter(int sd);
+    void showName(int sd, int slot);
+    void undoPick(int sd, int nowMs);
+    Out updateSide(int sd, const Input& in, int nowMs);
+    Out updateStage(const Input& in, int nowMs);
     void toStage();
     void showStage(bool switching);
-    void moveStage(int dir, int nowMs);
+    bool moveStage(int dir, bool variant);
     void buildStages(GameUi& gfx);
     static Rect chipRect(int player, int n);  // logical pixels
 };

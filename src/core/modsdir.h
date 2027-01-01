@@ -45,6 +45,7 @@ struct StageMod {
     std::string id;     // folder name; the thumbnail is stage_<id>.png / .dds
     std::string name;   // stage.ini "name = ..." (else mod.ini / the folder name)
     std::string dir;
+    std::string altOf;  // stage.ini: id of the base stage, if any
 };
 
 // One folder of resourcepacks/, modscustom/ or stages/ as the Mods screen lists it (on or off).
