@@ -4,6 +4,7 @@
 // rollback-safe snapshots).  This file only: picks a fighter + a stage from the user's own data,
 // turns keys/touches into the 16-bit input the runtime expects, and draws the result.
 #include "play.h"
+#include "input_script.h"
 #include "survival.h"
 #include "zg_progress.h"
 #include "zloc.h"
@@ -1593,6 +1594,7 @@ void PlayScreen::finishLoad() {
     padForced_ = zgFlag("ZDROID_PLAY_PAD", "pad");
     superDemo_ = zgFlag("ZDROID_PLAY_SUPERDEMO", "superdemo");
     superDemoTick_ = 0;
+    readCaptureAids();
     fakeFingers_.clear();
     if (const char* ft = std::getenv("ZDROID_PLAY_FAKETOUCH")) {  // "x,y;x,y": fingers held all the time
         int64_t id = 1000;
@@ -2221,6 +2223,45 @@ void PlayScreen::syncFoitFlow() {
     if (endTimer_ > 0) --endTimer_;
 }
 
+void PlayScreen::readCaptureAids() {
+    for (int i = 0; i < 2; ++i) {
+        const char* e = std::getenv(i == 0 ? "ZDROID_PLAY_P1SCRIPT" : "ZDROID_PLAY_P2SCRIPT");
+        capScript_[i] = e ? fight::parsePadScript(e) : std::vector<uint16_t>{};
+    }
+    capShots_.clear();
+    if (const char* e = std::getenv("ZDROID_PLAY_SHOTS"))
+        for (const char* p = e; *p;) {
+            char* end = nullptr;
+            const long v = std::strtol(p, &end, 10);
+            if (end == p) break;
+            capShots_.push_back(static_cast<int>(v));
+            p = *end == ',' ? end + 1 : end;
+        }
+    const char* life = std::getenv("ZDROID_PLAY_P2LIFE");
+    capLife_ = life ? std::clamp(static_cast<float>(std::atof(life)), 0.01f, 1.0f) : -1.0f;
+    capLog_ = std::getenv("ZDROID_PLAY_BOXLOG") != nullptr;
+    capTick_ = 0;
+    capShotDue_ = -1;
+}
+
+void PlayScreen::logCaptureBoxes() {
+    const foit::rt::Object& b = foit_->body(1);
+    const char* state = b.def && b.state >= 0 && static_cast<size_t>(b.state) < b.def->states.size()
+                            ? b.def->states[static_cast<size_t>(b.state)].name.c_str()
+                            : "?";
+    std::printf("cap t=%d p2 state=%s", capTick_, state);
+    std::vector<fight::FoitView> views;
+    foit_->views(views);
+    for (const fight::FoitView& v : views) {
+        if (v.side != 1 || v.frame < 0 || !v.ch) continue;
+        const foit::Frame& fr = v.ch->frames[static_cast<size_t>(v.frame)];
+        if (fr.hit.empty()) continue;
+        std::printf(" | %s f=%d hit=%zu at %.0f,%.0f", v.body ? "body" : "obj", v.frame + 1, fr.hit.size(), static_cast<double>(v.x),
+                    static_cast<double>(v.y));
+    }
+    std::printf("\n");
+}
+
 void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
     trainingTick(p1);
     if (superDemo_ && foitMode_ && foit_->fighting()) {   // capture aid: full bar, then down, down-forward, forward + two punches
@@ -2234,9 +2275,25 @@ void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
         if (t >= 0 && t < 9) p1 = motion[t];
         else if (t >= 9) p1 = 0;
     }
+    const bool capture = foitMode_ && foit_->fighting() && captureAids();
+    if (capture) {   // capture aid: scripted pads, one life cut
+        const size_t t = static_cast<size_t>(capTick_);
+        if (capTick_ == 1 && capLife_ >= 0) foit_->bodyMut(1).life() *= capLife_;   // after the first tick: helpers have read the full life
+        if (!capScript_[0].empty() || !capScript_[1].empty()) {
+            p1 = t < capScript_[0].size() ? capScript_[0][t] : 0;
+            p2 = t < capScript_[1].size() ? capScript_[1][t] : 0;
+            if (capTick_ == 0) capP1Life_ = foit_->bodyMut(0).life();
+            foit_->bodyMut(0).life() = capP1Life_;
+        }
+    }
     replayTick(p1, p2);
     int simulated = 0;
     sess_->addLocalInput(p1, p2, &simulated);
+    if (capture && simulated > 0) {
+        if (capLog_) logCaptureBoxes();
+        if (std::find(capShots_.begin(), capShots_.end(), capTick_) != capShots_.end()) capShotDue_ = capTick_;
+        ++capTick_;
+    }
     ++stage3dTicks_;
     hudTick();
     if (foitMode_) {

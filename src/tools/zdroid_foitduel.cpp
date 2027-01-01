@@ -22,43 +22,12 @@
 #include "fight.h"
 #include "foit.h"
 #include "foit_duel.h"
+#include "input_script.h"
 #include "vfs.h"
 
 using namespace zengine;
 
 namespace {
-
-uint16_t parseButtons(const std::string& s) {
-    uint16_t b = 0;
-    std::stringstream ss(s);
-    std::string tok;
-    while (std::getline(ss, tok, '+')) {
-        if (tok == "U") b |= fight::kUp;
-        else if (tok == "D") b |= fight::kDown;
-        else if (tok == "L") b |= fight::kLeft;
-        else if (tok == "R") b |= fight::kRight;
-        else if (tok == "LP") b |= fight::kLP;
-        else if (tok == "MP") b |= fight::kMP;
-        else if (tok == "HP") b |= fight::kHP;
-        else if (tok == "LK") b |= fight::kLK;
-        else if (tok == "MK") b |= fight::kMK;
-        else if (tok == "HK") b |= fight::kHK;
-    }
-    return b;
-}
-
-std::vector<uint16_t> parseScript(const std::string& s) {
-    std::vector<uint16_t> out;
-    std::stringstream ss(s);
-    std::string seg;
-    while (std::getline(ss, seg, ',')) {
-        const size_t c = seg.find(':');
-        const int n = std::atoi(seg.substr(0, c).c_str());
-        const uint16_t b = c == std::string::npos ? 0 : parseButtons(seg.substr(c + 1));
-        for (int i = 0; i < n; ++i) out.push_back(b);
-    }
-    return out;
-}
 
 std::shared_ptr<foit::Character> load(const std::string& path) {
     std::vector<uint8_t> d;
@@ -178,7 +147,7 @@ int main(int argc, char** argv) {
                 std::printf("member %d.%d: %zu moves listed, assist %s\n", sd + 1, k, m.ch ? m.ch->moves.size() : 0,
                             m.assist >= 0 ? m.ch->moves[static_cast<size_t>(m.assist)].name.c_str() : "(none)");
             }
-    const std::vector<uint16_t> sc1 = parseScript(s1), sc2 = parseScript(s2);
+    const std::vector<uint16_t> sc1 = fight::parsePadScript(s1), sc2 = fight::parsePadScript(s2);
 
     fight::MatchState st;
     duel.project(st);

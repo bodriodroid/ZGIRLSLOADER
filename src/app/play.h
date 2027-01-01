@@ -315,6 +315,12 @@ public:
     // No Limits Screen: true while a match is on screen and the player turned the option on - the viewer then gives it the whole screen's
     // shape (screen_layout.h) and tells it the width with setViewWidth() before update() / render().  Menus and loading stay 16:9.
     bool wantsWide() const { return dev_.noLimits && phase_ != Phase::Select && phase_ != Phase::Loading; }
+    // Headless captures (capture aids below): the fight tick a picture is due for, -1 = none.  Asking clears it.
+    int takeCaptureShot() {
+        const int t = capShotDue_;
+        capShotDue_ = -1;
+        return t;
+    }
     void setViewWidth(int w);
     int viewWidth() const { return viewW_; }
     bool onBack();
@@ -586,6 +592,17 @@ private:
     fx::FxTuning neutralTun_ = fx::neutralTuning();
     bool superDemo_ = false;       // capture aid (ZDROID_PLAY_SUPERDEMO / 'superdemo'): player 1 casts a super half a second into the fight, player 2 stands still
     int superDemoTick_ = 0;
+    // Capture aids for headless runs (all from the environment, data driven fights only; ticks count from the first fight tick):
+    // ZDROID_PLAY_P1SCRIPT / P2SCRIPT feed a pad script (input_script.h) and keep side 1's life full, ZDROID_PLAY_P2LIFE cuts side 2's life once,
+    // ZDROID_PLAY_SHOTS "t,t,..." asks for a picture after those ticks, ZDROID_PLAY_BOXLOG prints what carries a box each tick.
+    std::vector<uint16_t> capScript_[2];
+    std::vector<int> capShots_;
+    float capLife_ = -1, capP1Life_ = 0;   // capP1Life_: side 1 is kept alive through a long script
+    bool capLog_ = false;
+    int capTick_ = 0, capShotDue_ = -1;
+    bool captureAids() const { return !capScript_[0].empty() || !capScript_[1].empty() || !capShots_.empty() || capLife_ >= 0 || capLog_; }
+    void readCaptureAids();
+    void logCaptureBoxes();
     void superFxTick();            // after every tick: reads the world's SUPERFLASH / SUPERSHADOWS and moves the timeline on
     const fx::FxTuning& fxTuning() const { return fxr_.ready() ? fxr_.tuning() : neutralTun_; }
     bool superGpu() const { return skin_[0].gpuActive() || skin_[1].gpuActive(); }   // the point characters decide
