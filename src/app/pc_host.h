@@ -42,8 +42,9 @@ public:
     struct Nav {
         bool left = false, right = false, up = false, down = false, a = false, b = false, x = false, y = false, l1 = false, r1 = false, start = false, select = false;
     };
-    const Nav& nav() const { return nav_; }
-    Nav navPressed() const;
+    // -1 keeps the normal combined navigation. The selector can request an assigned device alone.
+    const Nav& nav(int player = -1) const { return player >= 0 && player < pcin::kPlayers ? local_[player] : nav_; }
+    Nav navPressed(int player = -1) const;
     // The first pad input that went down this frame (any pad): a button number or pcin::axisBind(), pcin::kNoPad when none.  For the Controls screen.
     int captured() const { return captured_; }
 
@@ -60,7 +61,7 @@ private:
     std::vector<PadInfo> info_;
     int chosen_[pcin::kPlayers] = {-1, -1};
     uint16_t held_[pcin::kPlayers] = {0, 0};
-    Nav nav_, prevNav_;
+    Nav nav_, prevNav_, local_[pcin::kPlayers], prevLocal_[pcin::kPlayers];
     int captured_ = pcin::kNoPad;
 };
 

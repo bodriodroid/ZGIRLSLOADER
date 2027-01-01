@@ -591,6 +591,8 @@ size_t mountSet(Vfs& vfs, const mods::ModSet& set, const char* kind, Report& rep
             const auto ini = readIni(fs::path(m.dir) / "stage.ini");
             const auto it = ini.find("name");
             sm.name = (it != ini.end() && !it->second.empty()) ? it->second : m.name;
+            const auto parent = ini.find("altof");
+            if (parent != ini.end()) sm.altOf = parent->second;
             stageOut->push_back(std::move(sm));
         }
         rep.log.push_back(std::string(kind) + " " + m.id + " (prio " + std::to_string(m.priority) + "): " + std::to_string(files) + " file(s)");

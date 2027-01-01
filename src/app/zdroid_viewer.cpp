@@ -1874,15 +1874,15 @@ int main(int argc, char** argv) {
                     switch (e.key.keysym.sym) {
                         case SDLK_BACKSPACE: in.backspace = true; break;
                         case SDLK_RETURN:
-                        case SDLK_KP_ENTER: in.enter = true; break;
+                        case SDLK_KP_ENTER: if (!e.key.repeat) in.enter = true; break;
                         case SDLK_TAB: in.tab = true; break;
                         case SDLK_LEFT: in.left = true; break;
                         case SDLK_RIGHT: in.right = true; break;
                         case SDLK_UP: in.keyUp = true; break;
                         case SDLK_DOWN: in.keyDown = true; break;
-                        case SDLK_SPACE: in.enter = in.enter || ui.focus == 0; break;
+                        case SDLK_SPACE: in.enter = in.enter || (!e.key.repeat && ui.focus == 0); break;
                         case SDLK_ESCAPE:
-                        case SDLK_AC_BACK: in.back = true; break;
+                        case SDLK_AC_BACK: if (!e.key.repeat) in.back = true; break;
                         default: break;
                     }
                     break;
@@ -1891,8 +1891,15 @@ int main(int argc, char** argv) {
         }
         // Physical controller: held state is for Play; press edges navigate menu screens without key-repeat noise.
         pads.poll(zengine::pchost::config());
-        const zengine::pchost::PadHub::Nav& gp = pads.nav();
-        const zengine::pchost::PadHub::Nav gpPressed = pads.navPressed();
+        const bool split = app.screen == Screen::Menu && app.menu.splitSelection() && pads.assigned(1) >= 0;
+        const auto& gp = pads.nav(split ? 0 : -1);
+        const auto gpPressed = pads.navPressed(split ? 0 : -1);
+        in.second = {};
+        if (split) {
+            const auto p2 = pads.navPressed(1);
+            in.second = {true, p2.left, p2.right, p2.up, p2.down, p2.a || p2.start, p2.b || p2.select, p2.x, p2.y};
+            in.tab = in.tab || gpPressed.x;
+        }
         in.gpLeft = gp.left; in.gpRight = gp.right; in.gpUp = gp.up; in.gpDown = gp.down;
         in.gpA = gp.a; in.gpB = gp.b; in.gpX = gp.x; in.gpY = gp.y;
         in.gpL1 = gp.l1; in.gpR1 = gp.r1; in.gpStart = gp.start; in.gpSelect = gp.select;
@@ -1965,6 +1972,7 @@ int main(int argc, char** argv) {
             else if (app.screen == Screen::Controls && app.controls.onBack()) { /* cancelled a "press the new key" */ }
             else if (app.screen == Screen::Menu) {
                 if (!app.menu.onBack()) running = false;  // back on the title screen leaves the app
+                in.back = false;  // already handled or queued by MenuScreen
             } else if (app.screen == Screen::Play && app.play.onBack()) { /* the match handled it */ }
             else {
                 if (app.screen == Screen::Play) app.menu.reloadSettings();
@@ -2273,22 +2281,6 @@ int main(int argc, char** argv) {
 
         // ---- smoke capture
         if (smoke) {
-            // capture aid: one extra picture per fight tick asked for with ZDROID_PLAY_SHOTS, named after the main one + "_t<tick>"
-            if (const int shot = app.screen == Screen::Play ? app.play.takeCaptureShot() : -1; shot >= 0) {
-                const int cw = opt.smokeW * opt.smokeScale, ch = kH * opt.smokeScale;
-                std::vector<uint8_t> px(static_cast<size_t>(cw) * ch * 4);
-                SDL_RenderSetLogicalSize(ren, 0, 0);
-                if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_RGBA32, px.data(), cw * 4) == 0) {
-                    const size_t dot = opt.smokePng.rfind('.');
-                    const std::string path = opt.smokePng.substr(0, dot) + "_t" + std::to_string(shot) + ".png";
-                    const std::vector<uint8_t> png = encodePngRgba(px.data(), cw, ch);
-                    if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
-                        std::fwrite(png.data(), 1, png.size(), f);
-                        std::fclose(f);
-                    }
-                }
-                SDL_RenderSetLogicalSize(ren, logicalW, kH);
-            }
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const SteamTaskState st = app.task.snapshot();
             const bool ready = (opt.smokeLoading || !app.loading) && frameNo >= opt.smokeFrames && clickDone >= opt.clicks.size() * 2 && frameNo > lastClickFrame && phaseMatches(opt.smokePhase, st.phase);

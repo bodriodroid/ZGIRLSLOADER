@@ -6,11 +6,11 @@
 //   charselect_portrait_name_<name>01             the name plate over it,                                   514 x 144
 //   charselect_pedestal_name_<name>01             the name plate on the pedestal,                           450 x 118
 //   data_charcoin_<name>_glow01                   the coin of the data bar,                                  90 x 90
-// A mod can supply any of these files in ui/Win/Textures/charselect/ as DDS or PNG.
-// For each missing or unreadable image, generate a fallback from the first palette,
-// the "Stand" pose and the game's display font. GameUi owns all loaded textures.
+// A character a mod adds has none of those, so they are drawn here from what the mod does ship: its "Stand" pose (.foit / .art / .art-pt,
+// coloured with its first palette) and its name in the game's own display font.  The result is put into the GameUi texture cache under the
+// names above, so the Character Select draws it exactly like a texture of the game.
 //
-// Nothing is saved to disk: the pictures are reloaded or made again the next time the screen is built.
+// Nothing is saved to disk: the pictures are made again the next time the screen is built.
 #pragma once
 #include <SDL.h>
 
@@ -33,8 +33,8 @@ namespace customcards {
 // "Textures/charselect/<what><name><tail>.png" (the scene's naming; the cache is case-insensitive).
 std::string texName(const char* what, const std::string& name, const char* tail = "01");
 
-// Loads the pictures for `name` and draws missing ones from the open Stand pose.
-// The Charselect scene provides the fallback fonts. Returns false on failure.
+// Draws every picture of `name` from `pose` (an open CharSpriteEdit holding its Stand pose) and puts them into `gfx`.  The Charselect scene must be
+// the current one (its fonts write the name).  false = nothing could be drawn (no renderer, no pose).
 bool make(GameUi& gfx, const std::string& name, const CharSpriteEdit& pose);
 // Removes them again.
 void drop(GameUi& gfx, const std::string& name);

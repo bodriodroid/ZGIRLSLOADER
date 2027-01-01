@@ -195,6 +195,10 @@ void PadHub::poll(const pcin::Config& cfg) {
         held_[pl] = chosen_[pl] >= 0 && chosen_[pl] < static_cast<int>(pads_.size()) ? pcin::heldFromPad(cfg, pl, pads_[static_cast<size_t>(chosen_[pl])].cur) : 0;
 
     // menu navigation and the Controls screen's capture
+    for (int pl = 0; pl < pcin::kPlayers; ++pl) {
+        prevLocal_[pl] = local_[pl];
+        local_[pl] = {};
+    }
     prevNav_ = nav_;
     nav_ = Nav();
     captured_ = pcin::kNoPad;
@@ -202,18 +206,23 @@ void PadHub::poll(const pcin::Config& cfg) {
     for (const Pad& p : pads_) {
         const pcin::PadSample& s = p.cur;
         auto btn = [&](int b) { return ((s.buttons >> b) & 1u) != 0; };
-        nav_.left = nav_.left || btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || s.axis[0] < -th;
-        nav_.right = nav_.right || btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || s.axis[0] > th;
-        nav_.up = nav_.up || btn(SDL_CONTROLLER_BUTTON_DPAD_UP) || s.axis[1] < -th;
-        nav_.down = nav_.down || btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || s.axis[1] > th;
-        nav_.a = nav_.a || btn(SDL_CONTROLLER_BUTTON_A);
-        nav_.b = nav_.b || btn(SDL_CONTROLLER_BUTTON_B);
-        nav_.x = nav_.x || btn(SDL_CONTROLLER_BUTTON_X);
-        nav_.y = nav_.y || btn(SDL_CONTROLLER_BUTTON_Y);
-        nav_.l1 = nav_.l1 || btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
-        nav_.r1 = nav_.r1 || btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
-        nav_.start = nav_.start || btn(SDL_CONTROLLER_BUTTON_START);
-        nav_.select = nav_.select || btn(SDL_CONTROLLER_BUTTON_BACK);
+        auto addNav = [&](Nav& nav) {
+            nav.left = nav.left || btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT) || s.axis[0] < -th;
+            nav.right = nav.right || btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || s.axis[0] > th;
+            nav.up = nav.up || btn(SDL_CONTROLLER_BUTTON_DPAD_UP) || s.axis[1] < -th;
+            nav.down = nav.down || btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN) || s.axis[1] > th;
+            nav.a = nav.a || btn(SDL_CONTROLLER_BUTTON_A);
+            nav.b = nav.b || btn(SDL_CONTROLLER_BUTTON_B);
+            nav.x = nav.x || btn(SDL_CONTROLLER_BUTTON_X);
+            nav.y = nav.y || btn(SDL_CONTROLLER_BUTTON_Y);
+            nav.l1 = nav.l1 || btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+            nav.r1 = nav.r1 || btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+            nav.start = nav.start || btn(SDL_CONTROLLER_BUTTON_START);
+            nav.select = nav.select || btn(SDL_CONTROLLER_BUTTON_BACK);
+        };
+        addNav(nav_);
+        for (int pl = 0; pl < pcin::kPlayers; ++pl)
+            if (chosen_[pl] >= 0 && &pads_[static_cast<size_t>(chosen_[pl])] == &p) addNav(local_[pl]);
         if (captured_ == pcin::kNoPad) {
             for (int b = 0; b < pcin::kButtonCount && captured_ == pcin::kNoPad; ++b)
                 if (btn(b) && !(((p.prev.buttons) >> b) & 1u)) captured_ = b;
@@ -225,20 +234,22 @@ void PadHub::poll(const pcin::Config& cfg) {
     }
 }
 
-PadHub::Nav PadHub::navPressed() const {
+PadHub::Nav PadHub::navPressed(int player) const {
+    const Nav& now = nav(player);
+    const Nav& before = player >= 0 && player < pcin::kPlayers ? prevLocal_[player] : prevNav_;
     Nav n;
-    n.left = nav_.left && !prevNav_.left;
-    n.right = nav_.right && !prevNav_.right;
-    n.up = nav_.up && !prevNav_.up;
-    n.down = nav_.down && !prevNav_.down;
-    n.a = nav_.a && !prevNav_.a;
-    n.b = nav_.b && !prevNav_.b;
-    n.x = nav_.x && !prevNav_.x;
-    n.y = nav_.y && !prevNav_.y;
-    n.l1 = nav_.l1 && !prevNav_.l1;
-    n.r1 = nav_.r1 && !prevNav_.r1;
-    n.start = nav_.start && !prevNav_.start;
-    n.select = nav_.select && !prevNav_.select;
+    n.left = now.left && !before.left;
+    n.right = now.right && !before.right;
+    n.up = now.up && !before.up;
+    n.down = now.down && !before.down;
+    n.a = now.a && !before.a;
+    n.b = now.b && !before.b;
+    n.x = now.x && !before.x;
+    n.y = now.y && !before.y;
+    n.l1 = now.l1 && !before.l1;
+    n.r1 = now.r1 && !before.r1;
+    n.start = now.start && !before.start;
+    n.select = now.select && !before.select;
     return n;
 }
 

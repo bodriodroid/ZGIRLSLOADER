@@ -2,6 +2,7 @@
 #include "charselect.h"
 #include "image_any.h"
 #include "zloc.h"
+#include "text_formats.h"
 
 #include <algorithm>
 #include <cctype>
@@ -41,12 +42,6 @@ const int kCellTable[CharSelect::kCells] = {18, 17, 19,   //
 constexpr float kStandHeight = 150.0f;   // canvas pixels a mod fighter's pose is drawn at on the pedestal
 
 float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
-float easeOutCubic(float t) {
-    t = clamp01(t);
-    const float u = 1.0f - t;
-    return 1.0f - u * u * u;
-}
-
 bool findAbs(const std::vector<GbsNode>& nodes, const std::string& name, float ox, float oy, float& x, float& y, float& w, float& h) {
     for (const GbsNode& n : nodes) {
         const float ax = ox + n.x, ay = oy + n.y;
@@ -95,78 +90,42 @@ std::string charTex(const std::string& what, const std::string& name, const char
     return "Textures/charselect/" + what + name + tail + ".png";
 }
 
-// stage thumbnail (Textures/charselect/stages/stage_<id>.dds) -> loc key of its name.  The order is the order of the game's own
-// stage names; thumbnails that are not in the user's data are left out.
-struct StageRow {
-    const char* id;
-    const char* key;
-};
-constexpr StageRow kStageRows[] = {
-    {"new_meridian", "New_Meridian"},
-    {"rooftops_day", "Meridian_Rooftops"},
-    {"rooftops_night", "Rooftops_Night"},
-    {"training_stage", "Training_Stage"},
-    {"under_the_bridge", "Under_the_Bridge"},
-    {"wasteland", "Wasteland"},
-    {"maple_crest", "Maple_Crest"},
-    {"nightmare_crest", "Maple_Crest_Mare"},
-    {"medici_office", "Medici_Tower"},
-    {"class_notes", "Class_Notes"},
-    {"asg_labs", "ASG_Lab"},
-    {"asg_labs_empty", "_Empty_Lab8"},
-    {"innsmouthday", "Innsmouth_Day"},
-    {"innsmouth_night", "Innsmouth_Night"},
-    {"casino", "River_King"},
-    {"cathedral", "Cathedral"},
-    {"cathedral_empty", "_Empty_Cathedral"},
-    {"atrium", "Glass_Canopy"},
-    {"falling_wreckage", "Falling_Wreckage"},
-    {"bathhouse", "Bathhouse"},
-    {"bathhouse_sekh", "Bathhouse_Sekh"},
-    {"boardwalk", "Boardwalk"},
-    {"gehenna", "Gehenna"},
-    {"sound_stage", "Sound_Stage"},
-    {"speakeasy", "Speakeasy"},
-    {"hilgardcastle", "HilgardCastle"},
-    {"hilgardcastle_nightmare", "HilgardCastle_Nightmare"},
-    {"arena", "Arena"},
-    {"arena_empty", "_Empty_Arena"},
-    {"arena_SGCS", "Arena_SGCS"},
-    {"arena_SGCS2024", "Arena_SGCS2024"},
-};
-
-// "Track: Moonlit Melee / Stage: New_Meridian, ..." of core/music.ini -> lower-case stage key -> track name
-std::map<std::string, std::string> parseStageSongs(const std::string& text) {
-    std::map<std::string, std::string> out;
-    std::string track;
-    size_t pos = 0;
-    while (pos < text.size()) {
-        size_t e = text.find('\n', pos);
-        if (e == std::string::npos) e = text.size();
-        std::string line = text.substr(pos, e - pos);
-        pos = e + 1;
-        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
-        if (line.rfind("Track:", 0) == 0) {
-            track = line.substr(6);
-            while (!track.empty() && track.front() == ' ') track.erase(track.begin());
-        } else if (line.rfind("Stage:", 0) == 0 && !track.empty()) {
-            std::string rest = line.substr(6);
-            size_t a = 0;
-            while (a <= rest.size()) {
-                size_t b = rest.find(',', a);
-                if (b == std::string::npos) b = rest.size();
-                std::string k = rest.substr(a, b - a);
-                while (!k.empty() && std::isspace(static_cast<unsigned char>(k.front()))) k.erase(k.begin());
-                while (!k.empty() && std::isspace(static_cast<unsigned char>(k.back()))) k.pop_back();
-                if (!k.empty()) {
-                    for (char& c : k) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                    out.emplace(k, track);
-                }
-                a = b + 1;
-            }
-        }
-    }
-    return out;
+// When core/stages.ini is absent, retain the normal order, level aliases and alternate groups.
+std::vector<StageEntry> fallbackStages() {
+    return {
+        {"New_Meridian", "new_meridian_3d", "stage_new_meridian", {}},
+        {"River_King", "river_king_casino", "stage_casino", {}},
+        {"Medici_Tower", "medici_office_3d", "stage_medici_office", {}},
+        {"Meridian_Rooftops", "rooftops_day_3d", "stage_rooftops_day", {}},
+        {"Rooftops_Night", "rooftops_night_3d", "stage_rooftops_night", {}},
+        {"Arena", "arena", "stage_arena", {}},
+        {"Arena_SGCS2024", "arena_SGCS2024", "arena_SGCS2024", {"IsAlt>Arena"}},
+        {"Arena_Evo", "arena_Evo", "arena_Evo", {"IsAlt>Arena"}},
+        {"_Empty_Arena", "arena_empty", "stage_arena_empty", {}},
+        {"Bathhouse", "bathhouse_3d", "stage_bathhouse", {}},
+        {"Bathhouse_Sekh", "bathhouseblood_3d", "stage_bathhouse_sekh", {}},
+        {"Under_the_Bridge", "under_the_bridge", "stage_under_the_bridge", {}},
+        {"Training_Stage", "training_3d", "stage_training_stage", {}},
+        {"Innsmouth_Day", "innsmouth_day_3d", "stage_innsmouthday", {}},
+        {"Innsmouth_Night", "innsmouth_night_3d", "stage_innsmouth_night", {"IsAlt>Innsmouth_Day"}},
+        {"ASG_Lab", "asg_labs_3d", "stage_asg_labs", {}},
+        {"_Empty_Lab8", "asg_labs_empty_3d", "stage_asg_labs_empty", {"IsAlt>ASG_Lab"}},
+        {"Maple_Crest", "maple_crest_3d", "stage_maple_crest", {}},
+        {"Maple_Crest_Mare", "maple_crest_mare_3d", "stage_nightmare_crest", {}},
+        {"Cathedral", "cathedral_3d", "stage_cathedral", {}},
+        {"_Empty_Cathedral", "cathedral_empty_3d", "stage_cathedral_empty", {"IsAlt>Cathedral"}},
+        {"Falling_Wreckage", "falling_wreckage", "stage_falling_wreckage", {}},
+        {"Gehenna", "gehenna_3d", "stage_gehenna", {}},
+        {"Glass_Canopy", "atrium", "stage_atrium", {}},
+        {"Wasteland", "wasteland_3d", "stage_wasteland", {}},
+        {"Sound_Stage", "sound_stage_3d", "stage_sound_stage", {}},
+        {"Boardwalk", "boardwalk_3d", "stage_boardwalk", {}},
+        {"Speakeasy", "speakeasy_3d", "stage_speakeasy", {}},
+        {"HilgardCastle", "hilgardcastle_3d", "stage_hilgardcastle", {}},
+        {"Arena_SGCS", "arena_SGCS", "arena_SGCS", {"IsAlt>Arena"}},
+        {"HilgardCastle_Nightmare", "hilgardcastle_nightmare_3d", "stage_hilgardcastle_nightmare", {}},
+        {"Class_Notes", "class_notes_3d", "stage_class_notes", {}},
+    };
 }
 
 }  // namespace
@@ -271,20 +230,10 @@ void CharSelect::buildExtras(GameUi& gfx) {
         }
         e.paintedPath = pp;
         e.failed = !customcards::make(gfx, e.f.name, e.pose);
-        for (int side = 0; side < 2; ++side) {
-            for (int jp = 0; jp < 2; ++jp) {
-                const std::string path = charvoice::confirmWav(e.f.name, side, false, jp != 0);
-                e.confirm[side][jp] = gfx.vfs() && gfx.vfs()->exists(path) ? path : std::string();
-            }
-        }
         std::printf("[charselect] %s: %s (%u ms)\n", e.f.name.c_str(), e.failed ? "pictures could not be drawn" : "in the grid", static_cast<unsigned>(SDL_GetTicks() - t0));
     }
-    if (!cellOk(cur_))
-        for (int c = 0; c < kCells; ++c)
-            if (cellOk(c)) {
-                cur_ = prev_ = c;
-                break;
-            }
+    for (Side& s : side_)
+        if (!cellOk(s.cur)) s.cur = cellNamed("random");
 }
 
 bool CharSelect::paintExtra(GameUi& gfx, Extra& e, const std::string& palPath) {
@@ -303,13 +252,13 @@ bool CharSelect::paintExtra(GameUi& gfx, Extra& e, const std::string& palPath) {
     return true;
 }
 
-bool CharSelect::drawExtra(GameUi& gfx, const std::string& name, const std::string& palPath, float hx, float hy, bool flip, float alpha, Rect* hit) {
+bool CharSelect::drawExtra(GameUi& gfx, const std::string& name, const std::string& palPath, float hx, float hy, bool flip, float alpha, Rect* hit, float height) {
     Extra* e = extraNamed(name);
     if (!e || e->failed || !e->pose.isOpen()) return false;
     paintExtra(gfx, *e, palPath.empty() ? palPathOf(name, 0) : palPath);
-    customcards::drawStanding(gfx, e->pose, hx, hy, kStandHeight, flip, alpha);
+    customcards::drawStanding(gfx, e->pose, hx, hy, height, flip, alpha);
     if (hit) {
-        const SDL_FRect q = customcards::standingRect(e->pose, hx, hy, kStandHeight, flip);
+        const SDL_FRect q = customcards::standingRect(e->pose, hx, hy, height, flip);
         *hit = Rect{static_cast<int>(q.x * kScale), static_cast<int>(q.y * kScale), static_cast<int>(q.w * kScale), static_cast<int>(q.h * kScale)};
     }
     return true;
@@ -346,59 +295,79 @@ int CharSelect::enabledCount() const {
     return n;
 }
 
-std::string CharSelect::cursorName() const { return nameAt(cur_); }
-
-std::string CharSelect::paletteLabel() const {
-    const auto it = pals_.find(nameAt(cur_));
-    if (it == pals_.end() || palIdx_ < 0 || palIdx_ >= static_cast<int>(it->second.size())) return std::string();
-    return it->second[static_cast<size_t>(palIdx_)].label;
+bool CharSelect::Side::contains(const std::string& name) const {
+    return std::any_of(team.begin(), team.end(), [&](const Member& m) { return m.name == name; });
 }
 
-std::string CharSelect::palPath() const {
-    const auto it = pals_.find(nameAt(cur_));
-    if (it == pals_.end() || palIdx_ < 0 || palIdx_ >= static_cast<int>(it->second.size())) return {};
-    const auto& colour = it->second[static_cast<size_t>(palIdx_)];
-    return colour.label == "1p" ? std::string{} : colour.path;
+void CharSelect::setPalettes(std::map<std::string, std::vector<PaletteChoice>> p) {
+    Member current[2];
+    for (int i = 0; i < 2; ++i) current[i] = {cursorName(i), palPathOf(cursorName(i), side_[i].palIdx)};
+    pals_ = std::move(p);
+    for (int i = 0; i < 2; ++i) side_[i].palIdx = paletteFor(current[i]);
+}
+
+int CharSelect::paletteFor(const Member& m) const {
+    const auto it = pals_.find(m.name);
+    if (it != pals_.end())
+        for (size_t j = 0; j < it->second.size(); ++j)
+            if (it->second[j].path == m.pal) return static_cast<int>(j);
+    return 0;
+}
+
+std::string CharSelect::cursorName() const { return cursorName(player()); }
+
+std::string CharSelect::paletteLabel() const {
+    const auto it = pals_.find(cursorName());
+    const int idx = paletteIndex();
+    if (it == pals_.end() || idx < 0 || idx >= static_cast<int>(it->second.size())) return {};
+    return it->second[static_cast<size_t>(idx)].label;
 }
 
 void CharSelect::setPaletteIndex(int i) {
-    const auto it = pals_.find(nameAt(cur_));
-    palIdx_ = (it == pals_.end() || it->second.empty()) ? 0 : std::clamp(i, 0, static_cast<int>(it->second.size()) - 1);
+    const auto it = pals_.find(cursorName());
+    side_[player()].palIdx = (it == pals_.end() || it->second.empty()) ? 0 : std::clamp(i, 0, static_cast<int>(it->second.size()) - 1);
 }
 
-bool CharSelect::stepPalette(int dir) {
-    const auto it = pals_.find(nameAt(cur_));
-    if (it == pals_.end() || it->second.size() < 2 || lockedAt(cur_)) return false;
+bool CharSelect::stepPalette(Side& s, int dir) {
+    const auto it = pals_.find(nameAt(s.cur));
+    if (it == pals_.end() || it->second.size() < 2 || lockedAt(s.cur)) return false;
     const int n = static_cast<int>(it->second.size());
-    palIdx_ = ((palIdx_ + dir) % n + n) % n;
+    s.palIdx = (s.palIdx + dir + n) % n;
     return true;
 }
-bool CharSelect::cursorLocked() const { return lockedAt(cur_); }
+
+bool CharSelect::cursorLocked() const { return lockedAt(cursor()); }
+
+int CharSelect::cellNamed(const std::string& name) const {
+    for (int c = 0; c < kCells; ++c)
+        if (cellOk(c) && nameAt(c) == name) return c;
+    return -1;
+}
 
 bool CharSelect::canPick(const std::string& name) const {
-    for (int c = 0; c < kCells; ++c)
-        if (cellOk(c) && nameAt(c) == name) return !lockedAt(c);
-    return false;
+    const int cell = cellNamed(name);
+    return cell >= 0 && !lockedAt(cell);
 }
 
 bool CharSelect::pickName(const std::string& name) {
-    for (int c = 0; c < kCells; ++c)
-        if (cellOk(c) && nameAt(c) == name) {
-            cur_ = prev_ = c;
-            palIdx_ = 0;
-            return true;
-        }
-    return false;
+    const int cell = cellNamed(name);
+    if (cell < 0) return false;
+    Side& s = side_[player()];
+    s.cur = cell;
+    s.palIdx = 0;
+    return true;
 }
 
-bool CharSelect::pickStage(const std::string& id) {
-    for (size_t i = 0; i < stages_.size(); ++i)
-        if (stages_[i].id == id) {
-            stageIdx_ = prevStageIdx_ = static_cast<int>(i);
-            if (step_ == Step::Stage) showStage(false);
-            return true;
-        }
-    return false;
+bool CharSelect::loadTeam(Team team) {
+    const Side& s = side_[player()];
+    if (step() != Step::Fighter || !s.team.empty() || static_cast<int>(team.size()) != s.teamSize) return false;
+    std::set<std::string> unique;
+    for (const Member& m : team)
+        if (m.name == "random" || !canPick(m.name) || !unique.insert(m.name).second) return false;
+    pickName(team.front().name);
+    setPaletteIndex(paletteFor(team.front()));
+    pendingTeam_ = std::move(team);
+    return true;
 }
 
 std::set<std::string> CharSelect::parseLocked(const std::string& text) {
@@ -453,12 +422,13 @@ std::string packLabel(std::string s) {
     return s;
 }
 
-bool CharSelect::toggleAltVoice() {
-    const std::string name = nameAt(cur_);
-    if (!altGet_ || !altSet_ || !charvoice::hasAlt(name) || lockedAt(cur_)) return false;
+bool CharSelect::toggleAltVoice() { return toggleAltVoice(player()); }
+
+bool CharSelect::toggleAltVoice(int pl) {
+    const std::string name = cursorName(pl);
+    if (!altGet_ || !altSet_ || !charvoice::hasAlt(name) || lockedAt(side_[pl].cur)) return false;
     const bool alt = !altGet_(name);
     altSet_(name, alt);
-    const int pl = player_ == 1 ? 1 : 0;
     if (alt) sounds_.emplace_back(charvoice::altChime(pl), 1.0f);
     sounds_.emplace_back(charvoice::confirmWav(name, pl, alt, jpGet_ ? jpGet_(name) : jpVoice_), 1.0f);   // the pack's line, as a preview
     return true;
@@ -471,10 +441,7 @@ bool CharSelect::load(GameUi& gfx, const std::string& restore) {
     bg_ = Layer{};
     fade_ = Layer{};
     fight_ = Layer{};
-    p1_ = Layer{};
-    p1View_ = p2View_ = nullptr;
-    size1_ = Layer{};
-    size2_ = Layer{};
+    for (Side& s : side_) s = Side{};
     stage_ = Layer{};
     stages_.clear();
     scene_ = nullptr;
@@ -486,15 +453,13 @@ bool CharSelect::load(GameUi& gfx, const std::string& restore) {
     scene_ = sc;
     bg_.v = sc->view("CharSelectBackground_NEW");
     fight_.v = sc->view("CharSelectFighters");
-    p1_.v = sc->view("CharSelectPickFighterP1");
-    p1View_ = p1_.v;
-    p2View_ = sc->view("CharSelectPickFighterP2");
-    if (player_ == 1 && p2View_) p1_.v = p2View_;
-    size1_.v = sc->view("CharSelectTeamSizeP1");
-    size2_.v = sc->view("CharSelectTeamSizeP2");
+    side_[0].portrait.v = sc->view("CharSelectPickFighterP1");
+    side_[1].portrait.v = sc->view("CharSelectPickFighterP2");
+    side_[0].size.v = sc->view("CharSelectTeamSizeP1");
+    side_[1].size.v = sc->view("CharSelectTeamSizeP2");
     stage_.v = sc->view("CharSelectStage");
     fade_.v = sc->view("Fade");
-    if (bg_.v && fight_.v && p1_.v) {
+    if (bg_.v && fight_.v && side_[0].portrait.v) {
         float x = 0, y = 0, w = 0, h = 0, x2 = 0, y2 = 0, w2 = 0, h2 = 0, x3 = 0, y3 = 0, w3 = 0, h3 = 0;
         const auto& fn = fight_.v->nodes;
         if (findAbs(fn, "TopRowFirst", 0, 0, x, y, w, h) && findAbs(fn, "TopRowSecond", 0, 0, x2, y2, w2, h2) &&
@@ -509,20 +474,18 @@ bool CharSelect::load(GameUi& gfx, const std::string& restore) {
         if (findAbs(fn, "TopRowFirstSelect", 0, 0, x, y, w, h)) {
             selX_ = x;
             selY_ = y;
-            selW_ = w;
         }
-        if (findAbs(fn, "P1Selector", 0, 0, x, y, w, h)) {
-            selRestX_ = x;
-            selRestY_ = y;
+        for (int sd = 0; sd < 2; ++sd) {
+            if (!findAbs(fn, sd == 0 ? "P1Selector" : "P2Selector", 0, 0, x, y, w, h)) continue;
+            selRestX_[sd] = x;
+            selRestY_[sd] = y;
         }
         for (int i = 0; i < kRoster; ++i) art_[i] = gfx.hasTexture(charTex("charselect_select_icons_", kNames[i]));
-        cur_ = -1;
-        for (int c = 0; c < kCells && cur_ < 0; ++c)
-            if (kCellTable[c] == 0 && cellOk(c)) cur_ = c;
-        for (int c = 0; c < kCells && cur_ < 0; ++c)
-            if (cellOk(c)) cur_ = c;
-        prev_ = cur_;
-        ready_ = cur_ >= 0;
+        side_[0].cur = cellNamed("filia");
+        side_[1].cur = cellNamed("cerebella");
+        for (Side& s : side_)
+            if (s.cur < 0) s.cur = cellNamed("random");
+        ready_ = side_[0].cur >= 0;
         buildStages(gfx);
     }
     gfx.loadScene(restore);
@@ -531,34 +494,101 @@ bool CharSelect::load(GameUi& gfx, const std::string& restore) {
 
 void CharSelect::buildStages(GameUi& gfx) {
     stages_.clear();
+    stageIdx_ = 0;
     if (!stage_.v) return;
-    std::map<std::string, std::string> songs;
-    std::string ini;
-    if (gfx.vfs() && gfx.vfs()->readText("music.ini", ini)) songs = parseStageSongs(ini);
-    auto lowerKey = [](std::string k) {
-        for (char& c : k) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return k;
+    const Vfs* vfs = gfx.vfs();
+    std::string text;
+    std::vector<StageEntry> table;
+    if (vfs && vfs->readText("stages.ini", text)) table = parseStages(text);
+    if (table.empty()) table = fallbackStages();
+    const auto parentOf = [](const StageEntry& e) {
+        for (const std::string& opt : e.options)
+            if (lower(opt).rfind("isalt>", 0) == 0) return lower(opt.substr(6));
+        return std::string{};
     };
-    if (gfx.hasTexture("Textures/charselect/stages/stage_random.png"))
-        stages_.push_back({"random", "Textures/charselect/stages/stage_random.png", "Random", ""});
-    for (const StageRow& r : kStageRows) {
-        const std::string tex = std::string("Textures/charselect/stages/stage_") + r.id + ".png";
-        if (!gfx.hasTexture(tex)) continue;
-        const auto it = songs.find(lowerKey(r.key));
-        stages_.push_back({r.id, tex, r.key, it == songs.end() ? std::string() : it->second});
+    const std::string dir = "Textures/charselect/stages/";
+    const std::string dice = dir + "stage_random.png";
+    std::map<std::string, int> bases;
+    std::vector<std::string> parents;
+    std::set<std::string> seen;
+    auto add = [&](const std::string& id, const std::string& tex, const std::string& key,
+                   const std::string& level, const std::string& parent) {
+        if (id.empty() || !seen.insert(lower(id)).second) return;
+        const int idx = stageCount();
+        stages_.push_back({id, tex, key, level, idx});
+        parents.push_back(lower(parent));
+        if (parent.empty() && lower(id) != "random") {
+            bases.emplace(lower(id), idx);
+            bases.emplace(lower(key), idx);
+            bases.emplace(lower(level), idx);
+        }
+    };
+    if (gfx.hasTexture(dice)) add("random", dice, "Random", "", "");
+    // Avoid advertising an alternate .lvl that is missing from a partial game install.
+    const bool haveLevels = vfs && std::any_of(table.begin(), table.end(),
+        [&](const StageEntry& e) { return vfs->exists(e.level + ".lvl"); });
+    for (const StageEntry& e : table) {
+        if (haveLevels && !vfs->exists(e.level + ".lvl")) continue;
+        const std::string id = lower(e.picture).rfind("stage_", 0) == 0 ? e.picture.substr(6) : e.picture;
+        std::string tex = dir + e.picture + ".png";
+        if (!gfx.hasTexture(tex)) tex = dir + "stage_" + id + ".png";
+        if (gfx.hasTexture(tex)) add(id, tex, e.locId, e.level, parentOf(e));
     }
-    for (const CustomStage& cs : custom_) {   // mods/stages/<id>/
+    for (const CustomStage& cs : custom_) {
         std::string tex = "stage_" + cs.id + ".png";
-        if (!gfx.hasTexture(tex)) tex = "Textures/charselect/stages/stage_random.png";   // no thumbnail: the dice picture
-        stages_.push_back({cs.id, tex, cs.name.empty() ? cs.id : cs.name, ""});
+        if (!gfx.hasTexture(tex)) tex = dice;
+        std::string parent = cs.altOf;
+        for (const StageEntry& e : table)
+            if (parent.empty() && lower(e.level) == lower(cs.id)) parent = parentOf(e);
+        add(cs.id, tex, cs.name.empty() ? cs.id : cs.name, cs.id, parent);
     }
-    stagesDirty_ = false;
-    if (!custom_.empty()) std::printf("[charselect] %zu stage(s), %zu from mods/stages\n", stages_.size(), custom_.size());
-    if (stages_.size() < 2) stages_.clear();   // nothing to choose from: the step is skipped
+    // Link after filtering so a missing parent leaves a standalone choice. Cyclic references
+    // cannot consume an entry, since only declared base stages can be parents.
+    for (size_t i = 0; i < stages_.size(); ++i) {
+        const auto it = bases.find(parents[i]);
+        if (!parents[i].empty() && it != bases.end()) stages_[i].base = it->second;
+    }
+    if (stages_.size() == 1 && stages_[0].id == "random") stages_.clear();
+}
+
+bool CharSelect::hasVariants() const {
+    if (stages_.empty()) return false;
+    const int base = stages_[stageIdx_].base;
+    for (int i = 0; i < stageCount(); ++i)
+        if (i != stageIdx_ && stages_[i].base == base) return true;
+    return false;
 }
 
 std::string CharSelect::stageId() const {
-    return (stageIdx_ >= 0 && stageIdx_ < static_cast<int>(stages_.size())) ? stages_[static_cast<size_t>(stageIdx_)].id : std::string();
+    return stages_.empty() ? std::string{} : stages_[stageIdx_].id;
+}
+
+bool CharSelect::pickStage(const std::string& id) {
+    const std::string want = lower(id);
+    if (want.empty()) return false;
+    for (int i = 0; i < stageCount(); ++i) {
+        const StageInfo& s = stages_[i];
+        if (lower(s.id) != want && lower(s.level) != want && lower(s.key) != want) continue;
+        stageIdx_ = i;
+        if (atStage_) showStage(false);
+        return true;
+    }
+    return false;
+}
+
+bool CharSelect::moveStage(int dir, bool variant) {
+    if (stages_.empty()) return false;
+    const int base = stages_[stageIdx_].base;
+    int i = variant ? stageIdx_ : base;
+    for (int n = 1; n < stageCount(); ++n) {
+        i = (i + dir + stageCount()) % stageCount();
+        if (stages_[i].base != (variant ? base : i)) continue;
+        stageIdx_ = i;
+        showStage(true);
+        stage_.p.play(dir < 0 ? "LeftPressed" : "RightPressed");
+        return true;
+    }
+    return false;
 }
 
 Rect CharSelect::chipRect(int player, int n) {
@@ -570,36 +600,59 @@ Rect CharSelect::chipRect(int player, int n) {
 
 void CharSelect::enter(int nowMs, bool story) { enterAt(nowMs, story, Step::Size); }
 
-void CharSelect::enterAt(int nowMs, bool story, Step first) {
+void CharSelect::enterAt(int nowMs, bool story, Step first, bool twoPlayers, const std::string& firstPick) {
     story_ = story;
-    enterMs_ = moveMs_ = nowMs;
-    lastMs_ = nowMs;
+    twoPlayers_ = !story && twoPlayers;
+    independent_ = false;
+    atStage_ = !story && !stages_.empty() && first == Step::Stage;
+    stageIdx_ = 0;
+    pendingTeam_.clear();
+    enterMs_ = lastMs_ = nowMs;
     acc_ = 0;
-    prev_ = cur_;
+    holdMs_ = -1;
+    holdFired_ = prevY_ = false;
     sounds_.clear();
-    teamSize_ = 1;
-    stageIdx_ = prevStageIdx_ = 0;
-    stageDir_ = 0;
-    stageMoveMs_ = -10000;
-    const bool hasSize = size1_.v && size2_.v;
-    step_ = Step::Fighter;
-    if (!story && hasSize && first == Step::Size && !sizeLocked_) step_ = Step::Size;
-    if (!story && !stages_.empty() && first == Step::Stage) step_ = Step::Stage;
-    startLayers(true);
-    if (player_ == 1) fight_.p.play("P1_F1_NameIntro");   // player 1's name plate stays up while player 2 picks
+    for (int sd = 0; sd < 2; ++sd) {
+        Side& s = side_[sd];
+        s.team.clear();
+        s.teamSize = 1;
+        s.moveMs = nowMs;
+        s.palIdx = 0;
+        s.spriteHit = {};
+        s.step = !story && !sizeLocked_ && s.size.v && first == Step::Size ? Step::Size : Step::Fighter;
+        if (!cellOk(s.cur)) s.cur = cellNamed("random");
+        if (sd == 1 && !twoPlayers_) continue;
+        if (atStage_ || (sd == 0 && twoPlayers_ && !firstPick.empty())) {
+            if (sd == 0 && !firstPick.empty()) pickName(firstPick);
+            s.team.push_back({nameAt(s.cur), palPathOf(nameAt(s.cur), 0), nowMs});
+            s.step = Step::Ready;
+        }
+    }
+    startLayers();
 }
 
-void CharSelect::startLayers(bool) {
+void CharSelect::changeStage(int nowMs, const std::string& id) {
+    if (stages_.empty()) return;
+    if (side_[0].team.empty() || story_) enterAt(nowMs, false, Step::Stage);
+    else {
+        lastMs_ = nowMs;
+        holdMs_ = -1;
+        pendingTeam_.clear();
+        atStage_ = true;
+        stage_.p.play("OnActivate");
+        showStage(false);
+    }
+    pickStage(id);
+}
+
+void CharSelect::startLayers() {
     auto init = [](Layer& l) {
         if (!l.v) return;
         l.p.bind(l.v);
-        l.p.play("OnActivate");   // the resting pose of the view: everything where it starts / hidden
+        l.p.play("OnActivate");
     };
     init(bg_);
     init(fight_);
-    init(p1_);
-    init(size1_);
-    init(size2_);
     init(stage_);
     init(fade_);
     fade_.p.play("FadeIn");
@@ -607,31 +660,74 @@ void CharSelect::startLayers(bool) {
     bg_.p.play("BG");
     bg_.p.play("Stage_Off");
     fight_.p.play("Intro");
-    switch (step_) {
-        case Step::Size:
-            size1_.p.play("Intro");
-            size2_.p.play("Intro");
-            size1_.p.play("TeamSize" + std::to_string(teamSize_) + "Select");
-            size2_.p.play("TeamSize" + std::to_string(teamSize_) + "Select");
-            break;
-        case Step::Fighter:
-            p1_.p.play("Intro");
-            p1_.p.play("PortraitIntro");
-            fight_.p.play(pfx() + "F1_NameIntro");
-            break;
-        case Step::Stage:
-            fight_.p.playFrom("Outro", 14);
-            fight_.p.play(pfx() + "F1_NameIntro");
-            showStage(false);
-            stage_.p.play("OnActivate");
-            break;
+    for (int sd = 0; sd < (twoPlayers_ ? 2 : 1); ++sd) {
+        Side& s = side_[sd];
+        init(s.portrait);
+        init(s.size);
+        if (s.step == Step::Size) {
+            s.size.p.play("Intro");
+            setSize(s, s.teamSize);
+        } else {
+            s.portrait.p.play("Intro");
+            s.portrait.p.play("PortraitIntro");
+            showName(sd, 0);
+        }
     }
+    if (atStage_) {
+        fight_.p.playFrom("Outro", 14);
+        stage_.p.play("OnActivate");
+        showStage(false);
+    }
+}
+
+void CharSelect::showName(int sd, int slot) {
+    fight_.p.play("P" + std::to_string(sd + 1) + "_F" + std::to_string(slot + 1) + "_NameIntro");
+}
+
+void CharSelect::setSize(Side& s, int n) {
+    n = std::clamp(n, 1, 3);
+    if (n != s.teamSize) s.size.p.play("TeamSize" + std::to_string(s.teamSize) + "Deselect");
+    s.teamSize = n;
+    s.size.p.play("TeamSize" + std::to_string(n) + "Select");
+}
+
+void CharSelect::toFighter(int sd) {
+    Side& s = side_[sd];
+    if (s.step == Step::Size) s.size.p.play("Outro");
+    s.step = Step::Fighter;
+    s.portrait.p.play("Intro");
+    s.portrait.p.play("PortraitIntro");
+    showName(sd, static_cast<int>(s.team.size()));
+}
+
+void CharSelect::undoPick(int sd, int nowMs) {
+    Side& s = side_[sd];
+    if (s.team.empty()) return;
+    const Member last = s.team.back();
+    s.team.pop_back();
+    const int c = cellNamed(last.name);
+    if (c >= 0) s.cur = c;
+    s.palIdx = paletteFor(last);
+    s.moveMs = nowMs;
+    s.spriteHit = {};
+    s.step = Step::Fighter;
+    s.portrait.p.play("PortraitIntro");
+    showName(sd, static_cast<int>(s.team.size()));
+}
+
+void CharSelect::toStage() {
+    atStage_ = true;
+    for (int sd = 0; sd < (twoPlayers_ ? 2 : 1); ++sd) side_[sd].portrait.p.play("Outro");
+    fight_.p.play("Outro");
+    stage_.p.play("OnActivate");
+    showStage(false);
 }
 
 // the stage picture goes into the background window (Stage_01 / Stage_02 of CharSelectBackground_NEW cross-fade)
 void CharSelect::showStage(bool switching) {
     if (stages_.empty()) return;
-    const std::string& tex = stages_[static_cast<size_t>(std::clamp(stageIdx_, 0, static_cast<int>(stages_.size()) - 1))].tex;
+    const std::string& tex = stages_[stageIdx_].tex;
+    stage_.p.play(hasVariants() ? "AltStageArrows_On" : "AltStageArrows_Off");
     if (!switching) {
         slotTex_[0] = tex;
         slotUp_ = 0;
@@ -647,68 +743,13 @@ void CharSelect::showStage(bool switching) {
     }
 }
 
-void CharSelect::setSize(int n, bool announce) {
-    n = std::clamp(n, 1, 3);
-    if (announce && n != teamSize_) {
-        size1_.p.play("TeamSize" + std::to_string(teamSize_) + "Deselect");
-        size2_.p.play("TeamSize" + std::to_string(teamSize_) + "Deselect");
-    }
-    teamSize_ = n;
-    size1_.p.play("TeamSize" + std::to_string(n) + "Select");
-    size2_.p.play("TeamSize" + std::to_string(n) + "Select");
-}
-
-void CharSelect::toSize() {
-    step_ = Step::Size;
-    p1_.p.play("Outro");
-    fight_.p.play(pfx() + "F1_NameOutro");
-    size1_.p.play("Intro");
-    size2_.p.play("Intro");
-}
-
-void CharSelect::toFighter() {
-    const Step from = step_;
-    step_ = Step::Fighter;
-    if (from == Step::Size) {
-        size1_.p.play("Outro");
-        size2_.p.play("Outro");
-    }
-    if (from == Step::Stage) {
-        stage_.p.play("StageSelectOutro");
-        bg_.p.play("Stage_Off");
-        fight_.p.play("Intro");
-    }
-    p1_.p.play("Intro");
-    p1_.p.play("PortraitIntro");
-    fight_.p.play(pfx() + "F1_NameIntro");
-}
-
-void CharSelect::toStage() {
-    step_ = Step::Stage;
-    p1_.p.play("Outro");
-    fight_.p.play("Outro");
-    showStage(false);
-    stage_.p.play("OnActivate");
-}
-
-void CharSelect::moveStage(int dir, int nowMs) {
-    const int n = static_cast<int>(stages_.size());
-    if (n < 2) return;
-    prevStageIdx_ = stageIdx_;
-    stageIdx_ = ((stageIdx_ + dir) % n + n) % n;
-    stageDir_ = dir;
-    stageMoveMs_ = nowMs;
-    showStage(true);
-    stage_.p.play(dir < 0 ? "LeftPressed" : "RightPressed");
-}
-
 void CharSelect::tickClock(int nowMs) {
     if (lastMs_ < 0 || nowMs < lastMs_) lastMs_ = nowMs;
     acc_ += std::clamp(nowMs - lastMs_, 0, 250);
     lastMs_ = nowMs;
     constexpr double kTickMs = 1000.0 / 60.0;
     int n = 0;
-    Layer* const layers[] = {&bg_, &fight_, &p1_, &size1_, &size2_, &stage_, &fade_};
+    Layer* const layers[] = {&bg_, &fight_, &side_[0].portrait, &side_[0].size, &side_[1].portrait, &side_[1].size, &stage_, &fade_};
     while (acc_ >= kTickMs && n < 8) {
         acc_ -= kTickMs;
         ++n;
@@ -733,13 +774,13 @@ std::vector<std::pair<std::string, float>> CharSelect::takeSounds() {
     return out;
 }
 
-bool CharSelect::stepCursor(int dCol, int dRow) {
-    const int col = cur_ % 3, row = cur_ / 3;
+bool CharSelect::stepCursor(Side& side, int dCol, int dRow) {
+    const int col = side.cur % 3, row = side.cur / 3;
     if (dCol != 0) {
         for (int s = 1; s < 3; ++s) {
             const int c2 = ((col + dCol * s) % 3 + 3) % 3;
             if (cellOk(row * 3 + c2)) {
-                cur_ = row * 3 + c2;
+                side.cur = row * 3 + c2;
                 return true;
             }
         }
@@ -749,7 +790,7 @@ bool CharSelect::stepCursor(int dCol, int dRow) {
         for (int s = 1; s < rows; ++s) {
             const int r2 = ((row + dRow * s) % rows + rows) % rows;
             if (cellOk(r2 * 3 + col)) {
-                cur_ = r2 * 3 + col;
+                side.cur = r2 * 3 + col;
                 return true;
             }
         }
@@ -759,7 +800,7 @@ bool CharSelect::stepCursor(int dCol, int dRow) {
             for (int k = 0; k < 3; ++k) {
                 const int c2 = (col + k) % 3;
                 if (cellOk(r2 * 3 + c2)) {
-                    cur_ = r2 * 3 + c2;
+                    side.cur = r2 * 3 + c2;
                     return true;
                 }
             }
@@ -775,188 +816,219 @@ Rect CharSelect::cellRect(int cell) const {
                 static_cast<int>(std::lround(stepX_ * kScale)), static_cast<int>(std::lround(stepY_ * kScale))};
 }
 
-CharSelect::Out CharSelect::update(const Input& inRaw, int nowMs) {
-    Out o;
-    Input forced;   // a loaded team presses "confirm" on its first fighter for the player
-    const Input* inp = &inRaw;
-    if (autoConfirm_) {
-        autoConfirm_ = false;
-        if (ready_ && step_ == Step::Fighter) {
-            forced = inRaw;
-            forced.enter = true;
-            inp = &forced;
-        }
-    }
-    const Input& in = *inp;
+CharSelect::Out CharSelect::update(const Input& in, int nowMs) {
+    Out out;
     if (!ready_) {
-        if (in.back || in.enter || in.released) o.kind = Out::Kind::Back;
-        return o;
+        if (in.back || in.enter || in.released) out.kind = Out::Kind::Back;
+        return out;
     }
     tickClock(nowMs);
-    const bool yEdge = in.gpY && !prevY_;
-    prevY_ = in.gpY;
-    const bool tap = in.released && true;
-    // ---------------------------------------------------------------- 1. SELECT SIZE
-    if (step_ == Step::Size) {
-        if (in.back) {
+    independent_ = twoPlayers_ && in.second.connected;
+    if (atStage_) return updateStage(in, nowMs);
+    out = updateSide(player(), in, nowMs);
+    // Process both sets of input before advancing. Confirming the final fighter cannot
+    // also accept the stage, even when both players press A on the same frame.
+    if (independent_ && out.kind != Out::Kind::Back && out.kind != Out::Kind::Edit) {
+        Input other;
+        other.left = in.second.left;
+        other.right = in.second.right;
+        other.keyUp = in.second.up;
+        other.keyDown = in.second.down;
+        other.enter = in.second.confirm;
+        other.back = in.second.back;
+        other.tab = in.second.palette;
+        if (in.second.voice) other.text = "v";
+        const Out p2 = updateSide(1, other, nowMs);
+        if (out.kind == Out::Kind::None || p2.kind == Out::Kind::Duplicate || p2.kind == Out::Kind::Locked) out = p2;
+    }
+    if (!story_ && side_[0].step == Step::Ready && (!twoPlayers_ || side_[1].step == Step::Ready)) {
+        if (stages_.empty()) out.kind = Out::Kind::Confirm;
+        else {
+            toStage();
+            out.kind = Out::Kind::Step;
+        }
+    }
+    return out;
+}
+
+CharSelect::Out CharSelect::updateStage(const Input& in, int nowMs) {
+    Out out;
+    auto hit = [&](Rect r) { return in.released && r.contains(in.mx, in.my) && r.contains(in.pmx, in.pmy); };
+    const bool p2 = independent_ && in.second.back;
+    if (in.back || p2 || hit({30, 90, 110, 200})) {
+        atStage_ = false;
+        stage_.p.play("StageSelectOutro");
+        bg_.p.play("Stage_Off");
+        fight_.p.stop("Outro");
+        for (int sd = 0; sd < (twoPlayers_ ? 2 : 1); ++sd) side_[sd].portrait.p.stop("Outro");
+        undoPick(p2 ? 1 : player(), nowMs);
+        out.kind = Out::Kind::Step;
+        return out;
+    }
+    const bool left = in.left || in.second.left || hit({150, 300, 74, 56});
+    const bool right = in.right || in.second.right || hit({416, 300, 74, 56});
+    const bool prev = in.keyUp || in.second.up || hit({295, 302, 50, 14});
+    const bool buttons = hit({288, 269, 64, 33});
+    const bool next = in.keyDown || in.second.down || hit({224, 316, 192, 42}) || buttons;
+    if (left || right) {
+        if (moveStage(left ? -1 : 1, false)) out.kind = Out::Kind::Moved;
+    } else if (hasVariants() && (prev || next)) {
+        if (moveStage(prev ? -1 : 1, true)) out.kind = Out::Kind::Moved;
+    } else if (in.enter || in.second.confirm || (!buttons && hit({200, 70, 240, 230}))) {
+        out.kind = Out::Kind::Confirm;
+        out.stage = stageId();
+        out.name = side_[0].team.empty() ? cursorName(0) : side_[0].team.front().name;
+        out.teamSize = side_[0].teamSize;
+        if (!side_[0].team.empty()) out.palette = paletteFor(side_[0].team.front());
+        out.paletteLabel = paletteLabel();
+    }
+    return out;
+}
+
+CharSelect::Out CharSelect::updateSide(int sd, const Input& in, int nowMs) {
+    Out o;
+    Side& s = side_[sd];
+    const bool primary = sd == player();
+    const bool yEdge = primary && in.gpY && !prevY_;
+    if (primary) prevY_ = in.gpY;
+    auto hit = [&](Rect r) { return in.released && r.contains(in.mx, in.my) && r.contains(in.pmx, in.pmy); };
+    const bool cancel = s.step == Step::Size ? hit({sd == 0 ? 70 : 440, 286, 130, 22}) : hit({sd == 0 ? 10 : 385, 334, 245, 25});
+    if (in.back || cancel) {
+        if (primary) {
+            holdMs_ = -1;
+            pendingTeam_.clear();
+        }
+        if (!s.team.empty()) {
+            undoPick(sd, nowMs);
+        } else if (s.step == Step::Fighter && !story_ && !sizeLocked_ && s.size.v) {
+            s.step = Step::Size;
+            s.portrait.p.play("Outro");
+            s.size.p.play("Intro");
+            setSize(s, s.teamSize);
+        } else if (sd == 1) {
+            if (independent_) return o;
+            undoPick(0, nowMs);
+        } else {
             o.kind = Out::Kind::Back;
             return o;
         }
+        o.kind = Out::Kind::Step;
+        return o;
+    }
+    if (s.step == Step::Ready) return o;
+    if (s.step == Step::Size) {
         if (in.left || in.right) {
-            const int n = std::clamp(teamSize_ + (in.right ? 1 : -1), 1, 3);
-            if (n != teamSize_) {
-                setSize(n, true);
+            const int n = std::clamp(s.teamSize + (in.right ? 1 : -1), 1, 3);
+            if (n != s.teamSize) {
+                setSize(s, n);
                 o.kind = Out::Kind::Moved;
             }
-            return o;
-        }
-        if (in.enter) {
-            toFighter();
+        } else if (in.enter) {
+            toFighter(sd);
             o.kind = Out::Kind::Step;
-            return o;
-        }
-        if (tap) {
+        } else if (in.released) {
             for (int n = 1; n <= 3; ++n) {
-                const Rect r = chipRect(0, n);
-                if (!r.contains(in.mx, in.my) || !r.contains(in.pmx, in.pmy)) continue;
-                if (n == teamSize_) {
-                    toFighter();
+                if (!hit(chipRect(sd, n))) continue;
+                if (n == s.teamSize) {
+                    toFighter(sd);
                     o.kind = Out::Kind::Step;
                 } else {
-                    setSize(n, true);
+                    setSize(s, n);
                     o.kind = Out::Kind::Moved;
                 }
-                return o;
-            }
-            const Rect cancel{70, 286, 130, 22};   // "PRESS B TO EXIT" under the panel (logical pixels)
-            if (cancel.contains(in.mx, in.my) && cancel.contains(in.pmx, in.pmy)) o.kind = Out::Kind::Back;
-        }
-        return o;
-    }
-    // ---------------------------------------------------------------- 3. SELECT STAGE
-    if (step_ == Step::Stage) {
-        if (in.back) {
-            toFighter();
-            o.kind = Out::Kind::Step;
-            return o;
-        }
-        int dir = 0;
-        if (in.left || in.keyUp) dir = -1;
-        if (in.right || in.keyDown) dir = 1;
-        if (dir) {
-            moveStage(dir, nowMs);
-            o.kind = Out::Kind::Moved;
-            return o;
-        }
-        auto confirmStage = [&] {
-            o.kind = Out::Kind::Confirm;
-            o.name = nameAt(cur_);
-            o.stage = stageId();
-            o.teamSize = teamSize_;
-            o.palette = palIdx_;
-            o.paletteLabel = paletteLabel();
-        };
-        if (in.enter) {
-            confirmStage();
-            return o;
-        }
-        if (tap) {
-            // logical pixels: the arrows and the name bar run along the bottom, the window above them is the picture,
-            // the left pillar (player 1's pedestal) is "back"
-            const Rect leftArrow{150, 300, 80, 56}, rightArrow{410, 300, 80, 56}, image{200, 70, 240, 220}, rnd{240, 300, 160, 56};
-            const Rect backBtn{30, 90, 110, 200};
-            auto hit = [&](const Rect& r) { return r.contains(in.mx, in.my) && r.contains(in.pmx, in.pmy); };
-            if (hit(backBtn)) {
-                toFighter();
-                o.kind = Out::Kind::Step;
-            } else if (hit(leftArrow)) {
-                moveStage(-1, nowMs);
-                o.kind = Out::Kind::Moved;
-            } else if (hit(rightArrow)) {
-                moveStage(1, nowMs);
-                o.kind = Out::Kind::Moved;
-            } else if (hit(image) || hit(rnd)) {
-                confirmStage();
+                break;
             }
         }
         return o;
     }
-    // ---------------------------------------------------------------- 2. the fighter grid
-    if (in.back) {
-        if (story_ || sizeLocked_ || !(size1_.v && size2_.v)) {
-            o.kind = Out::Kind::Back;
-        } else {
-            toSize();
-            o.kind = Out::Kind::Step;
-        }
-        return o;
-    }
-    int dc = 0, dr = 0;
-    if (in.left) dc = -1;
-    if (in.right) dc = 1;
-    if (in.keyUp) dr = -1;
-    if (in.keyDown) dr = 1;
-    auto moved = [&](int before) {
-        palIdx_ = 0;
-        prev_ = before;
-        moveMs_ = nowMs;
-        p1_.p.play("PortraitIntro");
-        fight_.p.play(pfx() + "F1_NameIntro");
+    auto moved = [&] {
+        s.palIdx = 0;
+        s.moveMs = nowMs;
+        s.spriteHit = {};
+        s.portrait.p.play("PortraitIntro");
+        showName(sd, static_cast<int>(s.team.size()));
         o.kind = Out::Kind::Moved;
     };
+    const int dc = in.right ? 1 : in.left ? -1 : 0, dr = in.keyDown ? 1 : in.keyUp ? -1 : 0;
     if (dc || dr) {
-        const int before = cur_;
-        if (stepCursor(dc, dr)) moved(before);
+        if (stepCursor(s, dc, dr)) moved();
         return o;
     }
     auto confirm = [&] {
-        o.name = nameAt(cur_);
-        if (lockedAt(cur_)) {
+        o.name = nameAt(s.cur);
+        o.teamSize = s.teamSize;
+        o.palette = s.palIdx;
+        if (primary) o.paletteLabel = paletteLabel();
+        if (!cellOk(s.cur) || lockedAt(s.cur)) {
             o.kind = Out::Kind::Locked;
             return;
         }
-        // the confirm sound + the announcer saying the name (the scene's own CharSelectSnd_<name>_1 animation)
-        if (o.name != "random" && !fight_.p.play("CharSelectSnd_" + o.name + "_1")) {
-            if (const Extra* e = extraNamed(o.name)) {
-                const int jp = (jpGet_ ? jpGet_(o.name) : jpVoice_) ? 1 : 0;
-                const auto& files = e->confirm[player_ == 1 ? 1 : 0];
-                const auto& line = files[jp].empty() ? files[1 - jp] : files[jp];
-                if (!line.empty()) sounds_.emplace_back(line, 1.0f);
+        if (!story_ && o.name == "random") {
+            std::vector<std::string> pool;
+            for (int c = 0; c < kCells; ++c) {
+                if (!cellOk(c) || lockedAt(c) || cellRoster(c) == -1) continue;
+                const std::string id = nameAt(c);
+                if (!s.contains(id)) pool.push_back(id);
             }
+            if (pool.empty()) {
+                o.kind = Out::Kind::Duplicate;
+                return;
+            }
+            o.name = pool[static_cast<size_t>(std::rand()) % pool.size()];
         }
-        o.palette = palIdx_;
-        o.paletteLabel = paletteLabel();
-        if (story_ || stages_.empty() || skipStage_) {
-            o.kind = Out::Kind::Confirm;
-            o.teamSize = story_ ? 1 : teamSize_;
+        if (s.contains(o.name)) {
+            o.kind = Out::Kind::Duplicate;
             return;
         }
-        toStage();
+        if (o.name != "random") fight_.p.play("CharSelectSnd_" + o.name + (sd ? "_2" : "_1"));
+        if (story_) {
+            o.kind = Out::Kind::Confirm;
+            return;
+        }
+        if (primary && !pendingTeam_.empty()) {
+            s.team.swap(pendingTeam_);
+            for (Member& m : s.team) m.idleStart = nowMs;
+            for (int slot = 1; slot < s.teamSize; ++slot) showName(sd, slot);
+        } else {
+            s.team.push_back({o.name, palPathOf(o.name, s.palIdx), nameAt(s.cur) == "random" ? nowMs : s.moveMs});
+        }
+        s.spriteHit = {};
         o.kind = Out::Kind::Step;
+        if (static_cast<int>(s.team.size()) == s.teamSize) {
+            s.step = Step::Ready;
+            s.cur = cellNamed(s.team.front().name);
+            s.palIdx = paletteFor(s.team.front());
+        } else {
+            showName(sd, static_cast<int>(s.team.size()));
+        }
     };
+    if (primary && !pendingTeam_.empty()) {
+        confirm();
+        return o;
+    }
     // hold the standing character (or press C): the colour editor
-    if (spriteHit_.w > 0 && !lockedAt(cur_)) {
+    if (primary && s.spriteHit.w > 0 && !lockedAt(s.cur)) {
         if (in.pressed) {
-            holdMs_ = spriteHit_.contains(in.pmx, in.pmy) ? nowMs : -1;
+            holdMs_ = s.spriteHit.contains(in.pmx, in.pmy) ? nowMs : -1;
             holdFired_ = false;
         }
         if (holdMs_ >= 0 && in.down) {
-            const bool still = spriteHit_.contains(in.mx, in.my) && std::abs(in.mx - in.pmx) < 10 && std::abs(in.my - in.pmy) < 10;
+            const bool still = s.spriteHit.contains(in.mx, in.my) && std::abs(in.mx - in.pmx) < 10 && std::abs(in.my - in.pmy) < 10;
             if (!still) {
                 holdMs_ = -1;
             } else if (!holdFired_ && nowMs - holdMs_ >= kHoldMs) {
                 holdFired_ = true;
                 o.kind = Out::Kind::Edit;
-                o.name = nameAt(cur_);
-                o.palette = palIdx_;
+                o.name = nameAt(s.cur);
+                o.palette = s.palIdx;
                 o.paletteLabel = paletteLabel();
                 return o;
             }
         }
         if (in.text == "c" || in.text == "C") {
             o.kind = Out::Kind::Edit;
-            o.name = nameAt(cur_);
-            o.palette = palIdx_;
+            o.name = nameAt(s.cur);
+            o.palette = s.palIdx;
             o.paletteLabel = paletteLabel();
             return o;
         }
@@ -971,39 +1043,28 @@ CharSelect::Out CharSelect::update(const Input& inRaw, int nowMs) {
         confirm();
         return o;
     }
-    if ((in.text == "v" || in.text == "V" || yEdge) && toggleAltVoice()) {   // "Original / Alternate Voice Pack" of the fighters that have one
+    if ((in.text == "v" || in.text == "V" || yEdge) && toggleAltVoice(sd)) {   // "Original / Alternate Voice Pack" of the fighters that have one
         o.kind = Out::Kind::Moved;
         return o;
     }
-    if (in.tab && stepPalette(1)) {
+    if (in.tab && stepPalette(s, 1)) {
         o.kind = Out::Kind::Moved;
         return o;
     }
-    if (tap) {
-        if (spriteHit_.w > 0 && spriteHit_.contains(in.mx, in.my) && spriteHit_.contains(in.pmx, in.pmy) && stepPalette(1)) {
+    if (in.released) {
+        if (s.spriteHit.w > 0 && s.spriteHit.contains(in.mx, in.my) && s.spriteHit.contains(in.pmx, in.pmy) && stepPalette(s, 1)) {
             o.kind = Out::Kind::Moved;
-            return o;
-        }
-        const Rect cancel{10, 324, 210, 34};  // "PRESS B TO CANCEL" under the data bar
-        if (cancel.contains(in.mx, in.my) && cancel.contains(in.pmx, in.pmy)) {
-            if (story_ || sizeLocked_ || !(size1_.v && size2_.v)) {
-                o.kind = Out::Kind::Back;
-            } else {
-                toSize();
-                o.kind = Out::Kind::Step;
-            }
             return o;
         }
         for (int c = 0; c < kCells; ++c) {
             if (!cellOk(c)) continue;
             const Rect r = cellRect(c);
             if (!r.contains(in.mx, in.my) || !r.contains(in.pmx, in.pmy)) continue;
-            if (c == cur_) {
+            if (c == s.cur) {
                 confirm();
             } else {
-                const int before = cur_;
-                cur_ = c;
-                moved(before);
+                s.cur = c;
+                moved();
             }
             break;
         }
@@ -1018,10 +1079,8 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
     }
     gfx.setViewport(0, 0, kScale);
     gfx.setJapanese(lang == "jp");
-    if (stagesDirty_) buildStages(gfx);   // mods/stages changed since the scene was loaded
-    if (extraDirty_) buildExtras(gfx);    // the pictures of the mod fighters (their cells show nothing until then)
-    const std::string cname = nameAt(cur_);
-    const bool random = cname == "random", locked = lockedAt(cur_);
+    if (extraDirty_) buildExtras(gfx);
+    const int sides = twoPlayers_ ? 2 : 1;
     const std::string pre = (lang == "en" || lang.empty()) ? "" : lang + ".";
 
     auto localised = [&](const std::string& base) {
@@ -1076,41 +1135,54 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
     });
 
     // ---- 2. pedestals, filmstrip, icon grid, selector, header
-    const std::string pedestal = random ? "Textures/charselect/charselect_pedestal_name_unknown01.png"
-                                        : charTex("charselect_pedestal_name_", cname);
-    const GbsPose* frameOver = nullptr;   // the strip fades out in the stage step; the icons (drawn here) follow its alpha
-    if (fight_.v) {
-        if (const GbsNode* fo = fight_.v->find("Main Filmstrip Frame (Over Icons)")) frameOver = fight_.p.pose(fo->id);
+    // Locked-in slots keep their own id and colour. Only the next unfilled slot
+    // previews a fighter, so the cursor never replaces a previously chosen member.
+    struct Place { std::string name, pal; bool preview = false; };
+    Place places[2][3];
+    bool picking[2]{};
+    for (int sd = 0; sd < sides; ++sd) {
+        Side& s = side_[sd];
+        s.spriteHit = {};
+        picking[sd] = !atStage_ && s.step == Step::Fighter && (sd == 0 || independent_ || player() == 1);
+        for (size_t k = 0; k < s.team.size(); ++k) places[sd][k] = {s.team[k].name, s.team[k].pal, false};
+        if (picking[sd] && !s.contains(cursorName(sd)) && s.team.size() < 3) {
+            const std::string name = cursorName(sd);
+            places[sd][s.team.size()] = {name, palPathOf(name, s.palIdx), true};
+        }
     }
-    const float stripAlpha = frameOver ? frameOver->alpha() : 1.0f;
+    const GbsNode* frame = fight_.v->find("Main Filmstrip Frame (Over Icons)");
+    const GbsPose* framePose = frame ? fight_.p.pose(frame->id) : nullptr;
+    const float stripAlpha = framePose ? framePose->alpha() : 1.0f;
     drawLayer(fight_, [&](const GbsNode& n, NodeState& st) {
         const std::string& nm = n.name;
-        if (nm == pfx() + "F1_Name") {
-            st.texName = pedestal;
-        } else if (nm == pfx() + "F1_AltVoice") {   // the pedestal's label of the voice pack, only for the fighters that have an alternate one
-            const bool has = !random && !locked && step_ == Step::Fighter && altGet_ && charvoice::hasAlt(cname);
-            st.hide = !has;
-            if (has) {
-                st.hasText = true;
-                st.text = packLabel(altGet_(cname) ? loc.trOr("AltVOSelection", "{u}Alternate Voice Pack {d}") : loc.trOr("BaseVOSelection", "{u}Original Voice Pack {d}"));
-                fit(n, st);   // the colour is the label's own
+        if (nm.size() >= 8 && nm[0] == 'P' && (nm[1] == '1' || nm[1] == '2') && nm.compare(2, 2, "_F") == 0 &&
+            nm[4] >= '1' && nm[4] <= '3' && nm[5] == '_') {
+            const int sd = nm[1] - '1', slot = nm[4] - '1';
+            const Place& p = places[sd][slot];
+            if (nm.compare(6, std::string::npos, "Name") == 0) {
+                st.hide = true;  // draw above all pillars so the rear names stay visible
+            } else if (nm.compare(6, std::string::npos, "AltVoice") == 0) {
+                st.hide = !p.preview || lockedAt(side_[sd].cur) || !altGet_ || !charvoice::hasAlt(p.name) || side_[sd].teamSize > 1;
+                if (!st.hide) {
+                    st.hasText = true;
+                    st.text = packLabel(altGet_(p.name) ? loc.trOr("AltVOSelection", "{u}Alternate Voice Pack {d}") : loc.trOr("BaseVOSelection", "{u}Original Voice Pack {d}"));
+                    fit(n, st);
+                }
             }
-        } else if (nm.find("_AltVoice") != std::string::npos) {
+        } else if (nm == "TopRowFirstSelect" || nm == "TopRowSecondSelect" || nm == "BottomRowFirstSelect") {
             st.hide = true;
-        } else if (player_ == 1 && nm == "P1_F1_Name") {   // player 1's pick stays on its pedestal while player 2 chooses
-            st.texName = charTex("charselect_pedestal_name_", firstPick_);
-        } else if (nm == "P1_F2_Name" || nm == "P1_F3_Name" || (nm.size() > 4 && nm.rfind("P2_F", 0) == 0 && nm.find("_Name") != std::string::npos)) {
-            st.hide = true;
-        } else if (nm == "TopRowFirstSelect" || nm == "TopRowSecondSelect" || nm == "BottomRowFirstSelect" || nm == "P2Selector") {
-            st.hide = true;
-        } else if (nm == "P1Selector") {
-            const int col = cur_ % 3, row = cur_ / 3;
+        } else if (nm == "P1Selector" || nm == "P2Selector") {
+            const int sd = nm == "P1Selector" ? 0 : 1;
+            st.hide = !picking[sd];
+            if (st.hide) return;
+            const int cell = side_[sd].cur;
+            const bool same = picking[1 - sd] && side_[1 - sd].cur == cell;
             const GbsPose* ps = fight_.p.pose(n.id);
-            const float bx = selRestX_ + (ps ? ps->x - n.x : 0.0f), by = selRestY_ + (ps ? ps->y - n.y : 0.0f);
-            st.dx = (selX_ + stepX_ * col) - bx;
-            st.dy = (selY_ + stepY_ * row) - by;
-            st.alpha = 0.72f + 0.28f * std::sin(t * 6.0f);
-            if (step_ == Step::Size) st.hide = true;   // nobody is picking yet
+            const float bx = selRestX_[sd] + (ps ? ps->x - n.x : 0), by = selRestY_[sd] + (ps ? ps->y - n.y : 0);
+            const float offset = same ? (sd == 0 ? -4.0f : 4.0f) : 0;
+            st.dx = selX_ + stepX_ * (cell % 3) - bx + offset;
+            st.dy = selY_ + stepY_ * (cell / 3) - by + offset;
+            st.alpha = 0.84f + 0.16f * std::sin(t * 6.0f);
         } else if (nm == "Character Select Header") {
             st.texName = localised("Textures/charselect/charselect_winged_frame01.png");
         } else if (nm == "Character Select Icons (Glow Off)") {
@@ -1118,10 +1190,9 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
             for (int c = 0; c < kCells; ++c) {
                 if (!cellOk(c)) continue;
                 const std::string id = nameAt(c);
-                const bool sel = c == cur_ && step_ == Step::Fighter, lk = lockedAt(c);
-                std::string tex;
-                if (id == "random") tex = localised(std::string("Textures/charselect/charselect_select_icons_random0") + (sel ? "2" : "1") + ".png");
-                else tex = charTex("charselect_select_icons_", id, lk ? "03" : (sel ? "02" : "01"));
+                const bool sel = (picking[0] && c == side_[0].cur) || (picking[1] && c == side_[1].cur);
+                std::string tex = charTex("charselect_select_icons_", id, lockedAt(c) ? "03" : (sel ? "02" : "01"));
+                if (id == "random") tex = localised(tex);
                 if (SDL_Texture* tx = gfx.texture(tex)) {
                     const float x = gridX_ + stepX_ * (c % 3), y = gridY_ + stepY_ * (c / 3);
                     gfx.drawTexture(tx, x, y, cellW_, cellH_, 0, 0, 0, false, false, Col{255, 255, 255, 255}, stripAlpha);
@@ -1130,40 +1201,55 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
         }
     });
 
-    // ---- 2b. the character standing on player 1's pedestal (character_select_<name>.spr.msb, idle loop)
-    if (fight_.v && !random && !locked && step_ != Step::Size) {
-        if (const GbsNode* pil = fight_.v->find(pfx() + "L1_PillarGrp")) {
+    // Back pillars first. The placement anchors and the pillars move with the intro.
+    for (int sd = 0; sd < sides; ++sd) {
+        Side& s = side_[sd];
+        const bool flip = sd == 1;
+        const std::string prefix = flip ? "P2_" : "P1_";
+        for (int k = 2; k >= 0; --k) {
+            const Place& p = places[sd][k];
+            if (p.name.empty()) continue;
+            const std::string num = std::to_string(k + 1);
+            const GbsNode* pil = fight_.v->find(prefix + "L" + num + "_PillarGrp");
+            if (!pil) continue;
             const GbsPose* pp = fight_.p.pose(pil->id);
-            const float px = pp ? pp->x : pil->x, py = pp ? pp->y : pil->y;
-            spriteHit_ = Rect{0, 0, 0, 0};
-            const bool flip = player_ == 1;                       // player 2 faces left
-            const float hx = flip ? px + 42.0f : px + 58.0f;      // the pedestal is 100 wide: mirror the hot spot
-            if (flip && !firstPick_.empty()) {                    // player 1's pick, standing still on the left pedestal
-                if (const GbsNode* p1pil = fight_.v->find("P1_L1_PillarGrp")) {
-                    const GbsPose* p1pp = fight_.p.pose(p1pil->id);
-                    const float fx = (p1pp ? p1pp->x : p1pil->x) + 58.0f, fy = (p1pp ? p1pp->y : p1pil->y) + 23.0f;
-                    if (extraNamed(firstPick_)) drawExtra(gfx, firstPick_, firstPal_, fx, fy, false, 1.0f, nullptr);
-                    else if (const CharSprite* fs = sprites_.get(gfx, firstPick_, firstPal_))
-                        CharSprites::draw(gfx, *fs, nowMs - enterMs_, fx, fy, false, 1.0f);
-                }
+            const GbsNode* anchor = fight_.v->find(prefix + "F" + num + "_Placement");
+            const GbsPose* at = anchor ? fight_.p.pose(anchor->id) : nullptr;
+            const float hx = (pp ? pp->x : pil->x) + (at && at->x >= 0 && at->x < 100 ? at->x : 50.0f);
+            const float hy = (pp ? pp->y : pil->y) + (k == 0 ? 23.0f : 10.0f);
+            const float scale = s.teamSize == 1 ? 1.0f : k == 0 ? 0.85f : 0.70f;
+            const int age = nowMs - (p.preview ? s.moveMs : s.team[k].idleStart);
+            const float alpha = p.preview ? clamp01(age / 140.0f) : 1.0f;
+            const std::string plate = charTex("charselect_pedestal_name_", p.name == "random" ? "unknown" : p.name);
+            if (SDL_Texture* tx = gfx.texture(plate)) {
+                const float w = s.teamSize == 1 ? 300 : k == 0 ? 214 : 176;
+                const float y = hy + (s.teamSize == 1 ? -1 : k == 0 ? 26 : 8);
+                gfx.drawTexture(tx, hx - w / 2, y, w, w * 0.264f, 0, 0, 0, false, false, Col{255,255,255,255}, alpha);
             }
-            if (extraNamed(cname)) {
-                Rect hit{0, 0, 0, 0};
-                if (drawExtra(gfx, cname, palPath(), hx, py + 23.0f, flip, clamp01(static_cast<float>(nowMs - moveMs_) / 140.0f), &hit)) spriteHit_ = hit;
-            } else if (const CharSprite* cs = sprites_.get(gfx, cname, palPath())) {
-                const int since = nowMs - moveMs_;
-                CharSprites::draw(gfx, *cs, since, hx, py + 23.0f, flip, clamp01(static_cast<float>(since) / 140.0f) * 1.0f);
-                if (!cs->idle.empty()) {
+            if (p.name == "random" || (p.preview && lockedAt(s.cur))) continue;
+            Rect* hit = p.preview ? &s.spriteHit : nullptr;
+            if (extraNamed(p.name)) {
+                drawExtra(gfx, p.name, p.pal, hx, hy, flip, alpha, hit, kStandHeight * scale);
+            } else if (const CharSprite* cs = sprites_.get(gfx, p.name, p.pal)) {
+                CharSprites::draw(gfx, *cs, age, hx, hy, flip, alpha, scale);
+                if (hit && !cs->idle.empty()) {
                     const CharSpriteFrame& f = cs->idle[0];
-                    const float w = f.w * CharSprites::kScale, h = f.h * CharSprites::kScale;
-                    spriteHit_ = Rect{static_cast<int>((hx - f.hotX * CharSprites::kScale) * kScale), static_cast<int>((py + 23.0f - f.hotY * CharSprites::kScale) * kScale),
-                                      static_cast<int>(w * kScale), static_cast<int>(h * kScale)};
+                    const float ratio = CharSprites::kScale * scale;
+                    *hit = Rect{static_cast<int>((hx - (flip ? f.w - f.hotX : f.hotX) * ratio) * kScale),
+                                static_cast<int>((hy - f.hotY * ratio) * kScale), static_cast<int>(f.w * ratio * kScale), static_cast<int>(f.h * ratio * kScale)};
                 }
+            } else if (SDL_Texture* icon = gfx.texture(charTex("charselect_select_icons_", p.name))) {
+                // The user's UI may have portraits without character_select_*.spr.msb.
+                const float w = 96 * scale;
+                gfx.fillRect(hx - w/2 - 3, hy - w - 3, w + 6, w + 6, Col{166,125,85,static_cast<uint8_t>(255 * alpha)});
+                gfx.fillRect(hx - w/2 - 2, hy - w - 2, w + 4, w + 4, Col{23,14,9,static_cast<uint8_t>(255 * alpha)});
+                gfx.drawTexture(icon, hx - w / 2, hy - w, w, w, 0, 0, 0, false, false, Col{255,255,255,255}, alpha);
+                if (hit) *hit = {int((hx - w / 2) * kScale), int((hy - w) * kScale), int(w * kScale), int(w * kScale)};
             }
         }
     }
 
-    // ---- 3. SELECT SIZE panels (both players; the second one mirrors the first until a real second player exists)
+    // ---- 3. SELECT SIZE panels. A waiting P2 keeps its own size while P1 picks.
     if (!story_) {
         const std::string sizeKey[3] = {"One Super-Powerful Character", "Two Medium-Powered Characters", "Three Regular-Powered Characters"};
         auto sizePanel = [&](Layer& l, int player) {
@@ -1193,28 +1279,35 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
                     fit(n, st);
                 } else if (nm == "Team Select Size Body Text") {
                     st.hasText = true;
-                    st.text = loc.trOr(sizeKey[std::clamp(teamSize_, 1, 3) - 1], sizeKey[std::clamp(teamSize_, 1, 3) - 1]);
+                    st.text = loc.trOr(sizeKey[side_[player].teamSize - 1], sizeKey[side_[player].teamSize - 1]);
                     centreOn(n, st, "Frame");
                     fit(n, st);
                 } else if (nm == "ButtonConfig") {
-                    st.hasText = player == 0;
-                    st.hide = player != 0;
+                    st.hasText = true;
+                    st.hide = player != this->player() && !independent_;
                     st.text = upper(plainTokens(loc.trOr("ExitMessage", "Press {selg} to exit")));
                     centreOn(n, st, "Frame");
                     fit(n, st);
                 }
             });
         };
-        sizePanel(size1_, 0);
-        sizePanel(size2_, 1);
+        for (int sd = 0; sd < sides; ++sd) {
+            Side& s = side_[sd];
+            if (!atStage_ && (s.step == Step::Size || s.size.p.running("Outro"))) sizePanel(s.size, sd);
+        }
     }
 
-    // ---- 4. player 1: portrait, name plate, data bar (the fighter step)
-    const std::string title = random ? std::string("Textures/charselect/charselect_portrait_name_unknown01.png")
+    // ---- 4. Each player's own portrait, size and locked-in team tokens.
+    for (int sd = 0; sd < sides; ++sd) {
+        Side& s = side_[sd];
+        if (atStage_ || s.step == Step::Size) continue;
+        if (s.step == Step::Fighter && !picking[sd]) continue;
+        const std::string cname = cursorName(sd);
+        const bool random = cname == "random", locked = lockedAt(s.cur);
+        const std::string title = random ? std::string("Textures/charselect/charselect_portrait_name_unknown01.png")
                                      : charTex("charselect_portrait_name_", cname);
-    const std::string lockedText = upper(loc.trOr("Locked!", "Locked!"));
-    if (step_ == Step::Fighter || p1_.p.running("Outro") || p1_.p.running("Intro")) {
-        drawLayer(p1_, [&](const GbsNode& n, NodeState& st) {
+        const std::string lockedText = upper(loc.trOr("Locked!", "Locked!"));
+        drawLayer(s.portrait, [&](const GbsNode& n, NodeState& st) {
             const std::string& nm = n.name;
             if (nm == "Portrait") {
                 if (random) st.hide = true;
@@ -1232,21 +1325,34 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
                 fit(n, st);
             } else if (nm == "Player Number") {
                 st.hasText = true;
-                st.text = upper(loc.trOr("PLAYER", "PLAYER"));
-                fit(n, st);
+                st.text = upper(loc.trOr("PLAYER", "PLAYER")) + " " + std::to_string(sd + 1);
+                st.forceBox = true;
+                st.forceX = sd == 0 ? 348 : 831;
+                st.forceY = 623;
+                st.forceW = 102;
+                st.forceH = 43;
+                st.alignOverride = 1;
+                st.fitOverride = kFitScaleDown;
             } else if (nm == "Player Number Text") {
-                st.hasText = true;
-                st.text = player_ == 1 ? "2" : "1";
-            } else if (nm == "F1_Token") {
-                st.texName = (random || locked) ? "Textures/charselect/data_charcoin_unknown_glow01.png"
-                                                : charTex("data_charcoin_", cname, "_glow01");
+                st.hide = true;
+            } else if (nm == "NumFightersToken") {
+                st.texName = "Textures/charselect/charselect_data_frame_teamnumber_0" + std::to_string(s.teamSize) + ".png";
+            } else if (nm == "F1_Token" || nm == "F2_Token" || nm == "F3_Token") {
+                const int k = nm[1] - '1';
+                const Place& p = places[sd][k];
+                if (k < s.teamSize) {
+                    const std::string id = p.name.empty() || (p.preview && locked) ? "unknown" : p.name;
+                    if (k == static_cast<int>(s.team.size()) || extraNamed(id))
+                        st.texName = charTex("data_charcoin_", id, "_glow01");
+                    else st.texName = charTex("charselect_data_charcoin_", id == "squigly" ? "squiggley" : id);
+                }
             }
         });
     }
 
     // ---- 5. SELECT STAGE
-    if (stage_.v && !stages_.empty() && (step_ == Step::Stage || stage_.p.running("StageSelectOutro"))) {
-        const StageInfo& si = stages_[static_cast<size_t>(std::clamp(stageIdx_, 0, static_cast<int>(stages_.size()) - 1))];
+    if (stage_.v && !stages_.empty() && (atStage_ || stage_.p.running("StageSelectOutro"))) {
+        const StageInfo& si = stages_[stageIdx_];
         auto centreOn = [&](const GbsNode& n, NodeState& st, const char* ref) {
             float rx, ry, rw, rh, lx, ly, lw, lh;
             if (!findAbs(stage_.v->nodes, ref, 0, 0, rx, ry, rw, rh) || !findAbs(stage_.v->nodes, n.name, 0, 0, lx, ly, lw, lh)) return;
@@ -1277,26 +1383,33 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
                 st.text = upper(loc.trOr("STAGE SELECT", "SELECT STAGE"));
                 centreOn(n, st, "Header");
                 fit(n, st);
-            } else if (nm == "Buttons_GRP" || nm == "Glows") {
-                st.hide = true;   // the six LP/MP/HP/LK/MK/HK buttons of the PC screen: dropped on purpose, the arrows next to the name bar are what picks a stage here
+            } else if (nm == "Buttons_GRP" || nm == "Glows" || nm == "Arrow Up Stage Select" || nm == "Arrow Down Stage Select") {
+                st.hide = !atStage_ || !hasVariants();
+                if (nm == "Glows") st.dy = -10;
+                if (nm == "Buttons_GRP") st.dy = 10;
+            } else if (nm == "LP_Button_Off") {
+                st.dy = 9;
             } else if (nm == "Song Name" || nm == "Demo_Grp" || nm == "Demo_Txt" ||
-                       nm == "Reserve_Label_P1" || nm == "Reserve_Label_P2" || nm == "Arrow Up Stage Select" ||
-                       nm == "Arrow Down Stage Select" || nm.rfind("TXT_HELPER", 0) == 0) {
+                       nm == "Reserve_Label_P1" || nm == "Reserve_Label_P2" || nm.rfind("TXT_HELPER", 0) == 0) {
                 st.hide = true;
             }
         });
     }
 
-    // ---- 6. "PRESS B TO CANCEL" under the data bar (the fighter step)
-    if (step_ == Step::Fighter) {
+    // ---- 6. Cancel and colour hints on the active side.
+    const int active = player();
+    Side& current = side_[active];
+    const std::string cname = cursorName();
+    const bool random = cname == "random", locked = cursorLocked();
+    if (step() == Step::Fighter) {
         std::string msg = upper(plainTokens(loc.trOr("CancelMessage", "Press {selg} to cancel")));
         const GbsFont* f = gfx.fontNamed("Subheader w Wings");   // the slim art deco face of the original's cancel line
         if (f) {
-            const char* dfName = player_ == 1 ? "Player Data Frame Right" : "Player Data Frame Left";
-            const GbsNode* df = p1_.v ? p1_.v->find(dfName) : nullptr;
-            const GbsPose* pose = df ? p1_.p.pose(df->id) : nullptr;
+            const char* dfName = active == 1 ? "Player Data Frame Right" : "Player Data Frame Left";
+            const GbsNode* df = current.portrait.v ? current.portrait.v->find(dfName) : nullptr;
+            const GbsPose* pose = df ? current.portrait.p.pose(df->id) : nullptr;
             const float slideX = (pose && df) ? (pose->x - df->x) : 0.0f;
-            const float bx = (player_ == 1 ? 770.0f : 26.0f) + slideX, by = 668.0f, bw = 480.0f, bh = 34.0f, sc = 1.08f;
+            const float bx = (active == 1 ? 770.0f : 26.0f) + slideX, by = 668.0f, bw = 480.0f, bh = 34.0f, sc = 1.08f;
             const Col dark{12, 6, 4, 255};
             const int off[4][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}};
             for (auto& o : off) gfx.drawLabelText(*f, msg, bx + o[0], by + o[1], bw, bh, 1, true, dark, sc, 0.9f);
@@ -1305,29 +1418,29 @@ void CharSelect::draw(GameUi& gfx, const Localization& loc, const std::string& l
     }
 
     // ---- 6b. the colour of the character on the pedestal ("COLOR 3 / 31" + the file name of a mods/pal palette) when there is a choice
-    if (step_ == Step::Fighter && !random && !locked) {
+    if (step() == Step::Fighter && !random && !locked) {
         const auto pit = pals_.find(cname);
         const bool many = pit != pals_.end() && pit->second.size() > 1;
         const std::string label = paletteLabel();
         const std::string file = label.rfind("mod:", 0) == 0 ? upper(label.substr(4)) : label.rfind("fav:", 0) == 0 ? "* " + upper(label.substr(4)) : std::string();
         if (const GbsFont* f = gfx.fontNamed("Subheader w Wings")) {
-            const float bx = player_ == 1 ? 810.0f : 20.0f, bw = 450.0f, bh = 30.0f;
+            const float bx = active == 1 ? 810.0f : 20.0f, bw = 450.0f, bh = 30.0f;
             const Col dark{12, 6, 4, 255};
             const int off[4][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}};
             // a mod's fighter is drawn taller than the game's sprites: the labels move up out of its way
-            const float lift = extraNamed(cname) ? -72.0f : 0.0f;
+            const float lift = -72.0f;
             auto line = [&](const std::string& t, float by, float sc, Col col) {
                 by += lift;
                 for (auto& o : off) gfx.drawLabelText(*f, t, bx + o[0], by + o[1], bw, bh, 1, true, dark, sc, 0.9f);
                 gfx.drawLabelText(*f, t, bx, by, bw, bh, 1, true, col, sc, 1.0f);
             };
             if (many) {
-                const std::string msg = "COLOR " + std::to_string(palIdx_ + 1) + " / " + std::to_string(pit->second.size());
+                const std::string msg = "COLOR " + std::to_string(current.palIdx + 1) + " / " + std::to_string(pit->second.size());
                 line(msg, 82.0f, 0.85f, Col{255, 214, 120, 255});                       // in the dark above the pedestals
                 if (!file.empty()) line(file, 112.0f, 0.55f, Col{235, 225, 210, 255});   // mods/pal file name or the favourite's name
             }
             // how to reach the colour editor
-            if (spriteHit_.w > 0) line(zloc::tr("HOLD THE CHARACTER: YOUR COLOUR", "MANTEN PULSADO EL PERSONAJE: TU COLOR"), many ? (file.empty() ? 112.0f : 136.0f) : 82.0f, 0.42f,
+            if (current.spriteHit.w > 0) line(zloc::tr("HOLD THE CHARACTER: YOUR COLOUR", "MANTEN PULSADO EL PERSONAJE: TU COLOR"), many ? (file.empty() ? 112.0f : 136.0f) : 82.0f, 0.42f,
                                        Col{200, 190, 176, 255});
         }
     }

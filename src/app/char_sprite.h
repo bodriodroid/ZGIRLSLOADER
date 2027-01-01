@@ -39,7 +39,7 @@ public:
     void clear();   // drops everything (textures are destroyed while the renderer is alive)
 
     // Draws the idle animation `ms` after it started, hot spot on canvas (x, y).  `flip` mirrors it (player 2 faces left).
-    static void draw(GameUi& gfx, const CharSprite& s, int ms, float x, float y, bool flip, float alpha);
+    static void draw(GameUi& gfx, const CharSprite& s, int ms, float x, float y, bool flip, float alpha, float scale = 1.0f);
 
 private:
     struct Slot {

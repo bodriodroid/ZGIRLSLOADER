@@ -16,7 +16,7 @@ namespace zengine {
 namespace menu {
 
 namespace {
-constexpr size_t kKeep = 5;   // characters kept composed
+constexpr size_t kKeep = 6;   // characters kept composed
 
 // The atlas is not a picture: every 16-bit texel is (tone 5 bits | palette row 6 bits | line alpha 5 bits) = R5 G6 B5, to be looked up in the
 // character's palette (same rows and tones as the fight sprites).  Row 0 is the black outline layer.  `texels` RGBA8 texels (as the .dds decodes
@@ -325,13 +325,13 @@ int CharSpriteEdit::regionAt(int x, int y) const {
     return 0;
 }
 
-void CharSprites::draw(GameUi& gfx, const CharSprite& s, int ms, float x, float y, bool flip, float alpha) {
+void CharSprites::draw(GameUi& gfx, const CharSprite& s, int ms, float x, float y, bool flip, float alpha, float scale) {
     if (s.idle.empty() || alpha <= 0.0f) return;
     const size_t k = static_cast<size_t>(std::max(0, ms) / kFrameMs) % s.idle.size();
     const CharSpriteFrame& f = s.idle[k];
-    const float w = f.w * kScale, h = f.h * kScale;
-    const float left = flip ? x - (w - f.hotX * kScale) : x - f.hotX * kScale;
-    gfx.drawTexture(f.tex, left, y - f.hotY * kScale, w, h, 0, 0, 0, flip, false, Col{255, 255, 255, 255}, alpha);
+    const float w = f.w * kScale * scale, h = f.h * kScale * scale;
+    const float left = flip ? x - (w - f.hotX * kScale * scale) : x - f.hotX * kScale * scale;
+    gfx.drawTexture(f.tex, left, y - f.hotY * kScale * scale, w, h, 0, 0, 0, flip, false, Col{255, 255, 255, 255}, alpha);
 }
 
 }  // namespace menu

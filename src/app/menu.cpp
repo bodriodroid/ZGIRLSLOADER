@@ -968,22 +968,11 @@ void MenuScreen::finishColourEdit(const ColourEditor::Result& r) {
     say(r.kind == K::Saved ? (zloc::tr("Colour saved: ", "Color guardado: ")) + r.fav.name : std::string(zloc::tr("Colour deleted.", "Color borrado.")));
 }
 
-void MenuScreen::resetTeams() {
-    for (int i = 0; i < 2; ++i) {
-        team_[i].clear();
-        teamPal_[i].clear();
-        teamWant_[i] = 1;
-        entLoad_[i].clear();
-    }
-    partnerPass_ = false;
-    entPrompt_ = 0;
-}
-
 // ---------------------------------------------------------------------------------------- saved teams ("Entourage")
 
 // where the touch targets are drawn (logical pixels, the same space as the selector's own hit tests)
-Rect MenuScreen::entChipRect() { return Rect{398, 326, 234, 26}; }
-Rect MenuScreen::voiceChipRect() { return Rect{398, 296, 234, 26}; }
+Rect MenuScreen::entChipRect() { return Rect{258, 343, 60, 15}; }
+Rect MenuScreen::voiceChipRect() { return Rect{322, 343, 60, 15}; }
 Rect MenuScreen::entMacroRect(int macro) { return macro == 1 ? Rect{212, 296, 100, 26} : Rect{328, 296, 100, 26}; }
 
 namespace {
@@ -1031,9 +1020,9 @@ bool MenuScreen::entourageInput(const Input& in) {
 }
 
 void MenuScreen::entourageLoad(int macro) {
-    const int sd = pickingP2_ ? 1 : 0;
+    const int sd = charSel_.player();
     char buf[200];
-    if (partnerPass_) {   // a team replaces the picks from the start: it can only be loaded on a player's first pick
+    if (!charSel_.team(sd).empty()) {   // a team replaces the picks from the start: it can only be loaded on a player's first pick
         entourageNote(zloc::tr("A saved team loads on the first pick of a player.", "Un equipo guardado se carga en la primera elección del jugador."));
         sfx(sfxNope_);
         return;
@@ -1048,25 +1037,23 @@ void MenuScreen::entourageLoad(int macro) {
         return;
     }
     std::vector<savedteams::Member> team;
-    std::vector<LoadedMember> mem;
+    CharSelect::Team mem;
     bool ok = savedteams::parse(text, team) && static_cast<int>(team.size()) == size;
-    int firstPal = 0;
     if (ok) {
         for (size_t i = 0; i < team.size() && ok; ++i) {
             ok = charSel_.canPick(team[i].name);   // a mod that was removed, a locked fighter
-            LoadedMember m;
+            CharSelect::Member m;
             m.name = team[i].name;
             const auto it = palChoices_.find(m.name);
             if (it != palChoices_.end())
                 for (size_t k = 0; k < it->second.size(); ++k)
                     if (it->second[k].label == team[i].label) {
                         m.pal = it->second[k].path;
-                        if (i == 0) firstPal = static_cast<int>(k);
                     }
             mem.push_back(std::move(m));
         }
     }
-    if (!ok) {
+    if (!ok || !charSel_.loadTeam(std::move(mem))) {
         std::snprintf(buf, sizeof buf, zloc::tr("Load failed; the team in Macro %d cannot be used.", "No se pudo cargar; el equipo de Macro %d no se puede usar."), macro);
         std::printf("[entourage] load failed; string in slot %d is invalid: %s\n", slot, text.c_str());
         entourageNote(buf);
@@ -1074,29 +1061,26 @@ void MenuScreen::entourageLoad(int macro) {
         return;
     }
     std::printf("[entourage] loaded slot %d (Macro %d, team of %d): %s\n", slot, macro, size, text.c_str());
-    entLoad_[sd] = std::move(mem);
     entPrompt_ = 0;
-    charSel_.pickName(entLoad_[sd][0].name);
-    charSel_.setPaletteIndex(firstPal);
-    charSel_.autoConfirm();   // the stage step (player 1) or the end of the pick (player 2) follows
     sfx(sfxEnter_);
     std::snprintf(buf, sizeof buf, zloc::tr("Team loaded from Macro %d.", "Equipo cargado de Macro %d."), macro);
     entourageNote(buf);
 }
 
 void MenuScreen::entourageSave(int macro) {
-    const int sd = pickingP2_ ? 1 : 0;
+    const int sd = charSel_.player();
     char buf[200];
-    const int size = partnerPass_ ? teamWant_[sd] : charSel_.teamSize();
+    const int size = charSel_.teamSize();
+    const auto& picks = charSel_.team(sd);
     const std::string cname = charSel_.cursorName();
-    const bool dupe = std::find(team_[sd].begin(), team_[sd].end(), cname) != team_[sd].end();
-    if (static_cast<int>(team_[sd].size()) + 1 != size || cname.empty() || cname == "random" || charSel_.cursorLocked() || dupe) {
+    const bool dupe = std::any_of(picks.begin(), picks.end(), [&](const CharSelect::Member& m) { return m.name == cname; });
+    if (static_cast<int>(picks.size()) + 1 != size || cname.empty() || cname == "random" || charSel_.cursorLocked() || dupe) {
         entourageNote(zloc::tr("Move onto the last fighter of the team, then save.", "Ponte sobre el último luchador del equipo y guarda."));
         sfx(sfxNope_);
         return;
     }
     std::vector<savedteams::Member> team;
-    for (size_t i = 0; i < team_[sd].size(); ++i) team.push_back({team_[sd][i], labelOfPath(team_[sd][i], teamPal_[sd][i])});
+    for (const auto& m : picks) team.push_back({m.name, labelOfPath(m.name, m.pal)});
     team.push_back({cname, charSel_.paletteLabel()});
     const std::string text = savedteams::format(sd, team);
     if (text.empty() || !savedteams::store(savedteams::slotFor(size, macro), text)) {
@@ -1112,7 +1096,6 @@ void MenuScreen::entourageSave(int macro) {
 }
 
 void MenuScreen::reselectStage(const std::string& stage) {
-    reselectFighters();
     stageOnly_ = true;
     stageStart_ = stage;
     requestCharSelect(false, 2, 0, lastPoint_);
@@ -1120,10 +1103,7 @@ void MenuScreen::reselectStage(const std::string& stage) {
 
 void MenuScreen::reselectFighters() {
     stageOnly_ = false;
-    pickingP2_ = false;
-    partnerPass_ = false;
     twoPicks_ = fightMode_ != play::Mode::Arcade && fightMode_ != play::Mode::Survival;
-    resetTeams();
     requestCharSelect(false, 0);   // the menu's art may not be loaded yet (a match started straight from the command line)
 }
 
@@ -1138,11 +1118,9 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
     charSel_.setJapaneseHook([this](const std::string& who) {   // the Japanese confirm line, when chosen and recorded
         return japaneseVoice(charvoice::settingKey(who)) && gd_ && gd_->vfs().exists(charvoice::confirmWav(who, 0, false, true));
     });
-    charSel_.setTeamSizeLocked(story || partnerPass_ || !kFightEnabled);   // the size step belongs to a player's first pass only
-    charSel_.setPlayer(pickingP2_ ? 1 : 0);
-    charSel_.setSkipStage(pickingP2_ || partnerPass_);   // player 2's pass and the extra fighters only pick the fighter: the stage was chosen in player 1's
-    if (pickingP2_) charSel_.setFirstPick(pick1_, pickPal1_);
-    else charSel_.setFirstPick("", "");
+    selectBack_ = false;
+    entPrompt_ = entMsgMs_ = 0;
+    charSel_.setTeamSizeLocked(story || !kFightEnabled);
     if (gd_) {   // who starts locked (ProgressionInit.txt "StoryDouble = L"), minus what the player already opened
         std::string prog;
         std::set<std::string> locked;
@@ -1161,26 +1139,20 @@ bool MenuScreen::showCharSelect(bool story, int firstStep) {
             }
         charSel_.setCustomFighters(std::move(cf));
     }
-    if (gd_) {   // stages dropped into mods/stages
-        std::vector<CharSelect::CustomStage> cst;
-        for (const modsdir::StageMod& s : gd_->customStages()) cst.push_back({s.id, s.name});
-        charSel_.setCustomStages(std::move(cst));
-    }
     if (gd_) {   // the colours of every roster character: the game's own <name>_Np.dds, the custom ones from mods/pal ("mod:<file>"), then the player's favourites ("fav:<name>")
         std::map<std::string, std::vector<CharSelect::PaletteChoice>> pm = buildPaletteChoices();
         palChoices_ = pm;
         charSel_.setPalettes(std::move(pm));
     }
-    charSel_.enterAt(timeMs_, story, firstStep == 2 ? CharSelect::Step::Stage : firstStep == 1 ? CharSelect::Step::Fighter : CharSelect::Step::Size);
-    if (partnerPass_) {
-        const int sd = pickingP2_ ? 1 : 0;
-        charSel_.showTeamSize(teamWant_[sd]);
-        char buf[96];
-        std::snprintf(buf, sizeof buf, own("csteam").c_str(), static_cast<int>(team_[sd].size()) + 1, teamWant_[sd]);
-        say(buf);
+    if (stageOnly_ && !charSel_.team(0).empty() && !charSel_.story()) {
+        charSel_.changeStage(timeMs_, stageStart_);
+    } else {
+        const auto step = firstStep == 2 ? CharSelect::Step::Stage : firstStep == 1 ? CharSelect::Step::Fighter : CharSelect::Step::Size;
+        charSel_.enterAt(timeMs_, story, step, twoPicks_ && kFightEnabled, firstStep == 2 ? pendingPick_ : pendingFirst_);
+        if (stageOnly_) charSel_.pickStage(stageStart_);
+        if (firstStep != 2 && !pendingPick_.empty()) charSel_.pickName(pendingPick_);
     }
-    if (!pendingPick_.empty()) charSel_.pickName(pendingPick_);   // --cs-pick (smoke runs), or the last match's point fighter
-    if (stageOnly_) charSel_.pickStage(stageStart_);
+    pendingFirst_.clear();
     pendingPick_.clear();
     if (pendingPal_ > 0) charSel_.setPaletteIndex(pendingPal_);   // --cs-pal (smoke runs)
     pendingPal_ = 0;
@@ -1386,9 +1358,8 @@ Result MenuScreen::runAction(const MenuOption& o) {
         if (!showCharSelect(true)) res.kind = Result::Kind::Story;   // no Charselect.gbs: the story screen lists the characters itself
     } else if (isFightAction(k)) {   // the game's own Character Select picks the fighters; Confirm starts the match
         fightMode_ = k == "ACT_LOCAL_MP" ? play::Mode::Versus : k == "ACT_PRACTICE_OPT" ? play::Mode::Training : k == "ACT_ARCADE" ? play::Mode::Arcade : k == "ACT_SURVIVAL" ? play::Mode::Survival : play::Mode::VsCpu;
-        pickingP2_ = false;
+        stageOnly_ = false;
         twoPicks_ = k != "ACT_ARCADE" && k != "ACT_SURVIVAL";
-        resetTeams();
         if (!showCharSelect(false, 0)) say(own("fightoff"));   // size step first (1, 2 or 3 fighters), then the fighters
     } else if (k == "ACT_MOVELISTS") {
         push("movelists.ini");
@@ -1464,13 +1435,7 @@ bool MenuScreen::onBack() {
         return true;
     }
     if (state_ == State::CharSelect) {
-        if (entPrompt_ != 0) {   // back closes the saved-team prompt first
-            entPrompt_ = 0;
-            sfx(sfxBack_);
-            return true;
-        }
-        state_ = State::Menu;
-        sfx(sfxBack_);
+        selectBack_ = true;
         return true;
     }
     if (state_ == State::Opening) {   // back skips the opening
@@ -1683,15 +1648,19 @@ Result MenuScreen::handleInput(Ui& ui) {
 
     // ---- character select
     if (state_ == State::CharSelect) {
+        if (selectBack_) {
+            in.back = true;
+            selectBack_ = false;
+        }
         Input blank;   // the saved-team prompt owns the keys while it is up: the selector only keeps its clock running
         blank.mx = in.mx, blank.my = in.my, blank.pmx = in.pmx, blank.pmy = in.pmy, blank.touchPointer = in.touchPointer;
+        blank.second.connected = in.second.connected;
         const bool entOwns = entourageInput(in);
         if (!entOwns && kFightEnabled && !csStory_ && charSel_.step() == CharSelect::Step::Fighter && charvoice::hasAlt(charSel_.cursorName()) &&
             tappedIn(in, voiceChipRect()))
             charSel_.toggleAltVoice();
         const CharSelect::Out o = charSel_.update(entOwns ? blank : in, timeMs_);
-        if (stageOnly_ && charSel_.step() != CharSelect::Step::Stage) reselectFighters();   // backed out of the stage: pick again
-        if (charSel_.step() == CharSelect::Step::Fighter && o.kind != CharSelect::Out::Kind::Confirm) entLoad_[0].clear(), entLoad_[1].clear();   // the loaded team did not go on to the stage: it is not wanted any more
+        if (stageOnly_ && charSel_.step() != CharSelect::Step::Stage) stageOnly_ = false;
         if (audio_ && gd_) {   // the sounds the screen's own animations cross (CharSelectSnd_*, stage arrows ...)
             bool named = false;   // the announcer is saying the name: the fighter's own line follows it
             for (const auto& snd : charSel_.takeSounds()) {
@@ -1718,25 +1687,12 @@ Result MenuScreen::handleInput(Ui& ui) {
         }
         switch (o.kind) {
             case CharSelect::Out::Kind::Back:
-                if (partnerPass_) {   // one pick back; with only the first fighter left, back to this player's size step
-                    const int sd = pickingP2_ ? 1 : 0;
-                    if (team_[sd].size() > 1) {
-                        team_[sd].pop_back();
-                        teamPal_[sd].pop_back();
-                    } else {
-                        team_[sd].clear();
-                        teamPal_[sd].clear();
-                        partnerPass_ = false;
-                    }
-                    showCharSelect(false, partnerPass_ ? 1 : 0);
-                } else if (pickingP2_) {   // back to player 1's pick (and its team: it is chosen again)
-                    pickingP2_ = false;
-                    resetTeams();
-                    showCharSelect(false, 0);
-                } else {
-                    resetTeams();
-                    state_ = State::Menu;
-                }
+                stageOnly_ = false;
+                state_ = State::Menu;
+                break;
+            case CharSelect::Out::Kind::Duplicate:
+                sfx(sfxNope_);
+                say(own("csdupe"));
                 break;
             case CharSelect::Out::Kind::Moved: sfx(sfxMove_); break;
             case CharSelect::Out::Kind::Step: sfx(sfxEnter_); break;
@@ -1761,68 +1717,26 @@ Result MenuScreen::handleInput(Ui& ui) {
                     break;
                 }
                 if (kFightEnabled && !charSel_.story()) {
-                    std::string pal;   // real path of the colours picked (the game's own or a mods/pal one)
-                    if (const auto it = palChoices_.find(o.name); it != palChoices_.end() && o.palette >= 0 && o.palette < static_cast<int>(it->second.size()))
-                        pal = it->second[static_cast<size_t>(o.palette)].path;
-                    const int sd = pickingP2_ ? 1 : 0;
-                    std::string name = o.name;
-                    if (partnerPass_ && name == "random") {   // the dice cell on an extra pick: any fighter that is not in the team yet
-                        std::vector<std::string> pool;
-                        for (const auto& kv : palChoices_)
-                            if (std::find(team_[sd].begin(), team_[sd].end(), kv.first) == team_[sd].end()) pool.push_back(kv.first);
-                        if (!pool.empty()) name = pool[static_cast<size_t>(std::rand()) % pool.size()];
-                    }
-                    if (name != "random" && std::find(team_[sd].begin(), team_[sd].end(), name) != team_[sd].end()) {   // the same fighter twice
-                        sfx(sfxNope_);
-                        say(own("csdupe"));
-                        break;
-                    }
-                    team_[sd].push_back(name);
-                    teamPal_[sd].push_back(pal);
-                    if (team_[sd].size() == 1) {   // the first pick of this pass carries the size and (player 1's) stage
-                        teamWant_[sd] = std::clamp(o.teamSize, 1, 3);
-                        if (!pickingP2_) pickStage_ = o.stage;
-                    }
-                    if (team_[sd].size() == 1 && !entLoad_[sd].empty()) {   // a loaded team: its other fighters join now (when the size and the first fighter still match)
-                        if (entLoad_[sd][0].name == name && static_cast<int>(entLoad_[sd].size()) == teamWant_[sd])
-                            for (size_t k = 1; k < entLoad_[sd].size(); ++k) {
-                                team_[sd].push_back(entLoad_[sd][k].name);
-                                teamPal_[sd].push_back(entLoad_[sd][k].pal);
-                            }
-                        entLoad_[sd].clear();
-                    }
-                    if (static_cast<int>(team_[sd].size()) < teamWant_[sd]) {   // more fighters to pick: the same selector again, fighter step only
-                        partnerPass_ = true;
-                        showCharSelect(false, 1);
-                        break;
-                    }
-                    partnerPass_ = false;
-                    if (twoPicks_ && !pickingP2_) {   // the same selector again for P2 (its own size, then its fighters)
-                        pick1_ = team_[0][0];
-                        pickPal1_ = teamPal_[0][0];
-                        pickingP2_ = true;
-                        showCharSelect(false, 0);
-                        break;
-                    }
+                    const auto& left = charSel_.team(0);
+                    const auto& right = charSel_.team(1);
+                    if (left.empty() || (twoPicks_ && right.empty())) break;
                     res.kind = Result::Kind::Play;
                     res.mode = fightMode_;
-                    res.stage = pickStage_;
-                    res.p1 = team_[0][0];
-                    lastPoint_ = team_[0][0];
-                    res.p1PalPath = teamPal_[0][0];
-                    res.mates1.assign(team_[0].begin() + 1, team_[0].end());
-                    res.matePals1.assign(teamPal_[0].begin() + 1, teamPal_[0].end());
-                    if (pickingP2_) {
-                        res.p2 = team_[1][0];
-                        res.p2PalPath = teamPal_[1][0];
-                        res.mates2.assign(team_[1].begin() + 1, team_[1].end());
-                        res.matePals2.assign(teamPal_[1].begin() + 1, teamPal_[1].end());
-                    } else {
-                        res.p2 = "random";
+                    res.stage = o.stage;
+                    res.p1 = lastPoint_ = left.front().name;
+                    res.p1PalPath = left.front().pal;
+                    for (size_t i = 1; i < left.size(); ++i) {
+                        res.mates1.push_back(left[i].name);
+                        res.matePals1.push_back(left[i].pal);
                     }
-                    if (res.p2 == "random") res.p2.clear();
-                    pickingP2_ = false;
-                    resetTeams();
+                    if (twoPicks_) {
+                        res.p2 = right.front().name;
+                        res.p2PalPath = right.front().pal;
+                        for (size_t i = 1; i < right.size(); ++i) {
+                            res.mates2.push_back(right[i].name);
+                            res.matePals2.push_back(right[i].pal);
+                        }
+                    }
                     state_ = State::Menu;
                     break;
                 }

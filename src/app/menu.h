@@ -115,17 +115,19 @@ public:
     void showAttract(int shot = 0, int tick = 0);
     // The Character Select screen (Charselect.gbs).  Fight actions open it while fight mode is switched off; false = the
     // user's data has no such scene.
-    void resetTeams();
+    bool splitSelection() const {
+        return state_ == State::CharSelect && !csStory_ && fightMode_ == play::Mode::Versus && !colourEd_.isOpen();
+    }
     bool showCharSelect(bool story = false, int firstStep = 0);   // firstStep 0 size / 1 fighter / 2 stage (smoke runs)
     void reselectFighters();   // "Change Characters" after a match: the same fight mode's Character Select again (opened on the next frame)
     // "Change Stage" after a match: only the select's stage step (on the next frame), then Kind::StageChange with the stage picked;
     // backing out of it goes to the fighters again.  `stage` / `point`: what it starts on.
     void reselectStage(const std::string& stage);
-    bool hasStageSelect() const { return sceneOk_ && charSel_.ready() && charSel_.stageCount() > 1; }
+    bool hasStageSelect() const { return sceneOk_ && charSel_.ready() && charSel_.stageCount() > 0; }
     // Same, but waits until the UI scenes are loaded (they are decoded on the first drawn frame): smoke runs / --screen.
     void requestCharSelectP2(const std::string& firstPick) {   // smoke runs: the second pass of the selector, with player 1 already on "firstPick"
-        pick1_ = firstPick;
-        pickingP2_ = twoPicks_ = true;
+        pendingFirst_ = firstPick;
+        twoPicks_ = true;
         requestCharSelect(false, 1);
     }
     void requestCharSelect(bool story = false, int firstStep = 0, int palette = 0, const std::string& pick = std::string()) { pendingCharSelect_ = true; pendingStory_ = story; pendingStep_ = firstStep; pendingPal_ = palette; pendingPick_ = pick; }
@@ -364,20 +366,11 @@ private:
     std::string stageStart_, lastPoint_;         // the stage it starts on; player 1's point fighter of the last match
     std::string prefsDir_;
     play::Mode fightMode_ = play::Mode::VsCpu;   // the fight action that opened the Character Select
-    bool pickingP2_ = false;                     // the second pass of the selector is for P2
+    bool selectBack_ = false;   // Android Back, Escape and B use the same undo path as touch
     bool twoPicks_ = false;                      // Quick Match / Local Versus / Training: P2 picks too (Arcade: the opponent is random)
-    std::string pick1_, pickStage_, pickPal1_;   // P1's choice while P2 is still picking
-    // a team: the fighters each player has picked so far (the first comes with the stage, the others one pass of the selector each), the size
-    // they chose, and whether the selector is on one of the extra picks
-    std::vector<std::string> team_[2], teamPal_[2];
-    int teamWant_[2] = {1, 1};
-    bool partnerPass_ = false;
+    std::string pendingFirst_;  // --cs-p2
     std::map<std::string, std::vector<CharSelect::PaletteChoice>> palChoices_;   // what the selector offers per character
     // ---- saved teams (the game's "Entourage"): T opens "Press Macro 1 or 2 to load", T again "... to save"; Macro 1 / 2 = key 1 / 2, pad X / Y, or a tap
-    struct LoadedMember {
-        std::string name, pal;   // pal = the real path of the colours ("" = the default ones)
-    };
-    std::vector<LoadedMember> entLoad_[2];   // a team just loaded for a side: its first fighter is confirmed for the player, the rest join when it is
     int entPrompt_ = 0;                      // 0 = none, 1 = load, 2 = save
     std::string entMsg_;
     int entMsgMs_ = 0;
@@ -389,7 +382,7 @@ private:
     std::string labelOfPath(const std::string& name, const std::string& path) const;
     void sceneEntourage();
     static Rect entChipRect();
-    static Rect voiceChipRect();   // "V: voice" above it, for the fighters that have an alternate voice pack            // the "saved teams" chip of the fighter step (logical pixels)
+    static Rect voiceChipRect();   // beside the saved teams button, below the last row of characters
     static Rect entMacroRect(int macro);  // the Macro 1 / Macro 2 buttons of the prompt
     // ---- the player's own colours (hold the character in the selector): favourites live in <prefs>/favcolours, not in the mod folders
     ColourEditor colourEd_;

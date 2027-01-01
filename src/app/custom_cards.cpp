@@ -186,13 +186,6 @@ struct Put {
     GameUi& gfx;
     const std::string& name;
     bool any = false;
-    // A real texture wins only after a successful decode. Missing or invalid
-    // files keep the same per-picture fallback as a fighter without a UI pack.
-    bool supplied(const char* what, const char* tail = "01") {
-        if (!gfx.texture(texName(what, name, tail))) return false;
-        any = true;
-        return true;
-    }
     void operator()(const char* what, const char* tail, Canvas& c) {
         int w = c.w(), h = c.h();
         if (SDL_Texture* t = c.finish()) {
@@ -221,8 +214,6 @@ bool make(GameUi& gfx, const std::string& name, const CharSpriteEdit& pose) {
     const SDL_Rect b = pose.bounds();
     const int fw = pose.width(), fh = pose.height();
     if (b.w <= 0 || b.h <= 0) return false;
-    // Do not mistake a previous set of generated cards for files on disk.
-    drop(gfx, name);
     Put put{gfx, name};
 
     // the canvases are drawn in plain pixels: the screen's viewport is put back when this returns
@@ -242,8 +233,6 @@ bool make(GameUi& gfx, const std::string& name, const CharSpriteEdit& pose) {
 
     // ---- the icons of the grid: head and shoulders on a dark violet ground; 01 normal, 02 lit (gold edge), 03 greyed (never used: custom fighters are not locked)
     for (int variant = 1; variant <= 3; ++variant) {
-        const char* tail = variant == 1 ? "01" : variant == 2 ? "02" : "03";
-        if (put.supplied("charselect_select_icons_", tail)) continue;
         Canvas c(r, kIconW, kIconH);
         if (!c.ok()) continue;
         const SDL_Rect all{0, 0, kIconW, kIconH};
@@ -260,11 +249,11 @@ bool make(GameUi& gfx, const std::string& name, const CharSpriteEdit& pose) {
         } else {
             frame(r, all, 1, Col{16, 10, 20, 255});
         }
-        put("charselect_select_icons_", tail, c);
+        put("charselect_select_icons_", variant == 1 ? "01" : variant == 2 ? "02" : "03", c);
     }
 
     // ---- the big picture behind the data bar: the whole figure in a pale glow, standing to the right of the middle
-    if (!put.supplied("charselect_portraits_")) {
+    {
         Canvas c(r, kPortW, kPortH);
         if (c.ok()) {
             glow(r, kPortW * 0.47f, kPortH * 0.55f, kPortW * 0.46f, kPortH * 0.62f, Col{255, 246, 222, 235});
@@ -280,18 +269,16 @@ bool make(GameUi& gfx, const std::string& name, const CharSpriteEdit& pose) {
     }
 
     // ---- the name plates
-    const bool haveTitle = put.supplied("charselect_portrait_name_");
-    const bool havePedestal = put.supplied("charselect_pedestal_name_");
     if (const GbsFont* f = nameFont(gfx)) {
         const std::string text = title(name);
-        if (!haveTitle) {
+        {
             Canvas c(r, kTitleW, kTitleH);
             if (c.ok()) {
                 drawName(gfx, r, *f, text, kTitleW / 2.0f, kTitleH / 2.0f, kTitleW * 0.86f, kTitleH * 0.62f);
                 put("charselect_portrait_name_", "01", c);
             }
         }
-        if (!havePedestal) {
+        {
             Canvas c(r, kPedW, kPedH);
             if (c.ok()) {
                 wings(r, kPedW / 2.0f, kPedH / 2.0f - 6.0f, 104.0f, 168.0f);
@@ -302,7 +289,7 @@ bool make(GameUi& gfx, const std::string& name, const CharSpriteEdit& pose) {
     }
 
     // ---- the coin of the data bar: a gold ring round the face
-    if (!put.supplied("data_charcoin_", "_glow01")) {
+    {
         Canvas c(r, kCoin, kCoin);
         if (c.ok()) {
             const float m = kCoin / 2.0f;

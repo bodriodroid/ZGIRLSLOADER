@@ -232,9 +232,16 @@ If a real pack does something this does not cover, send its `changes.lua` (and t
 
 ## stages/ — custom stages
 
-One folder per stage with its `.lvl` + textures; the `.lvl` is then found like the game's own and appears in the stage list.
-Optional `stage.ini` (`name = ...`) and a select-screen thumbnail `stage_<id>.png` / `.dds` (`<id>` = folder name).  The stage is
-added to the SELECT STAGE step after the game's own.
+Give each stage a folder called `<id>` containing `<id>.lvl` and the stage textures. The thumbnail can be `stage_<id>.png` or `stage_<id>.dds`. Set a display name in the optional `stage.ini`.
+
+To add a variant of `beach`, create a second stage folder `mods/stages/beach_night/` with its own `beach_night.lvl` and this `stage.ini` file.
+
+```ini
+name = Beach at night
+altOf = beach
+```
+
+Tap the stage name to switch between the two. A stage without a mounted parent appears on its own. Only a group with at least two choices shows variant controls.
 
 ## sdvoice_japanese/ — Japanese voices
 
@@ -304,6 +311,8 @@ and 15 `.foit` / `.art` / `.art-pt`), and every game file it expects is byte-ide
 Al arrancar se crea sola `mods/` dentro de la carpeta del juego con `pal`, `modscustom`, `stages`, `sdvoice_japanese` y
 `resourcepacks`. Un mod puede ser una carpeta o un `.zip` (se descomprime solo, quitando la carpeta envoltorio). Los `.pal` se hornean a un `.dds` de paleta normal y salen como colores extra de su personaje (Tab en el
 selector). Orden: juego < resourcepacks < modscustom < stages < voces japonesas. Los archivos originales nunca se tocan.
+
+**Variantes de escenario.** Coloca cada escenario en `mods/stages/<id>/` con su archivo `<id>.lvl` y sus texturas. Para que `playa_noche` sea una variante de `playa`, escribe `altOf = playa` en `mods/stages/playa_noche/stage.ini`. Si falta el escenario base, la variante queda como escenario independiente. Solo aparecen los botones de variante cuando hay otra opción disponible.
 
 **Resource packs (AOTC es uno):** dos modos. Con `changes.lua` → solo cambia lo que dicen sus reglas (cada regla nombra un archivo del juego y
 el archivo del pack que lo reemplaza; todo en memoria, el juego original no se toca). Sin `changes.lua` → automático: cada archivo del pack
