@@ -230,6 +230,12 @@ void CharSelect::buildExtras(GameUi& gfx) {
         }
         e.paintedPath = pp;
         e.failed = !customcards::make(gfx, e.f.name, e.pose);
+        for (int side = 0; side < 2; ++side) {
+            for (int jp = 0; jp < 2; ++jp) {
+                const std::string path = charvoice::confirmWav(e.f.name, side, false, jp != 0);
+                e.confirm[side][jp] = gfx.vfs() && gfx.vfs()->exists(path) ? path : std::string();
+            }
+        }
         std::printf("[charselect] %s: %s (%u ms)\n", e.f.name.c_str(), e.failed ? "pictures could not be drawn" : "in the grid", static_cast<unsigned>(SDL_GetTicks() - t0));
     }
     for (Side& s : side_)
@@ -980,7 +986,16 @@ CharSelect::Out CharSelect::updateSide(int sd, const Input& in, int nowMs) {
             o.kind = Out::Kind::Duplicate;
             return;
         }
-        if (o.name != "random") fight_.p.play("CharSelectSnd_" + o.name + (sd ? "_2" : "_1"));
+        // the confirm sound + the announcer saying the name (the scene's own CharSelectSnd_<name>_1/_2 animation);
+        // a mod fighter without that animation falls back to its own confirm voice for this side
+        if (o.name != "random" && !fight_.p.play("CharSelectSnd_" + o.name + (sd ? "_2" : "_1"))) {
+            if (const Extra* e = extraNamed(o.name)) {
+                const int jp = (jpGet_ ? jpGet_(o.name) : jpVoice_) ? 1 : 0;
+                const auto& files = e->confirm[sd];
+                const auto& line = files[jp].empty() ? files[1 - jp] : files[jp];
+                if (!line.empty()) sounds_.emplace_back(line, 1.0f);
+            }
+        }
         if (story_) {
             o.kind = Out::Kind::Confirm;
             return;

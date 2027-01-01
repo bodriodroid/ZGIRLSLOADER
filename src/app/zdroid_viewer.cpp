@@ -2281,6 +2281,22 @@ int main(int argc, char** argv) {
 
         // ---- smoke capture
         if (smoke) {
+            // capture aid: one extra picture per fight tick asked for with ZDROID_PLAY_SHOTS, named after the main one + "_t<tick>"
+            if (const int shot = app.screen == Screen::Play ? app.play.takeCaptureShot() : -1; shot >= 0) {
+                const int cw = opt.smokeW * opt.smokeScale, ch = kH * opt.smokeScale;
+                std::vector<uint8_t> px(static_cast<size_t>(cw) * ch * 4);
+                SDL_RenderSetLogicalSize(ren, 0, 0);
+                if (SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_RGBA32, px.data(), cw * 4) == 0) {
+                    const size_t dot = opt.smokePng.rfind('.');
+                    const std::string path = opt.smokePng.substr(0, dot) + "_t" + std::to_string(shot) + ".png";
+                    const std::vector<uint8_t> png = encodePngRgba(px.data(), cw, ch);
+                    if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
+                        std::fwrite(png.data(), 1, png.size(), f);
+                        std::fclose(f);
+                    }
+                }
+                SDL_RenderSetLogicalSize(ren, logicalW, kH);
+            }
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             const SteamTaskState st = app.task.snapshot();
             const bool ready = (opt.smokeLoading || !app.loading) && frameNo >= opt.smokeFrames && clickDone >= opt.clicks.size() * 2 && frameNo > lastClickFrame && phaseMatches(opt.smokePhase, st.phase);

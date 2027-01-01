@@ -17,7 +17,7 @@
 // The roster order (index -> character) was matched against the icons of a real screenshot.
 //
 // Fighters a mod adds (a character made with zdroid_mugen, say) take the five cells the game reserves but leaves empty (the two top corners and
-// the bottom row, in reading order): setCustomFighters().  Their icons, portrait and name plates are drawn from their own fight art
+// the bottom row, in reading order): setCustomFighters().  Their icons, portrait and name plates come from the mod, with a fallback to their fight art
 // (custom_cards.h) and the pose stands on the pedestal.  Story mode never gets them (the story only knows the game's characters).
 //
 // Each side keeps its size, cursor, colour and picks until the shared stage selection is confirmed.
@@ -211,6 +211,7 @@ private:
         std::string paintedPath;   // the palette the pose is coloured with now
         Palette pal;
         std::string palFile;       // the file `pal` was read from
+        std::string confirm[2][2]; // [player][Japanese] when the scene has no sound animation
     };
     std::vector<std::unique_ptr<Extra>> extra_;
     bool extraDirty_ = false;
