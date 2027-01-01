@@ -25,6 +25,7 @@
 #include "colour_editor.h"
 #include "confirm_dialog.h"
 #include "fav_colours.h"
+#include "fireworks.h"
 #include "game_ui.h"
 #include "gamedata.h"
 #include "gbs_anim.h"
@@ -263,6 +264,12 @@ private:
     int hGrpId_ = -1, glowId_ = -1, activeId_ = -1, btnLabelId_ = -1;   // node ids in MainMenu_New whose pose the drawing reads
     float hGrpRestY_ = 255.0f;               // HorizontalGRP at rest (the film band): SubMenuIntro moves it up from here
     int lastSceneMs_ = 0, sceneDtMs_ = 16;   // frame time of the scene drawing
+    // The New Year show behind the title screen and the main menu (fireworks.h), with its three noises.
+    Fireworks fireworks_;
+    bool fireworksOn_ = false;
+    int sfxWhistle_ = -1, sfxBoom_ = -1, sfxCrackle_ = -1;
+    void stepFireworks(int dtMs);                                    // one frame of the show, sounds included
+    void drawNewYearGreeting(float centreX, float top, float scale);   // 1280 x 720 canvas of the scenes
     int pageT0_ = 0;                         // timeMs_ when the page on top of the stack appeared (rows slide in)
     std::string pageKey_;                    // identity of that page (depth + file) to notice a change
     std::vector<float> rowShift_;            // per row: how far the selected row has slid right (0..kSelShift)

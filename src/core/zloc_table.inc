@@ -203,7 +203,9 @@
 {"Team loaded from Macro %d.", "Equipo cargado de Macro %d."},
 {"Move onto the last fighter of the team, then save.", "Ponte sobre el último luchador del equipo y guarda."},
 {"Save failed; the team string '%s' is invalid.", "No se pudo guardar; el texto del equipo '%s' no es válido."},
+{"Happy New Year 2027!", "¡Feliz Año Nuevo 2027!"},
 // app/menu_scene.cpp
+{"Happy New Year! May your 2027 be full of combos and fireworks.", "¡Feliz Año Nuevo! Que tu 2027 venga lleno de combos y fuegos artificiales."},
 {"T: saved teams", "T: equipos guardados"},
 {"V: voice", "V: voz"},
 {"T: load / save   Back: close", "T: cargar / guardar   Atrás: cerrar"},

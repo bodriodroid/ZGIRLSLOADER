@@ -423,6 +423,11 @@ void MenuScreen::drawScene(Ui& ui, SDL_Renderer* r) {
     sceneDtMs_ = std::clamp(timeMs_ - lastSceneMs_, 0, 100);
     lastSceneMs_ = timeMs_;
     if (state_ != State::Title) titleAnimOn_ = false;
+    fireworksOn_ = state_ != State::CharSelect;   // the title screen and every page of the main menu
+    if (fireworksOn_) {
+        fireworks_.keepToSides(state_ == State::Title);
+        stepFireworks(sceneDtMs_);
+    }
     const int ticks = stepAnims(sceneDtMs_);
     const bool inMenu = state_ != State::Title && state_ != State::CharSelect && !stack_.empty();
     if (!inMenu) menuLive_ = false;
@@ -478,6 +483,7 @@ bool MenuScreen::drawSceneryOnly(SDL_Renderer* r, int dtMs) {
     gfx_.setViewport(0, 0, 0.5f);
     gfx_.setJapanese(langCode_ == "jp");
     for (int i = stepAnims(dtMs); i > 0; --i) aBg_.tick();
+    fireworksOn_ = false;   // the scenery of other screens stays quiet
     sceneBackground();
     return true;
 }
@@ -491,6 +497,33 @@ void MenuScreen::sceneBackground() {
         if (nm == "Globe_GRP" || nm == "BG_Filmstrips_GRP") st.hide = true;
     });
     gfx_.setAnimPlayer(nullptr);
+    if (fireworksOn_) fireworks_.draw(gfx_.renderer());   // over the city, under the menu
+}
+
+void MenuScreen::stepFireworks(int dtMs) {
+    const Fireworks::Events ev = fireworks_.step(dtMs);
+    if (!audio_) return;
+    // full on the title screen and the first page; further in (options, lists) the show stays in the distance
+    const float near = state_ == State::Title || (!stack_.empty() && stack_.back().root) ? 1.0f : 0.4f;
+    if (ev.launches) audio_->playSfx(sfxWhistle_, 0.10f * near);
+    if (ev.bursts) audio_->playSfx(sfxBoom_, 0.40f * near);
+    if (ev.crackles) audio_->playSfx(sfxCrackle_, 0.22f * near);
+}
+
+void MenuScreen::drawNewYearGreeting(float centreX, float top, float scale) {
+    const GbsFont* f = gfx_.fontNamed("Big Options w Wings");
+    if (!f) f = gfx_.fontNamed("SelznickTitleTexOtl");
+    if (!f) return;
+    const std::string text = zloc::tr("Happy New Year 2027!", "¡Feliz Año Nuevo 2027!");
+    const float beat = 0.5f + 0.5f * std::sin(static_cast<float>(timeMs_) * 0.0042f);
+    const float sc = scale * (1.0f + 0.018f * beat);
+    const float w = gfx_.textWidth(*f, text, sc), x = centreX - w * 0.5f;
+    const Col shade{20, 8, 4, 255}, gold{255, static_cast<uint8_t>(206 + 36 * beat), static_cast<uint8_t>(96 + 90 * beat), 255};
+    for (const float o : {-3.0f, 3.0f}) {
+        gfx_.drawLine(*f, text, x + o, top, shade, sc, 0.75f);
+        gfx_.drawLine(*f, text, x, top + o, shade, sc, 0.75f);
+    }
+    gfx_.drawLine(*f, text, x, top, gold, sc, 1.0f);
 }
 
 void MenuScreen::sceneTitle() {
@@ -530,6 +563,7 @@ void MenuScreen::sceneTitle() {
         const float sc = 0.6f;
         gfx_.drawLine(*f, kAppVersion, kCanvasW - 20.0f - gfx_.textWidth(*f, kAppVersion, sc), kCanvasH - 14.0f - f->lineHeight * sc, Col{190, 172, 150, 255}, sc, 0.85f);
     }
+    drawNewYearGreeting(kCanvasW * 0.5f, 4.0f, 0.8f);
 }
 
 void MenuScreen::sceneRoot(Page& p) {
@@ -580,7 +614,8 @@ void MenuScreen::sceneRoot(Page& p) {
         }
         if (nm == "NewsFeed_Body_TXT") {
             st.hasText = true;
-            st.text = loc_.trOr("NewsMessageDefault", "Thank you for purchasing Skullgirls! Watch this space for upcoming announcements!");
+            // the New Year update's own news in place of the game's offline notice
+            st.text = zloc::tr("Happy New Year! May your 2027 be full of combos and fireworks.", "¡Feliz Año Nuevo! Que tu 2027 venga lleno de combos y fuegos artificiales.");
             st.textColor = kWhite;
             // the scene's own label is one line without wrap (it expects a short headline from the news server); the offline
             // notice is a sentence, so it wraps into two lines inside the panel
@@ -665,6 +700,7 @@ void MenuScreen::sceneRoot(Page& p) {
                 gfx_.drawLabelText(*f, L(o->text), bandSlot_.x, bandSlot_.y, bandSlot_.w, bandSlot_.h, 1, true, kWhite, 1.7f, poseAlpha(activeId_));
         }
     }
+    drawNewYearGreeting(376.0f, 78.0f, 0.76f);   // the empty sky above the header art
 }
 
 // Options.gbs "Movelist": the dialog the PC edition shows the command lists in (movelist_dialog.cpp draws it; the rows are the page's).

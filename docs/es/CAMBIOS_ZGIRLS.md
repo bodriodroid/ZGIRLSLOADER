@@ -803,3 +803,13 @@ Android usa el código de versión 34.
 - **Colores.** Si los dos equipos llevan al mismo personaje con el mismo color, el segundo equipo usa otra paleta disponible aunque el personaje ocupe un puesto distinto. La repetición conserva el color elegido para el combate.
 - **Mods.** Se reconocen manifiestos en una subcarpeta y archivos INI con marca UTF-8. El cargador comprueba las actualizaciones ZIP en una carpeta temporal y conserva la instalación anterior si el archivo está vacío, dañado o bloqueado.
 - **Gráficos.** Las paletas en PNG pueden sustituir a las DDS. Se corrige el intercambio de rojo y azul al dibujar efectos en texturas BGRA y se evita que el panel de memoria tape el aviso de error.
+
+## Build 0.1.0.1-Dev: ¡Feliz Año Nuevo 2027!
+
+Android usa el código de versión 35.
+
+- **Fuegos artificiales** en la pantalla de título y en el menú principal (también sin los datos de interfaz del juego). Suben cohetes con silbido y estallan en esferas, anillos, sauces dorados y chispas que crujen; de vez en cuando uno escribe «2027». En el título estallan a los lados del logo.
+- **Saludo** «¡Feliz Año Nuevo 2027!» en el título y en el menú, y el recuadro de novedades felicita el año. Sale en el idioma elegido.
+- **Sonido** generado por el cargador (sin archivos nuevos). Sigue el volumen de efectos y suena más bajo dentro de las opciones y listas.
+- La selección de personajes y los combates no cambian.
+- Código: `src/app/fireworks.{h,cpp}`, `MenuScreen::stepFireworks` y `drawNewYearGreeting`.

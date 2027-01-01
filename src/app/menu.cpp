@@ -729,6 +729,10 @@ void MenuScreen::loadAudioAssets() {
     sfxBack_ = audio_->loadSfx(gd_->vfs(), "stageselect.whoosh.cancel.wav");
     sfxNope_ = audio_->loadSfx(gd_->vfs(), "ui.nope.wav");
     sfxStart_ = audio_->loadSfx(gd_->vfs(), "menu.select.intro.wav");
+    // the New Year noises are made here, the game's data has none
+    sfxWhistle_ = audio_->loadSfxBytes("zg.fireworks.whistle", Fireworks::whistleWav());
+    sfxBoom_ = audio_->loadSfxBytes("zg.fireworks.boom", Fireworks::boomWav());
+    sfxCrackle_ = audio_->loadSfxBytes("zg.fireworks.crackle", Fireworks::crackleWav());
 }
 
 void MenuScreen::applyAudio() {
@@ -2386,13 +2390,19 @@ void MenuScreen::draw(Ui& ui, SDL_Renderer* r) {
         return;
     }
     drawBackdrop(ui, r);
+    stepFireworks(frameDt_);   // the New Year show also without the game's interface data
+    fireworks_.draw(r);
     drawShowcase(ui, r);
+    const std::string greet = zloc::tr("Happy New Year 2027!", "¡Feliz Año Nuevo 2027!");
+    const Col gold{255, 214, 108, 255};
     if (state_ == State::Title) {
         drawTitle(ui);
+        shadowText(ui, kListX, 64, greet, gold, 2);
     } else {
         Page& p = stack_.back();
         drawList(ui, p);
         drawDescription(ui, p);
+        shadowText(ui, kW - 16 - 8 * Ui::glyphCount(greet), 14, greet, gold);
     }
     drawModals(ui);
 }
