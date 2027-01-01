@@ -206,8 +206,9 @@
 {"Happy New Year 2027!", "¡Feliz Año Nuevo 2027!"},
 // app/menu_scene.cpp
 {"Happy New Year! May your 2027 be full of combos and fireworks.", "¡Feliz Año Nuevo! Que tu 2027 venga lleno de combos y fuegos artificiales."},
-{"T: saved teams", "T: equipos guardados"},
-{"V: voice", "V: voz"},
+{"T  Teams", "T  Equipos"},
+{"V  Alt voice", "V  Voz alt."},
+{"V  Voice", "V  Voz"},
 {"T: load / save   Back: close", "T: cargar / guardar   Atrás: cerrar"},
 // app/mods_screen.cpp
 {"RELOADED: THE DATA WAS READ AGAIN", "RECARGADO: SE LEYERON LOS DATOS DE NUEVO"},
