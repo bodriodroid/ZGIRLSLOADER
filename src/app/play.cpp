@@ -2237,8 +2237,23 @@ void PlayScreen::readCaptureAids() {
             capShots_.push_back(static_cast<int>(v));
             p = *end == ',' ? end + 1 : end;
         }
-    const char* life = std::getenv("ZDROID_PLAY_P2LIFE");
-    capLife_ = life ? std::clamp(static_cast<float>(std::atof(life)), 0.01f, 1.0f) : -1.0f;
+    capLife_.clear();
+    if (const char* e = std::getenv("ZDROID_PLAY_P2LIFE"))
+        for (const char* p = e; *p;) {   // "fraction" or "tick:fraction", comma separated
+            char* end = nullptr;
+            const double a = std::strtod(p, &end);
+            if (end == p) break;
+            int tick = 1;
+            double frac = a;
+            if (*end == ':') {
+                tick = static_cast<int>(a);
+                p = end + 1;
+                frac = std::strtod(p, &end);
+                if (end == p) break;
+            }
+            capLife_.emplace_back(tick, std::clamp(static_cast<float>(frac), 0.01f, 1.0f));
+            p = *end == ',' ? end + 1 : end;
+        }
     capLog_ = std::getenv("ZDROID_PLAY_BOXLOG") != nullptr;
     capTick_ = 0;
     capShotDue_ = -1;
@@ -2278,7 +2293,9 @@ void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
     const bool capture = foitMode_ && foit_->fighting() && captureAids();
     if (capture) {   // capture aid: scripted pads, one life cut
         const size_t t = static_cast<size_t>(capTick_);
-        if (capTick_ == 1 && capLife_ >= 0) foit_->bodyMut(1).life() *= capLife_;   // after the first tick: helpers have read the full life
+        if (capTick_ == 0) capP2Life_ = foit_->bodyMut(1).life();
+        for (const auto& [tick, frac] : capLife_)   // from the second tick on: helpers have read the full life
+            if (tick == capTick_) foit_->bodyMut(1).life() = capP2Life_ * frac;
         if (!capScript_[0].empty() || !capScript_[1].empty()) {
             p1 = t < capScript_[0].size() ? capScript_[0][t] : 0;
             p2 = t < capScript_[1].size() ? capScript_[1][t] : 0;
