@@ -37,6 +37,7 @@
 #include "confirm_dialog.h"
 #include "dev_options.h"
 #include "game_ui.h"
+#include "char_sprite.h"
 #include "movelist_dialog.h"
 #include "gbs_anim.h"
 #include "fight.h"
@@ -176,8 +177,14 @@ public:
     size_t cacheLimit() const { return cacheLimit_; }
     // the palette this skin was built with (the colours picked in the Character Select) - the HUD portrait wears the same
     const Palette& palette() const { return pal_; }
+    bool drawMissingBody(GameUi& gfx, menu::CharSprites& sprites, int ms, const fight::FoitView& view,
+                         double x, double y, double scale) const;
     bool hasArt() const { return !art_.empty(); }
     bool hasArtPt() const { return !artPt_.empty(); }
+    bool hasFrameBank(const foit::Frame& frame) const {
+        return (frame.src == 4 && hasArtPt()) || (frame.src == 5 && hasArt());
+    }
+    bool lacksNeededArt() const { return needsArt_ && art_.empty(); }
     // true when some frame of the .foit lives in the .art-pt and the file is not there (a character whose pixels are all in its .art, such as
     // one made by zdroid_mugen, does not need one and must not be warned about)
     bool lacksNeededArtPt() const { return needsArtPt_ && artPt_.empty(); }
@@ -209,8 +216,9 @@ private:
                       double alpha, bool fade, double fadeDist);
 
     fight::MoveSet ms_;
+    std::string paletteFile_;
     std::vector<uint8_t> art_, artPt_, tables_;
-    bool needsArtPt_ = false;    // some frame of the .foit draws from the .art-pt
+    bool needsArt_ = false, needsArtPt_ = false;
     Palette pal_;
     FighterLight light_;         // the stage's lights (setLight)
     bool lightOn_ = false;       // light_ changes the colours and the route allows it
@@ -296,6 +304,7 @@ class PlayScreen {
 public:
     // ---- wiring from the loader
     void setGameData(const GameData* gd) {
+        standIns_.clear();
         gd_ = gd;
         hudTried_ = hudOk_ = false;  // the HUD scene is read again from the (new) data
         for (HudPortrait& hp : hudPortrait_) hp.stamp.clear();
@@ -563,7 +572,7 @@ private:
     bool buildFoit(const LevelInfo* lv);
     void hitFlashTick();
     void syncFoitFlow();           // after every tick: the world's round flow -> phase_ / cards / wins / the end of the match
-    void drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v, double sx, double sy, double s);
+    void drawFoitView(SDL_Renderer* r, const fight::FoitView& v, double sx, double sy, double s);
     bool drawFx32View(SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s);
     // ---- the picture of a super move (presentation only: stepped per displayed tick, never saved, nothing in the sim reads it)
     fx::SuperFxTimeline superFx_;
@@ -657,6 +666,7 @@ private:
 
     // ---- HUD (play_hud.cpp): the game's own InGame.gbs "HUD" view, driven by the match state
     GameUi hud_;
+    menu::CharSprites standIns_;
     bool hudTried_ = false, hudOk_ = false;
     // the big HUD portraits, composed from the fighter's palettized layers and the colour it was picked in
     struct HudPortrait {
@@ -670,7 +680,7 @@ private:
     int trailHold_[2] = {0, 0};       // ticks the trail waits before it drains
     int hudLastHp_[2] = {1000, 1000};
     int heldFrame_[kSkins] = {-1, -1, -1, -1, -1, -1};   // the last body frame of each side that could be drawn (see drawFoitView)
-    bool artPtWarned_ = false;      // the missing-.art-pt toast was shown this session
+    bool artWarned_ = false, artPtWarned_ = false;
     bool hudHurt_[2] = {false, false};  // the side has lost health since the round began: the game's bar goes from green to yellow for good
     bool hudHurtM_[2][3] = {};          // the same per team member (the partners' bars change colour too)
     int hudPoint_[2] = {0, 0};          // which member the HUD showed on the main bar last tick (a tag resets the trail)

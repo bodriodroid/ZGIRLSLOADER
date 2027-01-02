@@ -215,6 +215,7 @@ bool FoitDuel::init(const FoitDuelConfig& cfg) {
     rt::MatchOptions mo;
     mo.roundSeconds = cfg_.training ? 0 : cfg_.roundSeconds;
     mo.roundsToWin = cfg_.roundsToWin;
+    mo.introGoTicks = cfg_.introGoTicks;
     mo.introRounds = cfg_.introPoses ? 1 : 0;
     mo.readyTicks = cfg_.readyTicks;
     mo.endHold = cfg_.endHold;
@@ -247,8 +248,9 @@ void FoitDuel::step(uint16_t in0, uint16_t in1) {
     rawPrev_[1] = raw[1];
     // The pad only reaches the fighters while a fight is on: during the entrance, the round card and the round end nobody can act
     // (the shipped game cuts the control from outside the .foit scripts; here it is part of the world, so rollback sees it too).
-    const int now = w_.match.phase;
-    const bool live = now == rt::Match::Fight || now == rt::Match::Settle || now == rt::Match::Off;
+    // With the round card disabled, a skip enters Fight immediately. The press
+    // belongs to the opening tick and must not also launch a punch or a kick.
+    const bool live = phase == rt::Match::Fight || phase == rt::Match::Settle || phase == rt::Match::Off;
     rt::Sample s[2];
     for (int i = 0; i < 2; ++i) {
         int dir = rt::DirNeutral;

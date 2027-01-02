@@ -38,6 +38,7 @@ struct PivotScope {
     ~PivotScope() { ui.setOtterPivot(prev); }
 };
 
+constexpr const char* kChristmasTexture = "Textures/MainMenu/zg_navidad.png";
 constexpr float kCanvasW = 1280.0f, kCanvasH = 720.0f;
 constexpr float kTitleFooterDy = 44.0f;   // copyright / version line: from the PressButton row down to the bottom edge
 constexpr Col kWhite{255, 255, 255, 255};
@@ -94,13 +95,6 @@ int slotIndex(const std::string& name) {
     return v;
 }
 
-// "Top_Shield_Frm07" -> 7
-int trailingNumber(const std::string& name) {
-    size_t i = name.size();
-    while (i > 0 && name[i - 1] >= '0' && name[i - 1] <= '9') --i;
-    return i == name.size() ? -1 : std::atoi(name.c_str() + i);
-}
-
 Rect logical(float x, float y, float w, float h) {
     return Rect{static_cast<int>(std::lround(x * 0.5f)), static_cast<int>(std::lround(y * 0.5f)),
                 static_cast<int>(std::lround(w * 0.5f)), static_cast<int>(std::lround(h * 0.5f))};
@@ -123,6 +117,7 @@ bool MenuScreen::loadScenes(SDL_Renderer* r) {
     vBg_ = vMenu_ = vSplash_ = nullptr;
     if (!gd_) return false;
     gfx_.attach(r, &gd_->vfs());
+    christmas_ = gfx_.texture(kChristmasTexture) != nullptr;
     if (!gfx_.loadScene("Main.gbs")) return false;
     const GbsScene* sc = gfx_.scene();
     vBg_ = sc->view("MainMenu_BG");
@@ -427,7 +422,7 @@ void MenuScreen::drawScene(Ui& ui, SDL_Renderer* r) {
     sceneDtMs_ = std::clamp(timeMs_ - lastSceneMs_, 0, 100);
     lastSceneMs_ = timeMs_;
     if (state_ != State::Title) titleAnimOn_ = false;
-    fireworksOn_ = state_ != State::CharSelect;   // the title screen and every page of the main menu
+    fireworksOn_ = !christmas_ && state_ != State::CharSelect;   // the title screen and every page of the main menu
     if (fireworksOn_) {
         fireworks_.keepToSides(state_ == State::Title);
         stepFireworks(sceneDtMs_);
@@ -487,12 +482,11 @@ bool MenuScreen::drawSceneryOnly(SDL_Renderer* r, int dtMs) {
     gfx_.setViewport(0, 0, 0.5f);
     gfx_.setJapanese(langCode_ == "jp");
     for (int i = stepAnims(dtMs); i > 0; --i) aBg_.tick();
-    fireworksOn_ = false;   // the scenery of other screens stays quiet
-    sceneBackground();
+    sceneBackground(false);   // other screens use the city without seasonal decorations
     return true;
 }
 
-void MenuScreen::sceneBackground() {
+void MenuScreen::sceneBackground(bool decorations) {
     PivotScope pivotScope(gfx_, true);
     gfx_.setAnimPlayer(&aBg_);
     gfx_.drawView(*vBg_, [&](const GbsNode& n, NodeState& st) {
@@ -501,7 +495,26 @@ void MenuScreen::sceneBackground() {
         if (nm == "Globe_GRP" || nm == "BG_Filmstrips_GRP") st.hide = true;
     });
     gfx_.setAnimPlayer(nullptr);
-    if (fireworksOn_) fireworks_.draw(gfx_.renderer());   // over the city, under the menu
+    if (!decorations) return;
+    if (christmas_) drawChristmas();
+    else if (fireworksOn_) fireworks_.draw(gfx_.renderer());
+}
+
+void MenuScreen::drawChristmas() {
+    // Keep the navigation on the right clear, including the snow.
+    gfx_.drawTexture(gfx_.texture(kChristmasTexture), 0, 0, kCanvasW * 0.5f, kCanvasH);
+    const float seconds = static_cast<float>(timeMs_ % 3600000) * 0.001f;
+    for (int i = 0; i < 52; ++i) {
+        const float y = std::fmod(i * 149.0f + seconds * (17.0f + i % 13), 730.0f) - 5.0f;
+        const float x = 16.0f + (i * 197) % 598 + 11.0f * std::sin(seconds + i);
+        const float size = 1.5f + (i % 4) * 0.7f;
+        gfx_.fillRect(x, y, size, size, Col{235, 249, 255, static_cast<uint8_t>(85 + (i % 5) * 30)});
+    }
+}
+
+std::string MenuScreen::holidayGreeting() const {
+    return christmas_ ? zloc::tr("Merry Christmas!", "¡Feliz Navidad!")
+                      : zloc::tr("Happy New Year 2027!", "¡Feliz Año Nuevo 2027!");
 }
 
 void MenuScreen::stepFireworks(int dtMs) {
@@ -514,11 +527,11 @@ void MenuScreen::stepFireworks(int dtMs) {
     if (ev.crackles) audio_->playSfx(sfxCrackle_, 0.22f * near);
 }
 
-void MenuScreen::drawNewYearGreeting(float centreX, float top, float scale) {
+void MenuScreen::drawHolidayGreeting(float centreX, float top, float scale) {
     const GbsFont* f = gfx_.fontNamed("Big Options w Wings");
     if (!f) f = gfx_.fontNamed("SelznickTitleTexOtl");
     if (!f) return;
-    const std::string text = zloc::tr("Happy New Year 2027!", "¡Feliz Año Nuevo 2027!");
+    const std::string text = holidayGreeting();
     const float beat = 0.5f + 0.5f * std::sin(static_cast<float>(timeMs_) * 0.0042f);
     const float sc = scale * (1.0f + 0.018f * beat);
     const float w = gfx_.textWidth(*f, text, sc), x = centreX - w * 0.5f;
@@ -567,7 +580,7 @@ void MenuScreen::sceneTitle() {
         const float sc = 0.6f;
         gfx_.drawLine(*f, kAppVersion, kCanvasW - 20.0f - gfx_.textWidth(*f, kAppVersion, sc), kCanvasH - 14.0f - f->lineHeight * sc, Col{190, 172, 150, 255}, sc, 0.85f);
     }
-    drawNewYearGreeting(kCanvasW * 0.5f, 4.0f, 0.8f);
+    drawHolidayGreeting(kCanvasW * 0.5f, 4.0f, 0.8f);
 }
 
 void MenuScreen::sceneRoot(Page& p) {
@@ -618,8 +631,9 @@ void MenuScreen::sceneRoot(Page& p) {
         }
         if (nm == "NewsFeed_Body_TXT") {
             st.hasText = true;
-            // the New Year update's own news in place of the game's offline notice
-            st.text = zloc::tr("Happy New Year! May your 2027 be full of combos and fireworks.", "¡Feliz Año Nuevo! Que tu 2027 venga lleno de combos y fuegos artificiales.");
+            // Seasonal message in the offline news panel.
+            st.text = christmas_ ? zloc::tr("Happy holidays! See you on the stage.", "¡Felices fiestas! Nos vemos en el escenario.")
+                                 : zloc::tr("Happy New Year! May your 2027 be full of combos and fireworks.", "¡Feliz Año Nuevo! Que tu 2027 venga lleno de combos y fuegos artificiales.");
             st.textColor = kWhite;
             // the scene's own label is one line without wrap (it expects a short headline from the news server); the offline
             // notice is a sentence, so it wraps into two lines inside the panel
@@ -704,7 +718,7 @@ void MenuScreen::sceneRoot(Page& p) {
                 gfx_.drawLabelText(*f, L(o->text), bandSlot_.x, bandSlot_.y, bandSlot_.w, bandSlot_.h, 1, true, kWhite, 1.7f, poseAlpha(activeId_));
         }
     }
-    drawNewYearGreeting(376.0f, 78.0f, 0.76f);   // the empty sky above the header art
+    drawHolidayGreeting(376.0f, 78.0f, 0.76f);   // the empty sky above the header art
 }
 
 // Options.gbs "Movelist": the dialog the PC edition shows the command lists in (movelist_dialog.cpp draws it; the rows are the page's).

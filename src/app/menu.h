@@ -269,9 +269,12 @@ private:
     // The New Year show behind the title screen and the main menu (fireworks.h), with its three noises.
     Fireworks fireworks_;
     bool fireworksOn_ = false;
+    bool christmas_ = false;  // enabled by the optional Navidad texture in the VFS
     int sfxWhistle_ = -1, sfxBoom_ = -1, sfxCrackle_ = -1;
     void stepFireworks(int dtMs);                                    // one frame of the show, sounds included
-    void drawNewYearGreeting(float centreX, float top, float scale);   // 1280 x 720 canvas of the scenes
+    void drawChristmas();
+    std::string holidayGreeting() const;
+    void drawHolidayGreeting(float centreX, float top, float scale);   // 1280 x 720 canvas of the scenes
     int pageT0_ = 0;                         // timeMs_ when the page on top of the stack appeared (rows slide in)
     std::string pageKey_;                    // identity of that page (depth + file) to notice a change
     std::vector<float> rowShift_;            // per row: how far the selected row has slid right (0..kSelShift)
@@ -345,7 +348,7 @@ private:
     // ---- scene mode (menu_scene.cpp)
     bool loadScenes(SDL_Renderer* r);
     void drawScene(Ui& ui, SDL_Renderer* r);
-    void sceneBackground();
+    void sceneBackground(bool decorations = true);
     void sceneTitle();
     void sceneRoot(Page& p);
     void scenePage(Page& p);

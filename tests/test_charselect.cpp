@@ -36,6 +36,24 @@ int main(int, char**) {
     CharSelect cs;
     cs.setCustomStages({{"sand", "Arena de prueba", ""}, {"palm_night", "Noche", "palm"},
                         {"palm", "Playa", ""}, {"orphan", "Huérfano", "absent"}});
+    // Test the inventory as mounted before exercising the full set of variant controls.
+    if (fs.exists("boardwalk_3d.lvl") || fs.exists("training_3d.lvl")) {
+        CHECK(cs.load(gfx, "Charselect.gbs"));
+        CHECK(cs.pickStage("boardwalk") == fs.exists("boardwalk_3d.lvl"));
+        CHECK(cs.pickStage("training_stage") == fs.exists("training_3d.lvl"));
+        CHECK(cs.pickStage("innsmouth_night") == fs.exists("innsmouth_night_3d.lvl"));
+    }
+    // A thumbnail alone must not expose a missing alternate on a partial installation.
+    if (!fs.exists("innsmouth_night_3d.lvl")) {
+        fs.mountOverrides({{"innsmouth_day_3d.lvl", "day.lvl"}});
+        CHECK(cs.load(gfx, "Charselect.gbs"));
+        CHECK(cs.pickStage("innsmouthday") && !cs.hasVariants() && !cs.pickStage("innsmouth_night"));
+    }
+    // The following navigation tests need the level names only. Supply missing entries
+    // in the test VFS, leaving both the files on disk and the runtime filter intact.
+    for (const char* file : {"innsmouth_day_3d.lvl", "innsmouth_night_3d.lvl", "arena.lvl",
+                             "arena_SGCS2024.lvl", "arena_Evo.lvl", "arena_SGCS.lvl"})
+        if (!fs.exists(file)) fs.mountOverrides({{file, file}});
     CHECK(cs.load(gfx, "Charselect.gbs"));
     cs.setTeamSizeLocked(false);
     cs.setPalettes({{"filia", {{"1p", ""}, {"2p", "palette-2"}}}, {"cerebella", {{"1p", ""}, {"2p", "palette-B"}}}});
@@ -201,12 +219,6 @@ int main(int, char**) {
     cs.setLocked({"filia"});
     CHECK(cs.pickName("filia") && step(ok).kind == Kind::Locked);
     CHECK(cs.pickName("beowulf") && step(ok).kind == Kind::Confirm && cs.step() != Step::Stage);
-    // A thumbnail alone must not expose a missing alternate level on a partial installation.
-    if (!fs.exists("innsmouth_night_3d.lvl")) {
-        fs.mountOverrides({{"innsmouth_day_3d.lvl", "day.lvl"}});
-        CHECK(cs.load(gfx, "Charselect.gbs"));
-        CHECK(cs.pickStage("innsmouthday") && !cs.hasVariants() && !cs.pickStage("innsmouth_night"));
-    }
     cs.releaseCustom();
     gfx.reset();
     SDL_DestroyRenderer(r);

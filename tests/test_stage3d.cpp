@@ -37,18 +37,18 @@ struct W {
     void f32(float f) { uint32_t v; std::memcpy(&v, &f, 4); for (int i = 3; i >= 0; --i) b.push_back(static_cast<uint8_t>(v >> (8 * i))); }
 };
 
-// A static mesh: a rectangle in the xy plane from (x0,y0) to (x1,y1), two triangles, uv 0..1.
-std::vector<uint8_t> quadMesh(const std::string& material, float x0, float y0, float x1, float y1) {
+// Rectangle in the xy plane, optionally weighted to the first of two joints.
+std::vector<uint8_t> quadMesh(const std::string& material, float x0, float y0, float x1, float y1, bool skin = false) {
     W w;
     w.str("2.0");
     w.str(material);
     const float xf[13] = {0, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 90};
     for (float f : xf) w.f32(f);
-    w.str("float p[3],n[3],uv[2]; uchar4 c;");
-    w.u64(36);
+    w.str(skin ? "float p[3],n[3],uv[2]; uchar4 c; uchar4 j[4],jw[4];" : "float p[3],n[3],uv[2]; uchar4 c;");
+    w.u64(skin ? 44 : 36);
     w.u64(4);
     w.u64(2);
-    w.u64(0);
+    w.u64(skin ? 2 : 0);
     const float px[4][2] = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
     const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
     for (int i = 0; i < 4; ++i) {
@@ -56,10 +56,15 @@ std::vector<uint8_t> quadMesh(const std::string& material, float x0, float y0, f
         w.f32(0); w.f32(0); w.f32(1);
         w.f32(uv[i][0]); w.f32(uv[i][1]);
         w.u8(255); w.u8(255); w.u8(255); w.u8(255);
+        if (skin) { w.u32(0); w.u32(0xff000000u); }
     }
     const uint16_t idx[6] = {0, 1, 2, 0, 2, 3};
     for (uint16_t i : idx) w.u16(i);
     w.f32(x0); w.f32(y0); w.f32(0); w.f32(x1); w.f32(y1); w.f32(0);
+    if (skin) {
+        w.str("tip"); w.str("root");
+        for (int i = 0; i < 32; ++i) w.f32(i % 16 % 5 == 0 ? 1.0f : 0.0f);
+    }
     return w.b;
 }
 
@@ -161,7 +166,7 @@ int main() {
         stage3d::Fit f3 = fit;
         f3.s = 0.8;
         const stage3d::Cam c3 = stage3d::fitCamera(st, f3);
-        double a, b, a3, b3;
+        double a, b, a3;
         proj(cam, -100, 0, 0, a, b);
         proj(cam, 100, 0, 0, sx, sy);
         proj(c3, -100, 0, 0, a3, b);
@@ -304,6 +309,9 @@ int main() {
         // the part of the quad that is on screen only: compare against the same quad clipped to the picture is overkill; check area never exceeds the quad
         CHECK(area <= std::fabs((sx1 - sx0) * (sy1 - sy0)) * 1.001);
         CHECK(area > 0);
+        wo.maxTris = 2;
+        stage3d::render(ts, tc, wo, tfr);
+        CHECK(tfr.truncated && tfr.emitted == 2);
     }
     {   // behind the eye: nothing
         stage3d::Cam behind = cam;
@@ -379,13 +387,63 @@ int main() {
         CHECK(NEAR(minU(2.0, 1), 0.0, 1e-6));    // loops
         CHECK(NEAR(minU(0.7, 0), 0.0, 1e-6));    // the wall has no animation: untouched at every time
         CHECK(NEAR(minU(1.4, 0), 0.0, 1e-6));
-        // a skeleton animation (joint count > 0) is ignored: the piece stays in its pose
+        // Corrupt joint count with no joint records: fall back to the static mesh.
         std::vector<uint8_t> skel = af["walk.sga.msb"];
         skel[8 + 3 + 8 + 3] = 7;   // third header word's low byte: joints = 7 (after str "3.0" and words a, b)
         af["walk.sga.msb"] = skel;
         stage3d::Stage ks;
         CHECK(stage3d::load(readerOf(&af), ks, &aerr));
         CHECK(ks.anims.empty() && ks.pieces.size() == 2 && ks.pieces[1].anim == -1 && ks.pieces[1].animated);
+        // Forward parent reference. The two tracks are intentionally in the
+        // opposite order from the mesh. A sign change represents the same rotation.
+        af["sprite.sgm.msb"] = quadMesh("npc", -5, 5, 5, 10, true);
+        W rig;
+        rig.str("2.0"); rig.u64(2);
+        rig.str("tip"); rig.u32(1); matrixTo(rig, 0, 0, 0);
+        rig.str("root");
+        const size_t rootParent = rig.b.size();
+        rig.u32(UINT32_MAX); matrixTo(rig, 0, 0, 0);
+        af["sprite.sgs.msb"] = rig.b;
+        W motion;
+        motion.str("3.0");
+        for (uint32_t v : {2u, 0u, 2u, 0u, 0u}) motion.u32(v);
+        motion.f32(2);
+        for (const char* joint : {"root", "tip"}) {
+            motion.str(joint);
+            motion.u64(2);
+            for (int k = 0; k < 6; ++k) motion.f32(1);
+            motion.u64(2);
+            for (float sign : {1.0f, -1.0f}) {
+                motion.f32(sign); motion.f32(0); motion.f32(0); motion.f32(0);
+            }
+            motion.u64(2);
+            for (float x : {1.0f, 5.0f}) {
+                motion.f32(x); motion.f32(0); motion.f32(0);
+            }
+        }
+        af["walk.sga.msb"] = motion.b;
+        CHECK(stage3d::load(readerOf(&af), ks, &aerr));
+        CHECK(ks.pieces.size() == 2 && ks.pieces[1].rig && NEAR(ks.pieces[1].lo[0], -3.0, 1e-5));
+        auto left = [&](double seconds) {
+            stage3d::Options options;
+            options.time = seconds;
+            stage3d::Frame frame;
+            stage3d::render(ks, ac, options, frame);
+            float x = 1e6f;
+            for (const auto& batch : frame.batches) if (batch.piece == 1)
+                for (const auto& tri : batch.tris) for (float px : tri.x) x = std::min(x, px);
+            return x;
+        };
+        CHECK(left(0) < 640);
+        CHECK(NEAR(left(1) - left(0), 4 * ac.f / (ac.z + 50), 1e-3));
+        CHECK(NEAR(left(2), left(0), 1e-4));
+        CHECK(NEAR(left(-0.25), left(1.75), 1e-4));
+        // Cyclic and incomplete skeletons must not prevent the rest of the scene loading.
+        for (int i = 0; i < 4; ++i) rig.b[rootParent + i] = 0;
+        af["sprite.sgs.msb"] = rig.b;
+        CHECK(stage3d::load(readerOf(&af), ks, &aerr) && !ks.pieces[1].rig);
+        af["sprite.sgs.msb"].resize(12);
+        CHECK(stage3d::load(readerOf(&af), ks, &aerr) && !ks.pieces[1].rig);
     }
     {   // loading failures
         std::map<std::string, std::vector<uint8_t>> none;
@@ -436,6 +494,31 @@ int main() {
                 continue;
             }
             ++fitted;
+            // Check the actual moving parts. A sky alone is not a playable stage.
+            const auto id = folder.filename().string();
+            if (id == "boardwalk_3d" || id == "training_3d") {
+                const bool train = id == "training_3d";
+                const std::string target = train ? "stageStage" : "_09G_Wheel_Front";
+                size_t i = 0;
+                while (i < rs.pieces.size() && rs.pieces[i].name != target) ++i;
+                CHECK(i < rs.pieces.size());
+                if (i < rs.pieces.size()) {
+                    const auto& p = rs.pieces[i];
+                    CHECK(p.rig && p.anim >= 0);
+                    if (train) CHECK(p.lo[2] < rs.planeLo[2] && p.hi[2] > rs.planeHi[2]);
+                    else CHECK(p.hi[2] < rs.planeLo[2] - 20);
+                    for (double t : {0., 0.5, 15.}) {
+                        auto animated = opt;
+                        animated.time = t;
+                        stage3d::Frame frame;
+                        stage3d::render(rs, c, animated, frame);
+                        bool drawn = false;
+                        for (const auto& batch : frame.batches)
+                            if (batch.piece == static_cast<int>(i) && !batch.tris.empty()) drawn = true;
+                        CHECK(drawn && !frame.truncated);
+                    }
+                }
+            }
             stage3d::Frame f;
             stage3d::render(rs, c, opt, f);
             if (f.emitted > 0) ++drew;

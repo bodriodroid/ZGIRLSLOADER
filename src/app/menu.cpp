@@ -1835,6 +1835,7 @@ void MenuScreen::ensureAssets(SDL_Renderer* r) {
     assetsDirty_ = false;
     bg_.reset(r);
     showcase_.reset(r);
+    christmas_ = false;
     sceneOk_ = false;
     vBg_ = vMenu_ = vSplash_ = nullptr;
     if (!gd_) return;
@@ -2304,10 +2305,15 @@ void MenuScreen::draw(Ui& ui, SDL_Renderer* r) {
         return;
     }
     drawBackdrop(ui, r);
-    stepFireworks(frameDt_);   // the New Year show also without the game's interface data
-    fireworks_.draw(r);
+    if (christmas_) {
+        gfx_.setViewport(0, 0, 0.5f);
+        drawChristmas();
+    } else {
+        stepFireworks(frameDt_);
+        fireworks_.draw(r);
+    }
     drawShowcase(ui, r);
-    const std::string greet = zloc::tr("Happy New Year 2027!", "¡Feliz Año Nuevo 2027!");
+    const std::string greet = holidayGreeting();
     const Col gold{255, 214, 108, 255};
     if (state_ == State::Title) {
         drawTitle(ui);

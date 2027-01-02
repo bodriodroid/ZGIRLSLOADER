@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 
 #include "imgscale.h"
 #include "image_any.h"
@@ -21,6 +22,10 @@ std::string lowerCopy(std::string s) {
 
 bool Stage3DGfx::loadCpu(const GameData& gd, const std::string& levelName, int maxTex, Cpu& out, std::string* err) {
     out = Cpu();
+    // These exports face the negative X axis and specify horizontal aperture.
+    // Leave other levels (including custom scenes) on their previous convention.
+    const std::string id = lowerCopy(levelName);
+    out.horizontalCamera = id == "boardwalk_3d" || id == "training_3d";
     auto fail = [&](const std::string& why) {
         if (err) *err = why;
         return false;
@@ -103,7 +108,7 @@ void Stage3DGfx::reset(SDL_Renderer* r) {
     tex_.clear();
     pieceTex_.clear();
     stage_ = stage3d::Stage();
-    usable_ = false;
+    usable_ = horizontalCamera_ = software_ = geometryWarned_ = false;
     frame_ = stage3d::Frame();
     drawMs_ = 0;
     lastTris_ = 0;
@@ -114,22 +119,28 @@ bool Stage3DGfx::upload(SDL_Renderer* r, Cpu& cpu, bool smooth) {
     reset(r);
     if (!r) return false;
     stage_ = std::move(cpu.stage);
+    horizontalCamera_ = cpu.horizontalCamera;
+    SDL_RendererInfo info{};
+    software_ = SDL_GetRendererInfo(r, &info) == 0 && (info.flags & SDL_RENDERER_SOFTWARE) != 0;
     tex_.assign(stage_.materials.size(), nullptr);
     for (Cpu::Tex& t : cpu.tex) {
         const auto it = std::find(stage_.materials.begin(), stage_.materials.end(), t.name);
         if (it == stage_.materials.end()) continue;
         const size_t slot = static_cast<size_t>(it - stage_.materials.begin());
-        SDL_Texture* tx = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, t.img.width, t.img.height);
-        if (tx) {
-            SDL_UpdateTexture(tx, nullptr, t.img.rgba.data(), t.img.width * 4);
-        } else {   // larger than the GPU allows: half, quarter size
-            for (int f = 2; f <= 8 && !tx; f *= 2) {
-                int sw = 0, sh = 0;
-                const std::vector<uint8_t> px = shrinkRgba(t.img.rgba.data(), t.img.width, t.img.height, f, sw, sh);
-                if (px.empty()) break;
-                tx = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, sw, sh);
-                if (tx) SDL_UpdateTexture(tx, nullptr, px.data(), sw * 4);
+        auto uploadPixels = [&](const uint8_t* pixels, int w, int h) -> SDL_Texture* {
+            SDL_Texture* tx = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+            if (tx && SDL_UpdateTexture(tx, nullptr, pixels, w * 4) != 0) {
+                SDL_DestroyTexture(tx);
+                return nullptr;
             }
+            return tx;
+        };
+        SDL_Texture* tx = uploadPixels(t.img.rgba.data(), t.img.width, t.img.height);
+        for (int f = 2; f <= 8 && !tx; f *= 2) {
+            int sw = 0, sh = 0;
+            const auto px = shrinkRgba(t.img.rgba.data(), t.img.width, t.img.height, f, sw, sh);
+            if (px.empty()) break;
+            tx = uploadPixels(px.data(), sw, sh);
         }
         if (!tx) continue;
         SDL_SetTextureBlendMode(tx, SDL_BLENDMODE_BLEND);
@@ -137,24 +148,40 @@ bool Stage3DGfx::upload(SDL_Renderer* r, Cpu& cpu, bool smooth) {
         t.img = DdsImage{};   // the pixels live on the GPU now
         tex_[slot] = tx;
     }
+    size_t covered = 0;
     pieceTex_.assign(stage_.pieces.size(), -1);
     for (size_t i = 0; i < stage_.pieces.size(); ++i) {
         const auto it = std::find(stage_.materials.begin(), stage_.materials.end(), stage_.pieces[i].material);
         if (it == stage_.materials.end()) continue;
         const size_t slot = static_cast<size_t>(it - stage_.materials.begin());
-        if (tex_[slot]) pieceTex_[i] = static_cast<int>(slot);
+        if (tex_[slot]) {
+            pieceTex_[i] = static_cast<int>(slot);
+            covered += stage_.pieces[i].idx.size()/3;
+        }
     }
     note_ = cpu.note;
-    usable_ = stage_.havePlane && std::any_of(pieceTex_.begin(), pieceTex_.end(), [](int t) { return t >= 0; });
+    usable_ = covered && covered * 100 >= stage_.triangles() * 60 && stage3d::fitCamera(stage_, {}).ok;
+    if (!usable_) reset(r);
     return usable_;
 }
 
 int Stage3DGfx::draw(SDL_Renderer* r, const stage3d::Fit& fit, double shakeX, double shakeY, double timeSec) {
     if (!usable_ || !r) return 0;
     const Uint64 t0 = SDL_GetPerformanceCounter();
-    const stage3d::Cam cam = stage3d::fitCamera(stage_, fit);
+    stage3d::Fit lens = fit;
+    if (horizontalCamera_ && fit.viewW > 0) {
+        constexpr double rad = 3.14159265358979323846 / 360.0;
+        lens.fovDeg = std::atan(std::tan(fit.fovDeg * rad) * fit.viewH / fit.viewW) / rad;
+        lens.cx = -fit.cx;
+    }
+    const stage3d::Cam cam = stage3d::fitCamera(stage_, lens);
     stage3d::Options opt;
-    opt.offsetX = shakeX;
+    if (software_) {
+        float sx = 1, sy = 1;
+        SDL_RenderGetScale(r, &sx, &sy);
+        opt.maxFlatSpan = 240.0 / std::max({1.0f, sx, sy}); // avoid SDL integer triangle area overflow
+    }
+    opt.offsetX = horizontalCamera_ ? -shakeX : shakeX;
     opt.offsetY = shakeY;
     opt.time = timeSec;
     stage3d::render(stage_, cam, opt, frame_);
@@ -167,7 +194,7 @@ int Stage3DGfx::draw(SDL_Renderer* r, const stage3d::Fit& fit, double shakeX, do
         for (const stage3d::Tri& t : b.tris) {
             for (int k = 0; k < 3; ++k) {
                 SDL_Vertex v;
-                v.position.x = t.x[k];
+                v.position.x = horizontalCamera_ ? static_cast<float>(fit.viewW) - t.x[k] : t.x[k];
                 v.position.y = t.y[k];
                 v.color = SDL_Color{t.c[k][0], t.c[k][1], t.c[k][2], t.c[k][3]};
                 v.tex_coord.x = std::clamp(t.u[k], 0.0f, 1.0f);
@@ -177,7 +204,19 @@ int Stage3DGfx::draw(SDL_Renderer* r, const stage3d::Fit& fit, double shakeX, do
         }
         if (verts_.empty()) continue;
         // (the software renderer refuses a whole batch when one coordinate is a hair outside 0..1, so they are clamped here)
-        if (SDL_RenderGeometry(r, tex_[static_cast<size_t>(slot)], verts_.data(), static_cast<int>(verts_.size()), nullptr, 0) != 0) {
+        // SDL software combines pairs of adjacent triangles into rectangles. With
+        // subdivided atlas quads this can discard triangles or sample another cell.
+        // Keep the GPU path batched, isolate flat software backdrops only.
+        const auto& pc = stage_.pieces[static_cast<size_t>(b.piece)];
+        const bool flat = software_ && std::abs(pc.hi[2] - pc.lo[2]) < 0.01f;
+        const size_t stride = flat ? 3 : verts_.size();
+        bool ok = true;
+        for (size_t i = 0; i < verts_.size(); i += stride)
+            if (SDL_RenderGeometry(r, tex_[static_cast<size_t>(slot)], verts_.data()+i, static_cast<int>(stride), nullptr, 0) != 0) {
+                ok = false;
+                break;
+            }
+        if (!ok) {
             if (!geometryWarned_) std::printf("[play] stage 3D: SDL_RenderGeometry: %s\n", SDL_GetError());
             geometryWarned_ = true;
             continue;
