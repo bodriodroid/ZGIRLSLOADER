@@ -9,9 +9,7 @@
 #include <map>
 #include <set>
 
-#include <dirent.h>
-#include <sys/stat.h>
-#include <sys/types.h>
+#include <filesystem>
 
 namespace zengine {
 namespace mods {
@@ -62,20 +60,15 @@ std::map<std::string, std::string> readIni(const std::string& path) {
 }
 
 bool isDir(const std::string& p) {
-    struct stat st{};
-    return ::stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+    std::error_code ec;
+    return std::filesystem::is_directory(p, ec);
 }
 
 std::vector<std::string> listDir(const std::string& p) {
     std::vector<std::string> out;
-    DIR* d = ::opendir(p.c_str());
-    if (!d) return out;
-    while (struct dirent* e = ::readdir(d)) {
-        const std::string n = e->d_name;
-        if (n == "." || n == "..") continue;
-        out.push_back(n);
-    }
-    ::closedir(d);
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(p, ec))
+        out.push_back(e.path().filename().string());
     std::sort(out.begin(), out.end());
     return out;
 }
@@ -93,11 +86,11 @@ void mkdirs(const std::string& path) {
     for (size_t i = 0; i < path.size(); ++i) {
         const char c = path[i];
         if (c == '/' || c == '\\') {
-            if (!cur.empty() && !isDir(cur)) ::mkdir(cur.c_str(), 0755);
+            if (!cur.empty() && !isDir(cur)) std::filesystem::create_directory(cur);
         }
         cur.push_back(c);
     }
-    if (!cur.empty() && !isDir(cur)) ::mkdir(cur.c_str(), 0755);
+    if (!cur.empty() && !isDir(cur)) std::filesystem::create_directory(cur);
 }
 
 std::string join(const std::string& a, const std::string& b) {
