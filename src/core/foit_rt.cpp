@@ -941,8 +941,20 @@ static void nodeExec(Object& o, World& w) {
         }
     }
 
+    // displacement written by scripts into XPOS / YPOS (relative to the facing). It must be gathered before a SKIPPED
+    // pass returns: the next node refreshes XPOS/YPOS from the current position, which would discard it (Filia's run
+    // entrance asks to step back 640 before advancing; losing that step made her cross the opponent and snap back).
+    auto gatherDisplacement = [&]() {
+        if (o.slots[56] == 1.0f) o.accX += o.slots[160] - o.x;
+        else o.accX += o.x - o.slots[160];
+        o.accY += o.slots[161] - o.y;
+        o.slots[160] = o.x;
+        o.slots[161] = o.y;
+    };
+
     // a script asked for another pass (SKIPPED): look at the transitions again, skip the rest of the tick
     if (o.slots[58] != 0) {
+        gatherDisplacement();
         evaluateTransitions(o, w, nullptr);
         return;
     }
@@ -973,10 +985,7 @@ static void nodeExec(Object& o, World& w) {
             friction();
         }
     }
-    // displacement written by scripts into XPOS / YPOS (relative to the facing)
-    if (o.slots[56] == 1.0f) o.accX += o.slots[160] - o.x;
-    else o.accX += o.x - o.slots[160];
-    o.accY += o.slots[161] - o.y;
+    gatherDisplacement();
 }
 
 // ======================================================================================================================
