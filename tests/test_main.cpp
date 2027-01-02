@@ -2,6 +2,7 @@
 //
 // Environment (all optional; tests that need them print SKIP):
 //   ZDROID_TEST_DATA    ':'-separated folders holding the user's extracted game data (core/, Win/, ui/)
+//   ZDROID_TEST_FOIT    optional character folders, also checked for move sets
 //   ZDROID_TEST_ORACLE  folder produced by tests/oracle/gen_oracle.py
 //   ZDROID_TEST_CHAR    folder with the user's real annie.foit + annie.art + annie.art-pt + annie_1p.dds
 #include <algorithm>
@@ -4694,8 +4695,123 @@ static void testFoitRuntimeSynthetic() {
     }
 }
 
-// With the user's own Filia: her forward throw takes exactly 4 x 212 of the defender's life (the damage comes from the data), the throw
-// ends with the defender released, and a snapshot taken in the middle of it replays identically.
+// Exercise the two property lists without any character files. A frame with no
+// hit falls through to a state command with a hit in the same record position.
+static void testStateCommandHit() {
+    using namespace foit::rt;
+    auto ch = makeRtChar();
+    auto& hdr = ch->body.states[0].hdr;
+    hdr.nodes[0].props[0].b2 |= 0x04;
+    hdr.hasCmd = true;
+    hdr.cmdNode.resize(1);
+    auto& command = hdr.cmdNode[0];
+    command.hasHit = true;
+    command.hit.hasChain[0] = true;
+    command.hit.chains[0].push_back(node(foit::vm::op::Set, opLit(9), opLit(0), opSlot(100)));
+    World w;
+    Object o;
+    init(o, *ch, ch->body, 0, true, 0);
+    w.objects = {&o};
+    enterState(o, w, 0);
+    tickAll(w, nullptr, 0);
+    CHECK(o.hitState == 0 && o.hitNode == kStateCommandNode && o.hitProp == 0);
+    o.pendState = o.hitState;
+    o.pendNode = o.hitNode;
+    o.pendProp = o.hitProp;
+    o.pendCi = 0;
+    o.pendDef = o.def;
+    o.pendingChain = &command.hit.chains[0];
+    std::vector<uint8_t> data;
+    saveWorld(w, data);
+    o.pendingChain = nullptr;
+    CHECK(loadWorld(w, {&o}, data.data(), data.size()));
+    CHECK(o.pendingChain == &command.hit.chains[0]);
+    o.pendNode = 0;  // the frame property at this index has no hit
+    saveWorld(w, data);
+    CHECK(!loadWorld(w, {&o}, data.data(), data.size()));
+}
+
+static void testFiliaOpeningAndDamage(const std::shared_ptr<foit::Character>& ch) {
+    using namespace fight;
+    std::printf("[Filia: entrances, skip, multi-hit, guard, miss, rollback]\n");
+    FoitDuelConfig cfg;
+    cfg.ch[0] = cfg.ch[1] = ch;
+    cfg.readyTicks = 4;
+    unsigned entrances = 0;
+    for (unsigned seed : {0u, 2u, 7u}) {
+        cfg.introSeed = seed;
+        FoitDuel d;
+        CHECK(d.init(cfg));
+        for (int t = 0; t < 33; ++t) d.step(0, 0);
+        for (int side = 0; side < 2; ++side) {
+            const auto& name = d.body(side).st().name;
+            if (name == "Intro_Trip_ForReal") entrances |= 1;
+            if (name == "Intro_Bow_ForReal") entrances |= 2;
+            if (name == "Intro_Hat_ForReal") entrances |= 4;
+        }
+        std::vector<uint8_t> data;
+        d.save(data);
+        const auto hash = d.hash();
+        int wait = 0;
+        while (d.phase() != rt::Match::Fight && ++wait <= 300) d.step(0,0);
+        CHECK(wait <= 300 && d.world().match.timeouts == 0 && !d.world().stats.hits);
+        CHECK(d.load(data.data(), data.size()) && hash == d.hash());
+        d.step(kLP, 0);
+        CHECK(d.phase() == rt::Match::Ready);
+        std::vector<FoitView> views;
+        d.views(views);
+        CHECK(views.size() == 2 && views[0].body && views[1].body);
+        CHECK(d.body(0).st().name == "Stand" && d.body(1).st().name == "Stand");
+    }
+    CHECK(entrances == 7);
+    cfg.introPoses = false;
+    cfg.readyTicks = 0;
+    struct Attack { int key, dir, gap, hits, damage; };
+    const Attack attacks[] = {
+        {kLK, kLeft, 105, 3, 1000}, {kMK, kLeft, 105, 4, 1250}, {kHK, kLeft, 105, 6, 1658},
+        {kLP, kRight, 105, 1, 600}, {kMP, kRight, 360, 1, 600}, {kHP, kRight, 720, 1, 600}
+    };
+    for (const auto& a : attacks) {
+        for (int mode = 0; mode < 3; ++mode) {
+            const bool guard = mode == 1, miss = mode == 2;
+            cfg.startX[1] = (miss ? 1500 : a.gap)*0.5f;
+            cfg.startX[0] = -cfg.startX[1];
+            FoitDuel d;
+            CHECK(d.init(cfg));
+            const float start = d.body(1).life();
+            bool restored = false;
+            for (int t = 0; t < 145; ++t) {
+                const int pad = t < 2 ? kDown : t < 4 ? kDown | a.dir : t == 4 ? a.dir | a.key : 0;
+                d.step(static_cast<uint16_t>(pad), guard ? kRight : 0);
+                if (!restored && d.body(1).pendingChain && d.body(1).pendNode == rt::kStateCommandNode) {
+                    std::vector<uint8_t> data;
+                    d.save(data);
+                    const auto before = d.hash();
+                    d.step(0, guard ? kRight : 0);
+                    const auto after = d.hash();
+                    CHECK(d.load(data.data(), data.size()) && d.hash() == before);
+                    d.step(0, guard ? kRight : 0);
+                    CHECK(d.hash() == after);
+                    CHECK(d.load(data.data(), data.size()));
+                    restored = true;
+                }
+            }
+            const auto& stats = d.world().stats;
+            const float damage = start - d.body(1).life();
+            if (miss) {
+                CHECK(!stats.hits && !stats.blocks && !damage);
+            } else if (guard) {
+                CHECK(!stats.hits && static_cast<int>(stats.blocks) == a.hits && damage > 0 && damage < a.damage);
+            } else {
+                CHECK(static_cast<int>(stats.hits) == a.hits && damage == a.damage);
+                std::printf("  %s %d: %d hits, %.0f damage\n", a.dir == kLeft ? "Hairball" : "Ringlet", a.key, a.hits, damage);
+            }
+            if (a.dir == kLeft && !miss) CHECK(restored);
+        }
+    }
+}
+
+// Filia's forward throw deals 4 x 212 damage and replays identically after a restore.
 static void testFoitRuntimeReal(const std::vector<std::string>& dirs) {
     std::printf("[fight runtime: real Filia throw + rollback]\n");
     std::shared_ptr<foit::Character> ch;
@@ -4713,6 +4829,7 @@ static void testFoitRuntimeReal(const std::vector<std::string>& dirs) {
         skip("no filia.foit under ZDROID_TEST_DATA");
         return;
     }
+    testFiliaOpeningAndDamage(ch);
     using namespace foit::rt;
     Object p1, p2;
     init(p1, *ch, ch->body, -40.0f, true);
@@ -5968,9 +6085,25 @@ int main() {
     if (const char* o = std::getenv("ZDROID_TEST_ORACLE"); o && *o) testOracle(o);
     else { std::printf("[art decoder vs oracle]\n"); skip("set ZDROID_TEST_ORACLE (run tests/oracle/gen_oracle.py)"); }
 
-    if (const char* d = std::getenv("ZDROID_TEST_DATA"); d && *d) { testRealData(splitColon(d)); testMenuDataReal(splitColon(d)); testGbsSceneReal(splitColon(d)); testGbsAnimReal(splitColon(d)); testGbsArcReal(splitColon(d)); testMenuListAnimReal(splitColon(d)); testStoryReal(splitColon(d)); testRealMoveSets(splitColon(d)); testRealStages(splitColon(d)); }
+    std::vector<std::string> moveDirs;
+    if (const char* d = std::getenv("ZDROID_TEST_DATA"); d && *d) {
+        moveDirs = splitColon(d);
+        testRealData(moveDirs);
+        testMenuDataReal(moveDirs);
+        testGbsSceneReal(moveDirs);
+        testGbsAnimReal(moveDirs);
+        testGbsArcReal(moveDirs);
+        testMenuListAnimReal(moveDirs);
+        testStoryReal(moveDirs);
+        testRealStages(moveDirs);
+    }
     else { std::printf("[real game data]\n"); skip("set ZDROID_TEST_DATA=<core dir>:<Win dir>:<ui dir>"); }
 
+    testStateCommandHit();
+    if (const char* fd = std::getenv("ZDROID_TEST_FOIT"); fd && *fd)
+        for (const auto& dir : splitColon(fd))
+            if (std::find(moveDirs.begin(), moveDirs.end(), dir) == moveDirs.end()) moveDirs.push_back(dir);
+    if (!moveDirs.empty()) testRealMoveSets(moveDirs);
     if (const char* fd = std::getenv("ZDROID_TEST_FOIT"); fd && *fd) testFoitRuntimeReal(splitColon(fd));
     else { std::printf("[fight runtime: real Filia throw + rollback]\n"); skip("set ZDROID_TEST_FOIT=<folder with filia.foit (or characters/filia.foit)>"); }
     testFoitHitInfoSynthetic();

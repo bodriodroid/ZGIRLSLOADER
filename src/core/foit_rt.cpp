@@ -12,6 +12,7 @@ namespace foit {
 namespace rt {
 
 namespace {
+constexpr int kSlotDoPose = 135;
 void runScript(Object& o, World& w, const Chain& chain);
 }  // namespace
 
@@ -552,6 +553,7 @@ Object* spawn(Object& parent, World& w, int childIdx, float ox, float oy, const 
     c->parent = &parent;
     c->enemy = parent.enemy;
     c->id = w.nextId++;
+    c->introChild = w.match.phase == Match::Intro && (parent.introChild || lead->slots[kSlotDoPose] != 0);
     // an object born "tethered to its parent" (TETHEREDTO default 1) starts following from where the parent stands right now
     if (static_cast<int>(c->slots[57]) == 1) {
         c->tethX = parent.x;
@@ -897,7 +899,11 @@ static void nodeExec(Object& o, World& w) {
                 std::fprintf(stderr, "  [rec] tick %llu obj %d %s node %d rec %zu run=%d hit=%d gate=%d cap=%d\n",
                              static_cast<unsigned long long>(w.stats.ticks), o.id, o.st().name.c_str(), nodeI, ri, run, R.hasHit,
                              gate != nullptr, static_cast<int>(o.ring.capacity()));
-            if (run) execRecord(o, w, R, list == &node->props && ri == 0, nodeI, static_cast<int>(ri), &commit);
+            if (run) {
+                const bool command = list == &S.hdr.cmdNode;
+                // State commands and frame records can share an index but have different hits.
+                execRecord(o, w, R, !command && ri == 0, command ? kStateCommandNode : nodeI, static_cast<int>(ri), &commit);
+            }
             const Command* next = R.hasCmd ? &R.cmd : nullptr;
             if (!next) {
                 if (!extraDone && head0FallToState) {
@@ -1339,14 +1345,18 @@ Rect worldRect(const Object& o, const Box& b) {
 
 bool overlap(const Rect& a, const Rect& b) { return a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1; }
 
+const HitData* findHit(const foit::Object& def, int state, int node, int prop) {
+    if (state < 0 || static_cast<size_t>(state) >= def.states.size() || prop < 0) return nullptr;
+    const auto& hdr = def.states[static_cast<size_t>(state)].hdr;
+    if (node != kStateCommandNode && (node < 0 || static_cast<size_t>(node) >= hdr.nodes.size())) return nullptr;
+    const auto& props = node == kStateCommandNode ? hdr.cmdNode : hdr.nodes[static_cast<size_t>(node)].props;
+    const size_t i = static_cast<size_t>(prop);
+    return i < props.size() && props[i].hasHit ? &props[i].hit : nullptr;
+}
+
 const HitData* armedHit(const Object& o) {
-    if (!(o.fa & fl::A_HitActive) || o.hitState < 0 || o.hitNode < 0 || o.hitProp < 0) return nullptr;
-    if (static_cast<size_t>(o.hitState) >= o.def->states.size()) return nullptr;
-    const auto& nodes = o.def->states[static_cast<size_t>(o.hitState)].hdr.nodes;
-    if (static_cast<size_t>(o.hitNode) >= nodes.size()) return nullptr;
-    const auto& props = nodes[static_cast<size_t>(o.hitNode)].props;
-    if (static_cast<size_t>(o.hitProp) >= props.size() || !props[static_cast<size_t>(o.hitProp)].hasHit) return nullptr;
-    return &props[static_cast<size_t>(o.hitProp)].hit;
+    if (!(o.fa & fl::A_HitActive) || !o.def) return nullptr;
+    return findHit(*o.def, o.hitState, o.hitNode, o.hitProp);
 }
 
 // Does any hit box of `a` touch any hurt box of `d`?
@@ -1736,7 +1746,7 @@ void teamTags(World& w) {
 // ======================================================================================================================
 namespace {
 
-constexpr int kSlotRoundOver = 30, kSlotDoPose = 135, kSlotPlayerNum = 25, kSlotIsPoint = 27, kSlotSuperBar = 66, kSlotSuperFlash = 71;
+constexpr int kSlotRoundOver = 30, kSlotPlayerNum = 25, kSlotIsPoint = 27, kSlotSuperBar = 66, kSlotSuperFlash = 71;
 constexpr int kIntroCap = 1500;   // longest intro pose is ~430 ticks; a pose that never signals "done" must not stall the match
 constexpr int kEndCap = 1500;
 
@@ -2013,6 +2023,7 @@ void startMatch(World& w, const MatchOptions& opt) {
     m.roundTicks = opt.roundSeconds <= 0 ? 0 : opt.roundSeconds * 60;
     m.roundsToWin = std::max(1, opt.roundsToWin);
     m.introRounds = opt.introRounds;
+    m.introGoTicks = std::clamp(opt.introGoTicks, 1, kIntroCap);
     m.readyTicks = std::max(0, opt.readyTicks);
     m.endHold = std::max(0, opt.endHold);
     m.endless = opt.endless ? 1 : 0;
@@ -2041,6 +2052,11 @@ void startMatch(World& w, int roundSeconds, int roundsToWin) {
 void matchSkipIntro(World& w) {
     Match& m = w.match;
     if (m.phase != Match::Intro) return;
+    // Filia's trip draws a separate running body. A skip must retire it
+    // before Stand appears. Companions created in pre-roll stay in the world.
+    for (Object* o : w.objects)
+        if (o->leader != o && o->introChild) o->alive = false;
+    dropFinished(w);
     std::vector<Object*> L;
     leadersOf(w, L);
     for (Object* o : L) {
@@ -2237,7 +2253,8 @@ void saveWorld(const World& w, std::vector<uint8_t>& out) {
         o.put(x->tethY);
         o.put(static_cast<uint8_t>(x->tethOk));
         o.put(static_cast<uint8_t>(x->onGround));
-        o.put(static_cast<uint8_t>(x->alive));
+        // Keep the existing byte layout: older snapshots have only bit 0.
+        o.put(static_cast<uint8_t>((x->alive ? 1 : 0) | (x->introChild ? 2 : 0)));
         o.put(static_cast<int32_t>(indexOf(w.objects, x->enemy)));
         o.put(static_cast<int32_t>(indexOf(w.objects, x->target)));
         o.put(static_cast<int32_t>(indexOf(w.objects, x->attacker)));
@@ -2360,7 +2377,9 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
         x->tethY = in.get<float>();
         x->tethOk = in.get<uint8_t>() != 0;
         x->onGround = in.get<uint8_t>() != 0;
-        x->alive = in.get<uint8_t>() != 0;
+        const uint8_t lifetime = in.get<uint8_t>();
+        x->alive = (lifetime & 1) != 0;
+        x->introChild = (lifetime & 2) != 0;
         links[static_cast<size_t>(i)] = Links{in.get<int32_t>(), in.get<int32_t>(), in.get<int32_t>(), in.get<int32_t>()};
         const int32_t pendChar = in.get<int32_t>();
         const int32_t pendChild = in.get<int32_t>();
@@ -2389,13 +2408,10 @@ bool loadWorld(World& w, const std::vector<Object*>& characters, const uint8_t* 
             const foit::Character& pc = *characters[static_cast<size_t>(pendChar)]->ch;
             if (pendChild >= static_cast<int32_t>(pc.body.children.size())) return false;
             const foit::Object& pd = pendChild < 0 ? pc.body : pc.body.children[static_cast<size_t>(pendChild)];
-            if (x->pendState < 0 || static_cast<size_t>(x->pendState) >= pd.states.size()) return false;
-            const auto& nodes = pd.states[static_cast<size_t>(x->pendState)].hdr.nodes;
-            if (x->pendNode < 0 || static_cast<size_t>(x->pendNode) >= nodes.size()) return false;
-            const auto& props = nodes[static_cast<size_t>(x->pendNode)].props;
-            if (x->pendProp < 0 || static_cast<size_t>(x->pendProp) >= props.size() || x->pendCi < 0 || x->pendCi > 3) return false;
+            const HitData* hit = findHit(pd, x->pendState, x->pendNode, x->pendProp);
+            if (!hit || x->pendCi < 0 || x->pendCi > 3 || !hit->hasChain[x->pendCi]) return false;
             x->pendDef = &pd;
-            x->pendingChain = &props[static_cast<size_t>(x->pendProp)].hit.chains[x->pendCi];
+            x->pendingChain = &hit->chains[x->pendCi];
         }
     }
     // links by index

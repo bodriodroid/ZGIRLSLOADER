@@ -203,8 +203,10 @@
 {"Team loaded from Macro %d.", "Equipo cargado de Macro %d."},
 {"Move onto the last fighter of the team, then save.", "Ponte sobre el último luchador del equipo y guarda."},
 {"Save failed; the team string '%s' is invalid.", "No se pudo guardar; el texto del equipo '%s' no es válido."},
-{"Happy New Year 2027!", "¡Feliz Año Nuevo 2027!"},
 // app/menu_scene.cpp
+{"Merry Christmas!", "¡Feliz Navidad!"},
+{"Happy New Year 2027!", "¡Feliz Año Nuevo 2027!"},
+{"Happy holidays! See you on the stage.", "¡Felices fiestas! Nos vemos en el escenario."},
 {"Happy New Year! May your 2027 be full of combos and fireworks.", "¡Feliz Año Nuevo! Que tu 2027 venga lleno de combos y fuegos artificiales."},
 {"T  Teams", "T  Equipos"},
 {"V  Alt voice", "V  Voz alt."},
@@ -316,6 +318,7 @@
 {"no backdrop picture for ", "sin imagen de fondo para "},
 {" (wants ", " (pide "},
 {": generated stage", ": escenario generado"},
+{"Missing .art file. Some poses may use the selection sprite.", "Falta el archivo .art. Algunas poses pueden usar la imagen del selector."},
 // app/play_menu.cpp
 {"Back to Replays", "Volver a los replays"},
 {"Training Options...", "Opciones de entrenamiento..."},

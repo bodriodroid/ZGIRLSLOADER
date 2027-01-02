@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "msb.h"
 
@@ -34,7 +35,7 @@ std::vector<float> block(msb::Reader& r, size_t perKey, size_t* keysOut) {
 }
 }  // namespace
 
-bool parse(const std::vector<uint8_t>& data, Anim& out, std::string* err) {
+static bool parseImpl(const std::vector<uint8_t>& data, Anim& out, std::string* err, bool skeleton) {
     auto fail = [&](const std::string& why) {
         if (err) *err = why;
         return false;
@@ -46,10 +47,25 @@ bool parse(const std::vector<uint8_t>& data, Anim& out, std::string* err) {
         if (version != "3.0") return fail("unsupported animation version '" + version + "'");
         const uint32_t a = word(r), b = word(r), joints = word(r), c = word(r), tracks = word(r);
         (void)a; (void)b; (void)c;
-        if (joints != 0) return fail("skeleton animation");
-        if (tracks == 0 || tracks > 16) return fail("implausible track count");
+        if (joints && !skeleton) return fail("skeleton animation");
+        if (joints > 256) return fail("implausible joint count");
+        if ((!tracks && !joints) || tracks > 16) return fail("implausible track count");
         out.duration = r.f32();
         if (!(out.duration > 0) || !std::isfinite(out.duration)) return fail("bad duration");
+        const auto finite = [](const std::vector<float>& data) {
+            return std::all_of(data.begin(), data.end(), [](float x) { return std::isfinite(x); });
+        };
+        for (uint32_t j = 0; j < joints; ++j) {
+            JointTrack tr;
+            tr.name = readStr(r);
+            size_t ns = 0, nr = 0, nt = 0;
+            tr.scale = block(r, 3, &ns);
+            tr.rot = block(r, 4, &nr);
+            tr.trans = block(r, 3, &nt);
+            if (!ns || ns != nr || ns != nt) return fail("joint blocks of different length");
+            if (!finite(tr.scale) || !finite(tr.rot) || !finite(tr.trans)) return fail("invalid joint transform");
+            out.joints.push_back(std::move(tr));
+        }
         for (uint32_t t = 0; t < tracks; ++t) {
             UvTrack tr;
             tr.name = readStr(r);
@@ -58,12 +74,14 @@ bool parse(const std::vector<uint8_t>& data, Anim& out, std::string* err) {
             tr.rot = block(r, 1, &nr);
             tr.trans = block(r, 2, &nt);
             if (ns != nr || nr != nt || nr == 0) return fail("track blocks of different length");
+            if (!finite(tr.scale) || !finite(tr.rot) || !finite(tr.trans)) return fail("invalid UV transform");
             out.tracks.push_back(std::move(tr));
         }
         if (!r.eof()) return fail("bytes left after the last track");
     } catch (const msb::Error& e) {
         return fail(std::string("truncated: ") + e.what());
     }
+    if (out.tracks.empty()) return true;  // joint motion with fixed UVs
     // flipbook or scroll?  A scroll moves at a constant speed and covers whole textures per loop (waterfalls: 11 keys, v 0 -> 1 in 0.4 s), so its last key
     // meets its first one.  A flipbook jumps a whole sprite cell (>= 0.1 of the texture) between neighbouring keys, holds frames and does not add up to a
     // whole texture, at a rate a person would call frames (a key at least every second); a slow drift between two far-apart keys is a scroll even though
@@ -88,9 +106,16 @@ bool parse(const std::vector<uint8_t>& data, Anim& out, std::string* err) {
     return true;
 }
 
+bool parse(const std::vector<uint8_t>& data, Anim& out, std::string* err) {
+    return parseImpl(data, out, err, false);
+}
+bool parseStage(const std::vector<uint8_t>& data, Anim& out, std::string* err) {
+    return parseImpl(data, out, err, true);
+}
+
 Uv sample(const Anim& a, double seconds) {
     Uv r;
-    if (a.tracks.empty()) return r;
+    if (a.tracks.empty() || !(a.duration > 0) || !std::isfinite(seconds)) return r;
     const UvTrack& t = a.tracks[0];
     const size_t n = t.keys();
     if (n == 0) return r;

@@ -1,5 +1,4 @@
-// test_sganim.cpp - the stage texture-coordinate animations (src/core/sganim.*): built byte by byte, the ways a file can be wrong, sampling of flipbooks
-// and scrolls, and - when ZDROID_TEST_STAGES names a folder - every *.sga.msb of the real game (each one parses, or is a skeleton animation).
+// Stage animations, including the mixed joint and UV tracks in the player's own stage folders.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -7,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -107,6 +107,7 @@ int main() {
         extra.push_back(1);
         CHECK(!sganim::parse(extra, a, &err));
         CHECK(!sganim::parse(anim(0.0f, {{0, 0}}), a, &err));   // no duration
+        CHECK(!sganim::parseStage(anim(1.0f, {{0, std::numeric_limits<float>::infinity()}}), a));
         W huge;
         huge.str("3.0");
         for (int i = 0; i < 4; ++i) huge.u32(0);
@@ -131,8 +132,13 @@ int main() {
             sganim::Anim a;
             std::string err;
             ++files;
-            if (sganim::parse(bytes, a, &err)) {
-                ++ok;
+            if (sganim::parseStage(bytes, a, &err)) {
+                if (a.joints.empty()) ++ok;
+                else ++skeleton;
+                for (const auto& track : a.joints) {
+                    CHECK(!track.rot.empty() && track.rot.size() % 4 == 0);
+                    CHECK(track.trans.size() == track.scale.size() && track.trans.size() == track.rot.size()/4*3);
+                }
                 if (a.stepped) ++stepped;
                 // sampling never produces a non-finite value
                 const double dur = a.duration;
@@ -140,14 +146,12 @@ int main() {
                     const sganim::Uv u = sganim::sample(a, t);
                     if (!std::isfinite(u.tu) || !std::isfinite(u.tv) || !std::isfinite(u.su) || !std::isfinite(u.sv)) ++bad;
                 }
-            } else if (err == "skeleton animation") {
-                ++skeleton;
             } else {
                 ++bad;
                 if (bad <= 5) std::printf("  %s: %s\n", name.c_str(), err.c_str());
             }
         }
-        std::printf("real animations: %d files, %d texture animations (%d flipbooks), %d skeleton animations (not read), %d problems\n", files, ok, stepped, skeleton, bad);
+        std::printf("real animations: %d files, %d UV-only, %d with skeleton, %d flipbooks, %d problems\n", files, ok, skeleton, stepped, bad);
         CHECK(bad == 0);
     }
     std::printf("%d checks, %d failed\n", g_checks, g_fail);

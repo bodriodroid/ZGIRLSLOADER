@@ -19,6 +19,7 @@ class Stage3DGfx {
 public:
     struct Cpu {
         stage3d::Stage stage;
+        bool horizontalCamera = false;
         struct Tex {
             std::string name;   // material, as the meshes name it
             DdsImage img;
@@ -52,6 +53,7 @@ private:
     std::vector<SDL_Texture*> tex_;     // per entry of stage_.materials
     std::vector<int> pieceTex_;         // per piece: index into tex_ (-1: nothing to draw it with)
     bool usable_ = false;
+    bool horizontalCamera_ = false, software_ = false;
     stage3d::Frame frame_;
     std::vector<SDL_Vertex> verts_;
     double drawMs_ = 0;

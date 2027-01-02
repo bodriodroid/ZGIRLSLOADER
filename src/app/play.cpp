@@ -74,6 +74,12 @@ bool zgFlag(const char* envName, const char* word) {
     return false;
 }
 
+Col stageAmbient(const LevelInfo* lv) {
+    if (!lv) return Col{85, 96, 122, 255};
+    const auto channel = [](int c) { return static_cast<uint8_t>(std::clamp(c, 0, 255)); };
+    return Col{channel(lv->ambient[0]), channel(lv->ambient[1]), channel(lv->ambient[2]), 255};
+}
+
 Col mixCol(Col a, Col b, double t) {
     return Col{static_cast<uint8_t>(a.r + (b.r - a.r) * t), static_cast<uint8_t>(a.g + (b.g - a.g) * t),
                static_cast<uint8_t>(a.b + (b.b - a.b) * t), static_cast<uint8_t>(a.a + (b.a - a.a) * t)};
@@ -193,6 +199,8 @@ void Skin::reset(SDL_Renderer* r) {
     ms_ = fight::MoveSet{};
     art_.clear();
     artPt_.clear();
+    needsArt_ = needsArtPt_ = false;
+    paletteFile_.clear();
     tables_.clear();
     pal_ = Palette{};
     ok = false;
@@ -255,13 +263,15 @@ bool Skin::loadData(const GameData& gd, const CharacterAssets& c, int palIdx, st
     if (art_.empty() && artPt_.empty()) return fail("neither .art nor .art-pt could be read for " + c.name);
 
     Palette pal = fallbackPalette();
+    paletteFile_ = palPath;
     if (!palPath.empty()) {   // the colours picked in the Character Select (the game's own or a mods/pal one)
         std::string pe;
         if (!GameData::loadPalette(palPath, pal, &pe)) pal = fallbackPalette();
     } else if (!c.palettes.empty()) {
         const int idx = std::clamp(palIdx, 0, static_cast<int>(c.palettes.size()) - 1);
         std::string pe;
-        if (!GameData::loadPalette(c.palettes[idx].second, pal, &pe)) pal = fallbackPalette();
+        paletteFile_ = c.palettes[idx].second;
+        if (!GameData::loadPalette(paletteFile_, pal, &pe)) pal = fallbackPalette();
     }
     // a palette made by a tool does not say which of its colours take the stage's light: use the character's own palette for that
     for (const auto& own : c.palettes) {
@@ -274,12 +284,14 @@ bool Skin::loadData(const GameData& gd, const CharacterAssets& c, int palIdx, st
     tables_ = buildRgbaTables(pal);
     lit_ = buildLitTable(pal);
     pal_ = pal;
-    needsArtPt_ = false;
     for (const foit::Frame& f : ch->frames) {
-        if (f.src != 4) continue;
-        for (int sl = 0; sl < foit::kSlots && !needsArtPt_; ++sl)
-            if (!f.img[sl].placeholder()) needsArtPt_ = true;
-        if (needsArtPt_) break;
+        if (f.src != 4 && f.src != 5) continue;
+        bool& needed = f.src == 4 ? needsArtPt_ : needsArt_;
+        if (needed) continue;
+        for (const auto& img : f.img) {
+            if (!img.placeholder()) { needed = true; break; }
+        }
+        if (needsArt_ && needsArtPt_) break;
     }
     if (!ms_.build(ch, &e)) return fail(e);
     ok = true;
@@ -397,7 +409,7 @@ const Skin::Tex& Skin::image(SDL_Renderer* r, uint16_t fidx, int slot, bool mirr
 
 size_t Skin::frameBytes(uint16_t fidx) const {
     const foit::Frame* fr = ms_.frame(fidx);
-    if (!fr) return 0;
+    if (!fr || !hasFrameBank(*fr)) return 0;
     size_t total = 0;
     for (int slot = 0; slot < foit::kSlots; ++slot) {
         const foit::Image& im = fr->img[slot];
@@ -409,7 +421,7 @@ size_t Skin::frameBytes(uint16_t fidx) const {
 
 bool Skin::prefetch(SDL_Renderer* r, uint16_t idx, bool mirrored) {
     const foit::Frame* fr = ms_.frame(idx);
-    if (!r || !fr) return false;
+    if (!r || !fr || !hasFrameBank(*fr)) return false;
     bool decoded = false;
     for (int slot = 0; slot < foit::kSlots; ++slot) {
         if (fr->img[slot].placeholder()) continue;
@@ -420,9 +432,33 @@ bool Skin::prefetch(SDL_Renderer* r, uint16_t idx, bool mirrored) {
     return decoded;
 }
 
+// When the main bank is missing, use the selected palette and the idle sprite's foot
+// anchor. Empty frames and helper objects must stay invisible.
+bool Skin::drawMissingBody(GameUi& gfx, menu::CharSprites& sprites, int ms, const fight::FoitView& v,
+                           double x, double y, double scale) const {
+    if (!lacksNeededArt() || !v.body || v.skipped || v.frame < 0 || v.alpha <= 0 || !v.xscale || !v.yscale) return false;
+    const auto* fr = ms_.frame(static_cast<uint16_t>(v.frame));
+    if (!fr || fr->src != 5 || !gfx.renderer() || !gfx.vfs()) return false;
+    bool visible = false;
+    for (const auto& im : fr->img) if (!im.placeholder()) { visible = true; break; }
+    if (!visible) return false;
+    const auto* spr = sprites.get(gfx, name, paletteFile_);
+    if (!spr || spr->idle.empty()) return false;
+    const auto& im = spr->idle[static_cast<size_t>(std::max(ms, 0) / menu::CharSprites::kFrameMs) % spr->idle.size()];
+    // The selection atlas is authored at half the battle sprite resolution.
+    const float sx = static_cast<float>(2.0 * scale * std::abs(v.xscale));
+    const float sy = static_cast<float>(2.0 * scale * std::abs(v.yscale));
+    const bool mirror = v.xscale < 0 ? v.faceRight : !v.faceRight;
+    const SDL_FRect dst{static_cast<float>(x) - (mirror ? im.w - im.hotX : im.hotX)*sx,
+                        static_cast<float>(y) - im.hotY*sy, im.w*sx, im.h*sy};
+    SDL_SetTextureAlphaMod(im.tex, static_cast<Uint8>(255*std::clamp(v.alpha, 0.0f, 1.0f)));
+    return SDL_RenderCopyExF(gfx.renderer(), im.tex, nullptr, &dst, 0, nullptr,
+                             mirror ? SDL_FLIP_HORIZONTAL : SDL_FLIP_NONE) == 0;
+}
+
 int Skin::drawFrame(SDL_Renderer* r, uint16_t idx, double feetX, double feetY, double scale, bool faceRight, double xs, double ys, double alpha) {
     const foit::Frame* fr = ms_.frame(idx);
-    if (!fr) return 0;
+    if (!fr || !hasFrameBank(*fr)) return 0;
     if (xs == 0.0 || ys == 0.0 || alpha <= 0.0) return 0;   // scaled to nothing / invisible: a deliberate "not drawn", not a missing frame
     if (xs < 0) {   // a negative stretch mirrors the art
         faceRight = !faceRight;
@@ -499,7 +535,7 @@ void Skin::setSuperOutline(const float a[3], const float b[3], float mix, float 
 int Skin::drawShadow(SDL_Renderer* r, uint16_t idx, double feetX, double floorY, double air, double scale, bool faceRight, double flat,
                      double alpha, bool fade, double fadeDist) {
     const foit::Frame* fr = ms_.frame(idx);
-    if (!fr) return 0;
+    if (!fr || !hasFrameBank(*fr)) return 0;
     if (gpu_) {
         const int n = drawShadowGpu(r, idx, feetX, floorY, air, scale, faceRight, flat, alpha, fade, fadeDist);
         if (n >= 0) return n;
@@ -815,6 +851,7 @@ bool PlayScreen::onBack() {
 }
 
 void PlayScreen::leaveMatch() {
+    standIns_.clear();
     leftReplay_ = replay_;
     replay_ = false;
     recording_ = false;
@@ -1267,6 +1304,7 @@ void PlayScreen::beginLoad(const std::string& key) {
         const LevelInfo* lv0 = (stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size())) ? &levels_[stageIdx_] : nullptr;
         fighterLight_ = lv0 ? FighterLight::fromLevel(*lv0) : FighterLight{};
     }
+    standIns_.clear();
     for (Skin& sk : skin_) sk.reset(ren_);
     applyDevToSkins(ren_);
     bg_.reset(ren_);
@@ -1488,6 +1526,7 @@ void PlayScreen::updateLoading(int dtMs) {
             const uint32_t k = (static_cast<uint32_t>(p) << 16) | fi;
             if (std::find(seen.begin(), seen.end(), k) != seen.end()) return;
             const size_t cost = skin_[p].frameBytes(fi);
+            if (!cost) return;
             if (limit && spent[p] + cost > skin_[p].cacheLimit() * 7 / 10) return;   // "Full" never overfills the texture budget
             spent[p] += cost;
             seen.push_back(k);
@@ -1582,9 +1621,6 @@ void PlayScreen::finishLoad() {
         duel_.ms[0] = &skin_[0].moves();
         duel_.ms[1] = &skin_[1].moves();
         duel_.stageHalf = lv ? std::max(600, lv->width / 2 - 150) : 1700;
-        for (int i = 0; i < 2; ++i)
-            if (skin_[i].lacksNeededArtPt())
-                std::printf("[play] %s: no .art-pt - frames that live in it will be drawn as a dummy\n", playerName(i).c_str());
     }
     // debugging aids for headless runs (smoke screenshots): both sides on the AI, boxes visible
     if (zgFlag("ZDROID_PLAY_DEMO", "demo")) cpu_[0] = cpu_[1] = true;
@@ -1700,12 +1736,13 @@ void PlayScreen::startRound() {
         syncFoitFlow();
         return;
     }
-    const bool intro = !training_ && dev_.roundIntro && !zgFlag("ZDROID_PLAY_NOINTRO", "nointro");
+    const bool opening = !training_ && !zgFlag("ZDROID_PLAY_NOINTRO", "nointro");
+    const bool intro = opening && dev_.roundIntro;
     const int introTicks = intro ? cardTicks() : 30;
     const LevelInfo* lv = (stageIdx_ >= 0 && stageIdx_ < static_cast<int>(levels_.size())) ? &levels_[stageIdx_] : nullptr;
     // The first round of a match opens with each fighter's entrance animation (the game's IntroPose_Choice picks one at random).
     int entrance[2] = {-1, -1};
-    if (intro && duelMode_ && round_ == 1 && dev_.entrances && !zgFlag("ZDROID_PLAY_NOAPPEAR", "noappear"))
+    if (opening && duelMode_ && round_ == 1 && dev_.entrances && !zgFlag("ZDROID_PLAY_NOAPPEAR", "noappear"))
         for (int i = 0; i < 2; ++i)
             if (skin_[i].hasMoves()) entrance[i] = pickIntro(skin_[i].moves());
     const bool appear = entrance[0] >= 0 || entrance[1] >= 0;
@@ -1775,7 +1812,7 @@ uint16_t PlayScreen::aiButtons(int me) {
     const double u = duelMode_ ? 2.4 : 1.0;  // thresholds below are in the generic runtime's units
     const double dist = std::abs(dx) / u;
     const uint32_t r = aiRandom();
-    const int react = difficulty_ == 0 ? 32 : (difficulty_ == 1 ? 68 : 94);
+    const uint32_t react = difficulty_ == 0 ? 32 : (difficulty_ == 1 ? 68 : 94);
     uint16_t btn = 0;
 
     // Hold "away from the attacker" - that is what the runtime counts as a block.
@@ -2045,14 +2082,16 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     c.roundSeconds = timeLimitSec_;
     c.roundsToWin = roundsToWin_;
     c.training = training_;
-    const bool intro = !training_ && dev_.roundIntro && !zgFlag("ZDROID_PLAY_NOINTRO", "nointro");
-    c.introPoses = intro && dev_.entrances && !zgFlag("ZDROID_PLAY_NOAPPEAR", "noappear");
+    const bool opening = !training_ && !zgFlag("ZDROID_PLAY_NOINTRO", "nointro");
+    const bool intro = opening && dev_.roundIntro;
+    c.introPoses = opening && dev_.entrances && !zgFlag("ZDROID_PLAY_NOAPPEAR", "noappear");
     c.readyTicks = intro ? cardTicks() : 0;   // the round card
     c.endHold = 300;   // K.O. text (<= 90 ticks) + the 208 ticks of the "Round Win" animation                         // the K.O. / TIME UP banner
     c.tieBreak = true;
     if (replay_) {   // the recorded match's own rules: the dev options of today do not change what happened
         c.readyTicks = playHead_.intro ? playHead_.readyTicks : 0;
         c.introPoses = playHead_.entrances;
+        c.introGoTicks = playHead_.introGoTicks;
         c.preRollTicks = playHead_.preRoll;
         c.introSeed = playHead_.introSeed;
     } else if (c.introPoses) {
@@ -2076,9 +2115,18 @@ bool PlayScreen::buildFoit(const LevelInfo* lv) {
     dizzySum_ = c.dizzyText.empty() ? 0u : replay::sum32(c.dizzyText.data(), c.dizzyText.size());
     replayBegin(c);
     for (int& h : heldFrame_) h = -1;
-    for (int i = 0; i < 2; ++i) {   // a roster entry without its .art-pt cannot draw about half of its frames: say so instead of failing silently
-        if (skin_[i].hasArt() && skin_[i].lacksNeededArtPt()) {
-            std::printf("[play] %s has no .art-pt: the frames that live in it (about half of the animations) cannot be drawn\n", skin_[i].name.c_str());
+    for (const Skin& skin : skin_) {
+        if (!skin.ok) continue;
+        if (skin.lacksNeededArt()) {
+            std::printf("[play] %s has no .art, using the selection sprite for missing poses when available\n", skin.name.c_str());
+            if (!artWarned_) {
+                artWarned_ = true;
+                showToast(zloc::tr("Missing .art file. Some poses may use the selection sprite.",
+                                   "Falta el archivo .art. Algunas poses pueden usar la imagen del selector."));
+            }
+        }
+        if (skin.lacksNeededArtPt()) {
+            std::printf("[play] %s has no .art-pt, some poses are unavailable\n", skin.name.c_str());
             if (!artPtWarned_) {
                 artPtWarned_ = true;
                 showToast(tr("MissingArtPt", "A character is missing its .art-pt file: some animations will look frozen"));
@@ -2335,8 +2383,8 @@ void PlayScreen::stepSim(uint16_t p1, uint16_t p2) {
         if (done || appearSkip_ || --introT_ <= 0) {
             if (duelMode_)
                 for (int i = 0; i < 2; ++i) fight::duelSkipIntro(st_.p[i], skin_[i].moves());
-            introStage_ = 1;
-            introT_ = cardTicks();
+            introStage_ = dev_.roundIntro ? 1 : 0;
+            introT_ = introStage_ ? cardTicks() : 0;
             introBound_ = -1;
             appearSkip_ = false;
         }
@@ -2512,7 +2560,7 @@ void PlayScreen::prefetchFrames() {
     auto want = [&](int p, uint16_t fi) {
         if (fi == fight::kNoFrame || pf_.size() >= 8 || launched >= 3) return;
         const foit::Frame* fr = skin_[p].moves().frame(fi);
-        if (!fr) return;
+        if (!fr || !skin_[p].hasFrameBank(*fr)) return;
         bool missing = false;
         for (int slot = 0; slot < foit::kSlots && !missing; ++slot)
             if (!fr->img[slot].placeholder() && !skin_[p].cached(fi, slot, mir[p])) missing = true;
@@ -2820,8 +2868,7 @@ void fillRectF(SDL_Renderer* r, double x, double y, double w, double h, Col c) {
 void PlayScreen::drawGeneratedStage(Ui& ui, const LevelInfo* lv, double cx, double s, int floorY, double bound) {
     (void)bound;
     SDL_Renderer* r = ui.r;
-    const int amb[3] = {lv ? lv->ambient[0] : 85, lv ? lv->ambient[1] : 96, lv ? lv->ambient[2] : 122};
-    const Col ambient{static_cast<uint8_t>(amb[0]), static_cast<uint8_t>(amb[1]), static_cast<uint8_t>(amb[2]), 255};
+    const Col ambient = stageAmbient(lv);
     const Col skyTop = mixCol(Col{8, 8, 14, 255}, ambient, 0.30);
     const Col skyMid = mixCol(ambient, Col{255, 214, 190, 255}, 0.18);
     const Col skyBot = mixCol(ambient, Col{255, 226, 200, 255}, 0.34);
@@ -2929,11 +2976,11 @@ void PlayScreen::drawWorld(Ui& ui, SDL_Renderer* r) {
     auto sx = [&](double ux) { return 0.5 * viewW_ + (ux - cx) * s + shx; };
     auto sy = [&](double uy) { return floorYd - uy * s * vex; };
 
+    bool drewStage = false;
     if (stage3d) {
         // ---- the stage's 3D scene, seen through the camera the 2D picture would have had (stage3d.h): the fight plane is where the
         // fighters stand, everything else of the scene is in front of / behind it with real perspective
-        const int amb[3] = {lv ? lv->ambient[0] : 85, lv ? lv->ambient[1] : 96, lv ? lv->ambient[2] : 122};
-        const Col ambient{static_cast<uint8_t>(amb[0]), static_cast<uint8_t>(amb[1]), static_cast<uint8_t>(amb[2]), 255};
+        const Col ambient = stageAmbient(lv);
         gradientRect(r, 0, 0, static_cast<float>(viewW_), static_cast<float>(floorYd), mixCol(Col{10, 10, 16, 255}, ambient, 0.35), mixCol(ambient, Col{255, 210, 180, 255}, 0.25));
         ui.fill(Rect{0, static_cast<int>(floorYd), viewW_, 360 - static_cast<int>(floorYd)}, Col{6, 5, 8, 255});
         stage3d::Fit fit;
@@ -2946,19 +2993,20 @@ void PlayScreen::drawWorld(Ui& ui, SDL_Renderer* r) {
         fit.s = s / units;
         fit.cx = cx * units;
         fit.floorY = floorYd;
-        stage3d_.draw(r, fit, shx, 0, static_cast<double>(stage3dTicks_) / 60.0);
+        drewStage = stage3d_.draw(r, fit, shx, 0, static_cast<double>(stage3dTicks_) / 60.0) > 0;
         // Auto: a device that spends too long on the 3D pass goes back to the picture (the match is never slowed for a backdrop)
-        if (dev_.stage3d == devopt::Stage3d::Auto && !stage3dSlow_) {
+        if (bg_.tex && dev_.stage3d == devopt::Stage3d::Auto && !stage3dSlow_) {
             stage3dSlowFrames_ = stage3d_.drawMs() > 9.0 ? stage3dSlowFrames_ + 1 : std::max(0, stage3dSlowFrames_ - 2);
             if (stage3dSlowFrames_ > 150) {
                 stage3dSlow_ = true;
                 std::printf("[play] stage 3D: %.1f ms per frame is too slow here, back to the 2D picture\n", stage3d_.drawMs());
             }
         }
-    } else if (bg_.tex) {
+    }
+    // A failed geometry call or an unusable camera must not leave an empty stage.
+    if (!drewStage && bg_.tex) {
         // ---- sky behind the picture (visible only where the picture does not reach)
-        const int amb[3] = {lv ? lv->ambient[0] : 85, lv ? lv->ambient[1] : 96, lv ? lv->ambient[2] : 122};
-        const Col ambient{static_cast<uint8_t>(amb[0]), static_cast<uint8_t>(amb[1]), static_cast<uint8_t>(amb[2]), 255};
+        const Col ambient = stageAmbient(lv);
         gradientRect(r, 0, 0, static_cast<float>(viewW_), static_cast<float>(floorYd), mixCol(Col{10, 10, 16, 255}, ambient, 0.35), mixCol(ambient, Col{255, 210, 180, 255}, 0.25));
 
         // ---- pre-rendered 2D backdrop from the .lvl (decoded while the loading screen was up, see beginLoad)
@@ -2981,7 +3029,7 @@ void PlayScreen::drawWorld(Ui& ui, SDL_Renderer* r) {
         const SDL_FRect dst{static_cast<float>(bx), static_cast<float>(floorYd - kGround * dh), static_cast<float>(dw), static_cast<float>(dh)};
         SDL_RenderCopyF(r, bg_.tex, nullptr, &dst);
         const double bgBottom = dst.y + dst.h;
-if (bgBottom < 360) {
+        if (bgBottom < 360) {
             const int fy = std::max(0, static_cast<int>(bgBottom));
             if (pano) {   // the floor goes on below the picture: its last rows, stretched to the bottom of the screen
                 const SDL_Rect strip{0, std::max(0, bg_.h - 3), bg_.w, std::min(3, bg_.h)};
@@ -2991,7 +3039,7 @@ if (bgBottom < 360) {
                 ui.fill(Rect{0, fy, viewW_, 360 - fy}, Col{6, 5, 8, 255});   // picture ends above the screen's bottom edge
             }
         }
-    } else {
+    } else if (!drewStage) {
         drawGeneratedStage(ui, lv, cx, s, floorY, bound);
     }
 
@@ -3049,7 +3097,7 @@ if (bgBottom < 360) {
     }
 
     if (foitMode_)   // bodies, partners and everything they spawned, in the shipped game's layer order
-        for (const fight::FoitView& v : views_) drawFoitView(ui, r, v, sx(v.x), sy(v.y), s);
+        for (const fight::FoitView& v : views_) drawFoitView(r, v, sx(v.x), sy(v.y), s);
     for (int i = 0; i < 2; ++i) {
         if (!flash[i].on) continue;
         const int rad = static_cast<int>(flash[i].unit * 0.28) + (10 - hitFlash_[i]) * 2;
@@ -3158,7 +3206,7 @@ bool PlayScreen::drawFx32View(SDL_Renderer* r, const fight::FoitView& v, double 
 }
 
 // One object of the data driven fight at its feet point: the frame its node shows, stretched / faded by its own XSCALE / YSCALE / ALPHA.
-void PlayScreen::drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s) {
+void PlayScreen::drawFoitView(SDL_Renderer* r, const fight::FoitView& v, double fx, double fy, double s) {
     if (drawFx32View(r, v, fx, fy, s)) return;
     if (v.frame < 0 || v.xscale == 0 || v.yscale == 0 || v.alpha <= 0) return;   // nothing to show (yet)
     const int slot = skinSlotOf(v);
@@ -3180,6 +3228,10 @@ void PlayScreen::drawFoitView(Ui& ui, SDL_Renderer* r, const fight::FoitView& v,
     if (fr)
         for (int k = 0; k < foit::kSlots && !anyImage; ++k) anyImage = !fr->img[k].placeholder();
     if (!anyImage) return;
+    if (sk.lacksNeededArt()) {
+        hudInit(r);
+        if (sk.drawMissingBody(hud_, standIns_, (stage3dTicks_ % 36000)*1000/60, v, fx, fy, s)) return;
+    }
     if (heldFrame_[slot] >= 0 && heldFrame_[slot] != v.frame)
         sk.drawFrame(r, static_cast<uint16_t>(heldFrame_[slot]), fx, fy, s, v.faceRight, v.xscale, v.yscale, v.alpha);
 }

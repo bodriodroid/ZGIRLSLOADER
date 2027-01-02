@@ -47,6 +47,7 @@ struct Header {
     uint64_t endHash = 0;               // FoitDuel::hash() after the last tick (0 = not recorded)
     uint32_t introSeed = 0;             // zero on recordings made before randomised entrances
     uint32_t dizzy = 0;                 // sum of the stun table file the match used (0 = none): another table plays another match
+    int introGoTicks = 90;              // legacy recordings used a fixed 90-tick hold
 };
 
 // What both pads held on one tick (fight::kLeft ... bit masks).

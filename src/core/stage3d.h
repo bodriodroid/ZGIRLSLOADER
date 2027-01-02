@@ -1,7 +1,7 @@
 // stage3d.h - the 3D backdrop of a stage, as geometry the 2D fight camera can look at (C++17, no platform dependencies).
 //
 // A 3D stage folder holds `background.sgi.msb` (sgscene.h: which meshes, where) and one `<mesh>.sgm.msb` per instance (sgmesh.h).  load() turns
-// that into world-space triangle lists ("pieces", still pose: skeleton animations are not played yet).  fitCamera() then places a pinhole camera
+// that into world-space triangle lists ("pieces", initial pose, animated from .sgs and .sga on each draw).  fitCamera() then places a pinhole camera
 // so that the *fight plane* - the quad every scene carries under the name "FightPlane", which is the stage's whole 3750x2000 front view - lands
 // exactly where the 2D fight camera (zoom `s`, pan `cx`, floor line `floorY`) puts the stage, and render() projects, clips, sorts back to front and
 // splits the triangles that perspective would bend into flat batches a 2D renderer can draw.
@@ -14,6 +14,7 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -29,22 +30,24 @@ struct Vtx {
 };
 
 // One mesh instance in its place in the world.
+struct Rig;
 struct Piece {
     std::string name, material;      // node name ("BGMesh2"), texture name ("asg_labs")
     std::vector<Vtx> v;              // world space
     std::vector<uint16_t> idx;       // 3 per triangle
     float lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};   // world bounding box
     bool tiled = false;              // its texture coordinates run well past 0..1: the texture repeats (floors, water, fog); a mere overshoot is a baked picture's edge
-    bool skinned = false;            // drawn in its bind pose
+    bool skinned = false;            // vertex weights in the source mesh
     bool animated = false;           // the scene gives it an "idle" animation
-    int anim = -1;                   // index into Stage::anims when that animation moves its texture coordinates (flipbook / scroll); skeleton animations are not played yet
+    int anim = -1;                   // index into Stage::anims
+    std::shared_ptr<const Rig> rig;  // null for static geometry and UV-only animation
 };
 
 struct Stage {
     std::vector<Piece> pieces;                 // in the scene's order
     bool havePlane = false;                    // the scene has a FightPlane
     float planeLo[3] = {0, 0, 0}, planeHi[3] = {0, 0, 0};
-    std::vector<sganim::Anim> anims;           // the texture-coordinate animations the pieces use
+    std::vector<sganim::Anim> anims;           // shared animation data
     std::vector<std::string> materials;        // distinct texture names of the pieces
     std::vector<std::string> missingMeshes;    // meshes the scene names and the folder does not have
     size_t triangles() const {
@@ -99,8 +102,9 @@ struct Options {
     double maxEdgePx = 40;             // a triangle seen with perspective is split until its edges are shorter than this
     double nearDepth = 0.5;            // mesh units in front of the eye
     double offsetX = 0, offsetY = 0;   // added to every output point (camera shake)
-    double time = 0;                   // seconds, for the texture-coordinate animations
+    double time = 0;                   // seconds, for joint and texture animation
     size_t maxTris = 80000;            // a frame never emits more than this many triangles
+    double maxFlatSpan = 0;            // optional software rasterizer limit for large, flat quads
 };
 
 struct Frame {

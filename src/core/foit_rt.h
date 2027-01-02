@@ -133,6 +133,8 @@ constexpr float kStartHealth = 10000.0f;
 
 struct World;
 
+constexpr int kStateCommandNode = -2;  // hit record in StateHeader::cmdNode, -1 still means unarmed
+
 struct Object {
     const foit::Object* def = nullptr;
     const foit::Character* ch = nullptr;
@@ -187,6 +189,7 @@ struct Object {
     Object* target = nullptr;
     Object* attacker = nullptr;
     Object* parent = nullptr;
+    bool introChild = false;  // helper spawned by an entrance, retired on skip
     bool alive = true;
 
     float facing() const { return slots[56]; }
@@ -231,6 +234,7 @@ struct Event {
 //   ROUNDOVER (slot 30): < 0 the round intro is playing, 0 the fight is on, > 0 the round is over (1 = KO, 2 = time over)
 //   DOPOSE    (slot 135): the match layer asks for a pose: > 0 win pose, < 0 lose pose; the pose states write 0 back when they are done.
 // `Match` is the part that sits above the characters: it sets those two slots, waits for the poses, runs the clock, counts rounds.
+constexpr int kIntroGoTicks = 12;  // allow the entrance choice before releasing the pose
 struct Match {
     // Settle: a point character ran out of life; the round is not over (ROUNDOVER stays 0, so the killing blow can still wall-bounce)
     // until the fallen fighter has landed and stopped
@@ -249,7 +253,7 @@ struct Match {
     int32_t phaseTicks = 0;         // ticks spent in the current phase
     int32_t settleTicks = 20;       // how long the fallen fighter must lie still before the round counts as over
     int32_t still = 0;              // Settle: consecutive ticks the fallen fighter has been on the ground and not moving
-    int32_t introGoTicks = 90;      // ticks after the round starts at which the intro poses are told to go (DOPOSE 1 -> 2)
+    int32_t introGoTicks = kIntroGoTicks;  // DOPOSE 1 -> 2
     int32_t timeouts = 0;           // phases that were cut short because a pose never signalled "done" (diagnostic)
     int32_t introRounds = 1000;     // the first N rounds open with the fighters' entrance poses (a normal match: 1; the default: every round)
     int32_t readyTicks = 0;         // hold between the poses and the fight (the "Take N" card); the clock and the fighters wait
@@ -350,6 +354,7 @@ struct MatchOptions {
     bool endless = false;    // training: no clock, nobody dies
     bool tieBreak = false;   // a drawn match plays a deciding extra round instead of ending as a draw (assumed rule)
     int preRollTicks = kPreRollTicks;   // 0 only to play back a recording made before the pre-roll existed
+    int introGoTicks = kIntroGoTicks;
 };
 void startMatch(World& w, const MatchOptions& opt);
 // Cuts the entrance poses short: everybody stands, the flow goes on with Ready / Fight.

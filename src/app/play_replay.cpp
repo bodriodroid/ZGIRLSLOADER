@@ -62,6 +62,7 @@ void PlayScreen::replayBegin(const fight::FoitDuelConfig& c) {
     h.intro = c.readyTicks > 0;
     h.readyTicks = c.readyTicks;
     h.entrances = c.introPoses;
+    h.introGoTicks = c.introGoTicks;
     h.introSeed = c.introSeed;
     h.preRoll = c.preRollTicks;
     h.dizzy = dizzySum_;

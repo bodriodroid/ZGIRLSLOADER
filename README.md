@@ -9,6 +9,8 @@ ZGirlsLoader has now opened its official server for the community.
 
 > Cambios de esta versión: ver `docs/es/CAMBIOS_ZGIRLS.md`.
 
+> [Guía de Filia, escenarios 3D y tema Navidad](docs/es/FILIA_Y_ESCENARIOS.md)
+
 > Versions: **1.0.0.0 will be the main release**; until then builds are numbered `0.x.y.z-Dev` (now `0.1.0.1-Dev`; no date in the name; `versionCode` keeps increasing so Android installs over the previous build).
 
 ## 0.1.0.1-Dev: Happy New Year 2027!

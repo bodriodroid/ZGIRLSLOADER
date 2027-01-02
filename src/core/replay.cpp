@@ -56,6 +56,7 @@ std::string writeIni(const Header& h) {
     o << "TimeLimit: " << h.timeLimitSec << "\n";
     o << "Intro: " << (h.intro ? 1 : 0) << "\n";
     o << "ReadyTicks: " << h.readyTicks << "\n";
+    o << "IntroGoTicks: " << h.introGoTicks << "\n";
     o << "Entrances: " << (h.entrances ? 1 : 0) << "\n";
     if (h.introSeed) o << "IntroSeed: " << h.introSeed << "\n";
     o << "PreRoll: " << h.preRoll << "\n";
@@ -99,6 +100,7 @@ bool readIni(const std::string& text, Header& out) {
         else if (key == "TimeLimit") h.timeLimitSec = std::clamp(num(), 0, 999);
         else if (key == "Intro") h.intro = num() != 0;
         else if (key == "ReadyTicks") h.readyTicks = std::clamp(num(), 0, 600);
+        else if (key == "IntroGoTicks") h.introGoTicks = num();
         else if (key == "Entrances") h.entrances = num() != 0;
         else if (key == "IntroSeed") h.introSeed = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
         else if (key == "PreRoll") h.preRoll = std::clamp(num(), 0, 600);

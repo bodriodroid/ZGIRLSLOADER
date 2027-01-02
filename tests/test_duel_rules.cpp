@@ -467,13 +467,33 @@ static void testScriptEntrances() {
     CHECK(seen == 7 && different);
     replay::Header h, loaded;
     h.side[0].fighter[0] = h.side[1].fighter[0] = "test";
+    h.introGoTicks = cfg.introGoTicks;
+    std::string old = replay::writeIni(h);
+    const size_t begin = old.find("IntroGoTicks:");
+    CHECK(begin != std::string::npos);
+    if (begin != std::string::npos) old.erase(begin, old.find('\n',begin) - begin + 1);
+    CHECK(replay::readIni(old, loaded) && loaded.introGoTicks == 90);
     h.introSeed = 0xf1234567u;
     CHECK(replay::readIni(replay::writeIni(h), loaded) && loaded.introSeed == h.introSeed);
+    CHECK(loaded.introGoTicks == 12);
     h.introSeed = 0;
     CHECK(replay::readIni(replay::writeIni(h), loaded) && loaded.introSeed == 0);
     cfg.introSeed = loaded.introSeed;
     FoitDuel legacy;
     CHECK(legacy.init(cfg) && legacy.member(0, 0).rng == 0x1234567u);
+    // With entrance poses on and the round card off, skipping must not put
+    // the skip button into the first live sample.
+    FoitDuel direct;
+    auto noCard = cfg;
+    noCard.readyTicks = 0;
+    CHECK(direct.init(noCard));
+    direct.step(0, 0);
+    direct.step(0, 0);
+    CHECK(direct.phase() == foit::rt::Match::Intro);
+    direct.step(kLP, 0);
+    CHECK(direct.phase() == foit::rt::Match::Fight);
+    const auto* first = direct.body(0).ring.at(0);
+    CHECK(first && first->btn[foit::rt::SlotLP] == foit::rt::BtnUp);
     cfg.introPoses = false;
     CHECK(legacy.init(cfg) && legacy.phase() == foit::rt::Match::Ready);
 }

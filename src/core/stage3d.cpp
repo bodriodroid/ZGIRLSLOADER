@@ -1,10 +1,12 @@
 #include "stage3d.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <memory>
 
+#include "msb.h"
 #include "sgmesh.h"
 #include "sgscene.h"
 
@@ -20,6 +22,130 @@ std::string nodeName(const std::string& path) {
 
 }  // namespace
 
+// The mesh is in bind space. The .sgs stores joint parents (including forward
+// references), and .sga supplies LOCAL scale, quaternion (w,x,y,z) and offset.
+using Mat = std::array<float, 16>;
+using Point = std::array<float, 3>;
+struct Rig {
+    std::shared_ptr<const sgmesh::Mesh> mesh;
+    Mat instance;
+    std::vector<int> parent, track, order;
+};
+
+namespace {
+Mat mul(const Mat& a, const Mat& b) {
+    Mat m{};
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x)
+            for (int j = 0; j < 4; ++j) m[4*y+x] += a[4*y+j] * b[4*j+x];
+    return m;
+}
+
+std::shared_ptr<Rig> readRig(const std::vector<uint8_t>& bytes, const std::shared_ptr<const sgmesh::Mesh>& mesh,
+                             const float* instance, const sganim::Anim& a) {
+    const size_t n = mesh->joints.size();
+    if (!n || n > 256 || a.joints.empty()) return {};
+    auto rig = std::make_shared<Rig>();
+    rig->mesh = mesh;
+    std::copy_n(instance, 16, rig->instance.begin());
+    msb::Reader r(bytes);
+    try {
+        if (r.u64() != 3 || r.strFixed(3) != "2.0" || r.u64() != n) return {};
+        for (size_t i = 0; i < n; ++i) {
+            const auto& name = mesh->joints[i].path;
+            if (r.u64() != name.size() || r.strFixed(name.size()) != name) return {};
+            const auto it = std::find_if(a.joints.begin(), a.joints.end(), [&](const auto& t) { return t.name == name; });
+            if (it == a.joints.end()) return {};
+            rig->track.push_back(static_cast<int>(it - a.joints.begin()));
+            // A raw 32-bit parent index. Reader::u32 would consume eight bytes.
+            const auto b = r.raw(4);
+            const uint32_t parent = (uint32_t(b[0])<<24) | (uint32_t(b[1])<<16) | (uint32_t(b[2])<<8) | b[3];
+            if (parent != UINT32_MAX && parent >= n) return {};
+            rig->parent.push_back(parent == UINT32_MAX ? -1 : static_cast<int>(parent));
+            r.skip(16*4);  // rest matrix, replaced by the complete animated transform
+        }
+        if (!r.eof()) return {};
+    } catch (const msb::Error&) { return {}; }
+    std::vector<bool> done(n);
+    while (rig->order.size() < n) {
+        const size_t before = rig->order.size();
+        for (size_t i = 0; i < n; ++i) {
+            const int p = rig->parent[i];
+            if (done[i] || (p >= 0 && !done[p])) continue;
+            done[i] = true;
+            rig->order.push_back(static_cast<int>(i));
+        }
+        if (rig->order.size() == before) return {};  // cyclic skeleton
+    }
+    return rig;
+}
+
+Mat localPose(const sganim::JointTrack& track, double phase) {
+    const size_t last = track.rot.size()/4 - 1;
+    const double key = phase * static_cast<double>(last);
+    const size_t i = std::min(last, static_cast<size_t>(key)), j = std::min(i+1, last);
+    const float f = static_cast<float>(key - static_cast<double>(i));
+    float q[4], dot = 0, norm = 0;
+    for (int k = 0; k < 4; ++k) dot += track.rot[4*i+k] * track.rot[4*j+k];
+    for (int k = 0; k < 4; ++k) {
+        q[k] = (1-f)*track.rot[4*i+k] + (dot < 0 ? -f : f)*track.rot[4*j+k];
+        norm += q[k]*q[k];
+    }
+    const float w=q[0], x=q[1], y=q[2], z=q[3], h = norm > 1e-10f ? 2/norm : 0;
+    Mat m = {1-h*(y*y+z*z), h*(x*y+w*z), h*(x*z-w*y), 0,
+             h*(x*y-w*z), 1-h*(x*x+z*z), h*(y*z+w*x), 0,
+             h*(x*z+w*y), h*(y*z-w*x), 1-h*(x*x+y*y), 0, 0,0,0,1};
+    for (int k = 0; k < 3; ++k) {
+        const float s = (1-f)*track.scale[3*i+k] + f*track.scale[3*j+k];
+        for (int l = 0; l < 3; ++l) m[4*k+l] *= s;
+        m[12+k] = (1-f)*track.trans[3*i+k] + f*track.trans[3*j+k];
+    }
+    return m;
+}
+
+struct Posed {
+    std::vector<Point> points;
+    Point lo{{1e30f,1e30f,1e30f}}, hi{{-1e30f,-1e30f,-1e30f}};
+};
+
+bool pose(const Rig& rig, const sganim::Anim& a, double time, Posed& out) {
+    double phase = std::fmod(time, a.duration)/a.duration;
+    if (!std::isfinite(phase)) return false;
+    if (phase < 0) phase += 1;
+    std::vector<Mat> joint(rig.order.size());
+    for (int i : rig.order) {
+        const int p = rig.parent[i];
+        joint[i] = mul(localPose(a.joints[rig.track[i]], phase), p < 0 ? rig.instance : joint[p]);
+    }
+    for (size_t i = 0; i < joint.size(); ++i) {
+        Mat bind;
+        std::copy_n(rig.mesh->joints[i].invBind, 16, bind.begin());
+        joint[i] = mul(bind, joint[i]);
+    }
+    out.points.reserve(rig.mesh->verts.size());
+    for (const auto& v : rig.mesh->verts) {
+        Point pos{};
+        int sum = 0;
+        for (int j = 0; j < 4; ++j) {
+            if (!v.jw[j]) continue;
+            const Mat& m = joint[v.j[j]];
+            sum += v.jw[j];
+            for (int k = 0; k < 3; ++k)
+                pos[k] += v.jw[j]*(v.p[0]*m[k] + v.p[1]*m[4+k] + v.p[2]*m[8+k] + m[12+k]);
+        }
+        if (!sum) return false;
+        for (int k = 0; k < 3; ++k) {
+            pos[k] /= static_cast<float>(sum);
+            if (!std::isfinite(pos[k])) return false;
+            out.lo[k] = std::min(out.lo[k],pos[k]);
+            out.hi[k] = std::max(out.hi[k],pos[k]);
+        }
+        out.points.push_back(pos);
+    }
+    return true;
+}
+}  // namespace
+
 bool load(const ReadFn& read, Stage& out, std::string* err) {
     out = Stage();
     auto fail = [&](const std::string& why) {
@@ -32,7 +158,7 @@ bool load(const ReadFn& read, Stage& out, std::string* err) {
     std::string e;
     if (!sgscene::parse(bytes, scene, &e)) return fail("background.sgi.msb: " + e);
 
-    std::map<std::string, int> animIndex;   // animation file name -> Stage::anims (-1: not a texture animation)
+    std::map<std::string, int> animIndex;   // animation file name -> Stage::anims (-1: unavailable)
     std::map<std::string, std::shared_ptr<const sgmesh::Mesh>> meshes;   // instances share meshes
     for (const sgscene::Instance& in : scene.instances) {
         if (!in.hasGeometry()) continue;
@@ -89,14 +215,17 @@ bool load(const ReadFn& read, Stage& out, std::string* err) {
                 uvLo[k] = std::min(uvLo[k], v.uv[k]);
                 uvHi[k] = std::max(uvHi[k], v.uv[k]);
             }
-        if (pc.animated) {   // the "idle" slot loops; only texture-coordinate animations are played so far
-            const std::string an = in.anim("idle");
+        if (pc.animated) {   // the "idle" slot loops
+            std::string an = in.anim("idle");
+            // Clock hands have only a time slot. Their bind pose is at the origin.
+            if (an.empty()) an = in.anim("time_min");
+            if (an.empty()) an = in.anim("time_12hour");
             auto it2 = animIndex.find(an);
             if (it2 == animIndex.end()) {
                 std::vector<uint8_t> ab;
                 sganim::Anim a;
                 int idx = -1;
-                if (!an.empty() && read(an + ".sga.msb", ab) && sganim::parse(ab, a, nullptr)) {
+                if (!an.empty() && read(an + ".sga.msb", ab) && sganim::parseStage(ab, a, nullptr)) {
                     idx = static_cast<int>(out.anims.size());
                     out.anims.push_back(std::move(a));
                 }
@@ -105,7 +234,20 @@ bool load(const ReadFn& read, Stage& out, std::string* err) {
             pc.anim = it2->second;
             if (pc.anim >= 0) {   // a scrolling texture runs past 0..1 and has to repeat
                 const sganim::Anim& a = out.anims[static_cast<size_t>(pc.anim)];
-                const sganim::UvTrack& t = a.tracks[0];
+                if (mesh->skinned && !a.joints.empty()) {
+                    std::vector<uint8_t> skeleton;
+                    if (read(in.mesh + ".sgs.msb", skeleton)) pc.rig = readRig(skeleton, mesh, in.m, a);
+                    Posed posed;
+                    if (pc.rig && pose(*pc.rig, a, 0, posed)) {
+                        std::copy_n(posed.lo.begin(), 3, pc.lo);
+                        std::copy_n(posed.hi.begin(), 3, pc.hi);
+                        for (size_t k = 0; k < pc.v.size(); ++k)
+                            std::copy_n(posed.points[k].begin(), 3, pc.v[k].p);
+                    } else pc.rig.reset();
+                }
+            }
+            if (pc.anim >= 0 && !out.anims[static_cast<size_t>(pc.anim)].tracks.empty()) {
+                const auto& t = out.anims[static_cast<size_t>(pc.anim)].tracks.front();
                 const float baseLo[2] = {uvLo[0], uvLo[1]}, baseHi[2] = {uvHi[0], uvHi[1]};
                 for (size_t k = 0; k < t.keys(); ++k)
                     for (int ax = 0; ax < 2; ++ax) {
@@ -130,7 +272,8 @@ Cam fitCamera(const Stage& st, const Fit& fit) {
     Cam c;
     c.viewW = fit.viewW;
     c.viewH = fit.viewH;
-    if (!st.havePlane || fit.s <= 0 || fit.stageW <= 0) return c;
+    if (!st.havePlane || !(fit.s > 0) || fit.stageW <= 0 || !(fit.viewW > 0) || !(fit.viewH > 0)
+        || !(fit.fovDeg > 0 && fit.fovDeg < 180)) return c;
     const double pw = static_cast<double>(st.planeHi[0]) - st.planeLo[0], ph = static_cast<double>(st.planeHi[1]) - st.planeLo[1];
     // A real fight plane is the stage's 15:8 front view; anything else is a marker, not a backdrop to fit a camera to.
     if (pw <= 1e-3 || ph <= 1e-3 || pw / ph < 1.5 || pw / ph > 2.3) return c;
@@ -141,7 +284,7 @@ Cam fitCamera(const Stage& st, const Fit& fit) {
     c.x = 0.5 * (static_cast<double>(st.planeLo[0]) + st.planeHi[0]) + fit.cx / c.unit;
     const double floorMesh = static_cast<double>(st.planeLo[1]) + fit.bottomClearance / c.unit;
     c.y = floorMesh + (fit.floorY - 0.5 * fit.viewH) / scale;
-    c.ok = true;
+    c.ok = std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) && std::isfinite(c.f) && c.f > 0;
     return c;
 }
 
@@ -251,6 +394,11 @@ void put(Ctx& c, const Tri& t) {
             else continue;
             if (n < 3) continue;
             for (int i = 1; i + 1 < n; ++i) {
+                // One input triangle can generate many pieces when it spans tiles.
+                if (c.frame->emitted >= c.opt->maxTris) {
+                    c.frame->truncated = true;
+                    return;
+                }
                 const P* q[3] = {&a[0], &a[i], &a[i + 1]};
                 Tri o;
                 for (int k = 0; k < 3; ++k) {
@@ -281,7 +429,8 @@ void emit(Ctx& c, const VV& a, const VV& b, const VV& d, int level) {
     if (maxX - minX < 0.02 && maxY - minY < 0.02) return;   // a speck
     if (level < 5) {
         const double dMin = std::min({a.d, b.d, d.d}), dMax = std::max({a.d, b.d, d.d});
-        if (dMax > dMin * 1.04) {   // the texture would swim under the renderer's affine interpolation
+        if (dMax > dMin * 1.04 || (c.opt->maxFlatSpan > 0 &&
+                                    std::max(maxX-minX, maxY-minY) > c.opt->maxFlatSpan)) {   // the texture would swim under the renderer's affine interpolation
             double edge = 0;
             for (int i = 0; i < 3; ++i) {
                 const int j = (i + 1) % 3;
@@ -322,18 +471,29 @@ void render(const Stage& st, const Cam& cam, const Options& opt, Frame& out) {
         double depth;
         int piece;
     };
+    std::vector<Posed> poses(st.pieces.size());
     std::vector<Order> order;
     order.reserve(st.pieces.size());
     for (size_t i = 0; i < st.pieces.size(); ++i) {
         const Piece& p = st.pieces[i];
+        const float* lo = p.lo;
+        const float* hi = p.hi;
+        if (p.rig && p.anim >= 0 && opt.time != 0) {
+            // Use the bounds of this frame for culling and depth order. A moving
+            // platform can enter the view from entirely outside its bind pose.
+            if (pose(*p.rig, st.anims[static_cast<size_t>(p.anim)], opt.time, poses[i])) {
+                lo = poses[i].lo.data();
+                hi = poses[i].hi.data();
+            } else poses[i].points.clear();
+        }
         // quick reject: the whole box behind the eye, or all of it off to one side of the picture
-        const double dLo = cam.z - p.hi[2], dHi = cam.z - p.lo[2];
+        const double dLo = cam.z - hi[2], dHi = cam.z - lo[2];
         if (dHi < opt.nearDepth) continue;
         if (dLo > opt.nearDepth) {
             bool left = true, right = true, above = true, below = true;
             for (int k = 0; k < 8; ++k) {
-                const double X = (k & 1 ? p.hi[0] : p.lo[0]) - cam.x, Y = (k & 2 ? p.hi[1] : p.lo[1]) - cam.y;
-                const double D = cam.z - (k & 4 ? p.hi[2] : p.lo[2]);
+                const double X = (k & 1 ? hi[0] : lo[0]) - cam.x, Y = (k & 2 ? hi[1] : lo[1]) - cam.y;
+                const double D = cam.z - (k & 4 ? hi[2] : lo[2]);
                 const double sx = 0.5 * cam.viewW + X * cam.f / D + opt.offsetX, sy = 0.5 * cam.viewH - Y * cam.f / D + opt.offsetY;
                 left = left && sx < 0;
                 right = right && sx > cam.viewW;
@@ -342,7 +502,7 @@ void render(const Stage& st, const Cam& cam, const Options& opt, Frame& out) {
             }
             if (left || right || above || below) continue;
         }
-        order.push_back({cam.z - 0.5 * (static_cast<double>(p.lo[2]) + p.hi[2]), static_cast<int>(i)});
+        order.push_back({cam.z - 0.5 * (static_cast<double>(lo[2]) + hi[2]), static_cast<int>(i)});
     }
     std::stable_sort(order.begin(), order.end(), [](const Order& a, const Order& b) { return a.depth > b.depth; });
 
@@ -351,15 +511,17 @@ void render(const Stage& st, const Cam& cam, const Options& opt, Frame& out) {
     std::vector<std::pair<float, uint32_t>> keys;
     for (const Order& o : order) {
         const Piece& p = st.pieces[static_cast<size_t>(o.piece)];
+        const auto& points = poses[static_cast<size_t>(o.piece)].points;
         vv.resize(p.v.size());
         sganim::Uv uvx;
         if (p.anim >= 0) uvx = sganim::sample(st.anims[static_cast<size_t>(p.anim)], opt.time);
         for (size_t i = 0; i < p.v.size(); ++i) {
             const Vtx& s = p.v[i];
+            const float* pos = points.empty() ? s.p : points[i].data();
             VV& d = vv[i];
-            d.x = static_cast<double>(s.p[0]) - cam.x;
-            d.y = static_cast<double>(s.p[1]) - cam.y;
-            d.d = cam.z - static_cast<double>(s.p[2]);
+            d.x = static_cast<double>(pos[0]) - cam.x;
+            d.y = static_cast<double>(pos[1]) - cam.y;
+            d.d = cam.z - static_cast<double>(pos[2]);
             float u = s.uv[0], v = s.uv[1];
             if (p.anim >= 0) uvx.apply(u, v);
             d.u = u;
