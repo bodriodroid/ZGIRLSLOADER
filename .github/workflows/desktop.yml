@@ -1,0 +1,71 @@
+# Desktop viewer builds (Windows / Linux / macOS) published to the same GitHub release as the Android APK.
+# The version comes from android/app/build.gradle versionName, same as android.yml, so all four platforms
+# land on one release tag (v<version>). Each job creates the release if it does not exist yet and uploads
+# its package with --clobber, so job order against the Android workflow does not matter.
+name: desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            exe: zdroid_viewer.exe
+          - os: ubuntu-24.04
+            name: linux
+            exe: zdroid_viewer
+          - os: macos-latest
+            name: macos
+            exe: zdroid_viewer
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write   # publish the package as a release asset
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDL2 source
+        shell: bash
+        run: git clone --depth 1 --branch release-2.30.9 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
+      - name: Configure
+        shell: bash
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          -DZDROID_SDL2_SOURCE_DIR="$RUNNER_TEMP/SDL"
+          -DZDROID_BUILD_TESTS=OFF
+      - name: Build viewer
+        shell: bash
+        run: cmake --build build --config Release --target zdroid_viewer -j 4
+      - name: Package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n "s/.*versionName '\(.*\)'.*/\\1/p" android/app/build.gradle | head -n1)
+          [ -n "$VERSION" ] || { echo "versionName not found in android/app/build.gradle"; exit 1; }
+          TAG="v${VERSION}"
+          EXE=$(find build -name "${{ matrix.exe }}" -type f | head -n1)
+          [ -n "$EXE" ] || { echo "viewer executable not found"; find build -maxdepth 3 -type f | head -50; exit 1; }
+          mkdir -p "ZGirlsLoader-${VERSION}-${{ matrix.name }}"
+          cp "$EXE" "ZGirlsLoader-${VERSION}-${{ matrix.name }}/"
+          cp README.md LICENSE "ZGirlsLoader-${VERSION}-${{ matrix.name }}/" || true
+          if [ "${{ matrix.name }}" = "windows" ]; then
+            find build -name "*.dll" -exec cp {} "ZGirlsLoader-${VERSION}-${{ matrix.name }}/" \; || true
+            7z a "ZGirlsLoader-${VERSION}-windows.zip" "ZGirlsLoader-${VERSION}-windows" >/dev/null
+            PKG="ZGirlsLoader-${VERSION}-windows.zip"
+          else
+            tar -czf "ZGirlsLoader-${VERSION}-${{ matrix.name }}.tar.gz" "ZGirlsLoader-${VERSION}-${{ matrix.name }}"
+            PKG="ZGirlsLoader-${VERSION}-${{ matrix.name }}.tar.gz"
+          fi
+          ls -lh "$PKG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$PKG" --clobber
+          else
+            gh release create "$TAG" "$PKG" --target "$GITHUB_SHA" --prerelease \
+              --title "ZGirlsLoader ${VERSION}" \
+              --notes "Build of commit ${GITHUB_SHA}. Windows, Linux, macOS and Android packages publish to this release. Bring your own legally owned copy of the game; no game content is included."
+          fi
